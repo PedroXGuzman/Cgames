@@ -46,6 +46,18 @@ h1{font-size:34px;font-weight:900;color:var(--gold);text-shadow:0 3px 0 #5a3500;
 #menuRoom{color:#b9abda}
 button:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
 #err{color:var(--hit)}
+#full{position:fixed;left:calc(var(--sl) + 12px);top:calc(var(--st) + 86px);z-index:3;font:800 12px var(--ui);background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
+#full[hidden]{display:none}
+claude-share{display:flex;justify-content:center;margin-top:10px}
+claude-share[hidden]{display:none}
+/* iPad and other large screens: bigger controls and text */
+@media (min-width:700px) and (min-height:600px){
+  #buttons{transform:scale(1.4);transform-origin:bottom right;right:calc(var(--sr) + 24px);bottom:calc(var(--sb) + 28px)}
+  #stick{width:170px;height:170px} #knob{width:76px;height:76px}
+  #status{font-size:16px} #me{width:230px;font-size:15px} #toast{font-size:24px} .tag{font-size:16px}
+  #full{top:calc(var(--st) + 104px);font-size:15px}
+  .card{max-width:520px;padding:28px 34px} h1{font-size:46px} .card p{font-size:17px}
+}
 #nick{font:700 16px var(--ui);background:var(--stone);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:10px;width:200px;text-align:center;user-select:text;-webkit-user-select:text;touch-action:auto}
 #me{right:calc(var(--sr) + 12px);top:calc(var(--st) + 10px);width:180px;background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
 .bar{height:8px;background:#000;border-radius:3px;overflow:hidden;margin:3px 0 6px}
@@ -61,6 +73,7 @@ button:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
 
 <div id="status" class="hud"><div id="fps">-- fps</div><div id="lagLine">Lag: no one yet</div><div id="roomLine">Room: connecting</div></div>
 <div id="toast" class="hud" role="status"></div>
+<button id="full" type="button" hidden>Full screen</button>
 <div id="me" class="hud"><div id="hpText">HP 100</div><div class="bar"><i id="hpBar"></i></div>
   <div class="slot on" id="slot0"><span>Wooden spoon</span><span>&#8734;</span></div>
   <div class="slot" id="slot1"><span>Sock cannon</span><span id="ammo">20</span></div></div>
@@ -81,6 +94,7 @@ button:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
     <div id="colors" role="group" aria-label="Goblin color"></div>
     <button id="play" type="button">Enter the dungeon</button>
     <p>Left thumb moves. Drag on the right to turn.<br>Keyboard: WASD, Q and E turn, J attack, K swap, Space roll.</p>
+    <claude-share></claude-share>
     <p id="menuRoom">Checking who else is here</p>
     <p id="err"></p>
   </div>
@@ -105,7 +119,7 @@ const CFG = {
   camera: { dist: 6.6, pitches: [0.8, 0.95, 1.08, 1.22], minClear: 4.4, lead: 1.3 }
 };
 const WEAPONS = {
-  spoon: { name: 'Wooden spoon', damage: 9, knock: 6, windup: 0.24, active: 0.1, recover: 0.14, range: 1.9, arc: 1.1, assist: 2.8 },
+  spoon: { name: 'Wooden spoon', damage: 9, knock: 6, windup: 0.3, active: 0.1, recover: 0.14, range: 1.9, arc: 1.1, assist: 2.8 },
   sock:  { name: 'Sock cannon', damage: 6, knock: 3.5, interval: 0.22, speed: 13, life: 1.6, bounces: 2, ammo: 20, reload: 4, assist: 13 }
 };
 const NET = { sendMs: 45, smoothMs: 100, silentMs: 3000, keepMs: 1800 };
@@ -166,7 +180,7 @@ function resize() {
   const k = Math.min(1, CFG.pixelsShortSide / Math.min(w, h));
   renderer.setSize(Math.round(w * k), Math.round(h * k), false);
   camera.aspect = w / h;
-  camera.fov = w >= h ? 55 : 72;
+  camera.fov = w < h ? 72 : w / h < 1.6 ? 62 : 55;   // squarer iPad screens need a wider view
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -444,7 +458,8 @@ const input = { x: 0, y: 0, keys: new Set(), turn: 0 };
 const stickEl = $('stick'), knobEl = $('knob');
 let stickId = null, stickX = 0, stickY = 0, lookId = null, lookX = 0, lookStart = 0, lookMoved = 0;
 function restStick() {
-  const x = 100 + (parseFloat(getComputedStyle(stickEl).getPropertyValue('--sl')) || 0), y = innerHeight - 105;
+  const big = stickEl.offsetWidth > 140;
+  const x = (big ? 130 : 100) + (parseFloat(getComputedStyle(stickEl).getPropertyValue('--sl')) || 0), y = innerHeight - (big ? 140 : 105);
   stickEl.style.left = knobEl.style.left = x + 'px'; stickEl.style.top = knobEl.style.top = y + 'px';
   stickEl.classList.add('rest');
 }
@@ -464,7 +479,7 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   if (e.pointerId === stickId) {
     let dx = e.clientX - stickX, dy = e.clientY - stickY;
-    const d = Math.hypot(dx, dy), max = 52;
+    const d = Math.hypot(dx, dy), max = stickEl.offsetWidth * 0.4;
     if (d > max) { dx *= max / d; dy *= max / d; }
     knobEl.style.left = stickX + dx + 'px'; knobEl.style.top = stickY + dy + 'px';
     const m = Math.min(1, d / max);
@@ -879,8 +894,20 @@ COLORS.forEach((c, i) => {
   };
   $('colors').append(b);
 });
+/* full screen: iPad and desktop browsers allow it from a tap; iPhone does not */
+const root = document.documentElement;
+const enterFull = root.requestFullscreen || root.webkitRequestFullscreen;
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const canFull = !!enterFull && (document.fullscreenEnabled || document.webkitFullscreenEnabled) !== false;
+async function goFull() {
+  try { await enterFull.call(root); }
+  catch { toast('Full screen is blocked here. Try opening the game in Safari.'); }
+}
+$('full').hidden = !canFull;
+$('full').onclick = () => isFull() ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : goFull();
+for (const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(t, () => { $('full').textContent = isFull() ? 'Exit full screen' : 'Full screen'; });
 function start() { started = true; $('menu').hidden = true; document.activeElement?.blur(); send(); }
-$('play').onclick = start;
+$('play').onclick = () => { if (canFull && !isFull() && matchMedia('(pointer: coarse)').matches) goFull(); start(); };
 if (started) start();
 
 /* ---------- join the room ---------- */
