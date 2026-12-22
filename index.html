@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Loot Goblins</title>
-<meta name="claude:search" content="Loot Goblins is a blocky 3D pixel dungeon brawler played with touch controls or a keyboard. Run a goblin around a torchlit stone arena, swing a wooden spoon, dodge roll, climb the balcony and use the teleporters.">
+<meta name="claude:search" content="Loot Goblins is a blocky 3D pixel dungeon brawler for a few players, each on their own phone or computer. Fight friends in a torchlit stone arena with a wooden spoon and a sock cannon, dodge roll and use the teleporters.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <style>
 /* Layout: full-screen pixel canvas, crisp HTML HUD on top. Single dark dungeon theme on purpose. */
@@ -46,13 +46,25 @@ h1{font-size:34px;font-weight:900;color:var(--gold);text-shadow:0 3px 0 #5a3500;
 #menuRoom{color:#b9abda}
 button:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
 #err{color:var(--hit)}
+#nick{font:700 16px var(--ui);background:var(--stone);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:10px;width:200px;text-align:center;user-select:text;-webkit-user-select:text;touch-action:auto}
+#me{right:calc(var(--sr) + 12px);top:calc(var(--st) + 10px);width:180px;background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.bar{height:8px;background:#000;border-radius:3px;overflow:hidden;margin:3px 0 6px}
+.bar i{display:block;height:100%;width:100%;background:var(--hit)}
+.slot{display:flex;justify-content:space-between;padding:2px 5px;border-radius:4px;border:1px solid transparent}
+.slot.on{border-color:var(--gold);color:var(--gold)}
+.tag{left:0;top:0;z-index:4;transform:translate(-50%,-100%);font-size:12px;font-weight:800;text-shadow:0 1px 2px #000;white-space:nowrap;text-align:center}
+.tag .bar{width:52px;height:6px;margin:1px auto 0}
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 
-<div id="status" class="hud"><div id="fps">-- fps</div><div id="roomLine">Room: connecting</div></div>
+<div id="status" class="hud"><div id="fps">-- fps</div><div id="lagLine">Lag: no one yet</div><div id="roomLine">Room: connecting</div></div>
 <div id="toast" class="hud" role="status"></div>
+<div id="me" class="hud"><div id="hpText">HP 100</div><div class="bar"><i id="hpBar"></i></div>
+  <div class="slot on" id="slot0"><span>Wooden spoon</span><span>&#8734;</span></div>
+  <div class="slot" id="slot1"><span>Sock cannon</span><span id="ammo">20</span></div></div>
+<div id="tags"></div>
 <div id="stick" class="rest"></div><div id="knob"></div>
 <div id="buttons">
   <button class="btn" id="bAttack" type="button">Attack</button>
@@ -64,10 +76,11 @@ button:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
 <div id="menu">
   <div class="card">
     <h1>Loot Goblins</h1>
-    <p>Test build 1: explore the dungeon. Fighting your brother comes in the next build.</p>
+    <p>Test build 2: fight each other with the spoon and sock cannon.</p>
+    <input id="nick" maxlength="12" autocomplete="off" aria-label="Nickname" placeholder="Your nickname">
     <div id="colors" role="group" aria-label="Goblin color"></div>
     <button id="play" type="button">Enter the dungeon</button>
-    <p>Left thumb moves. Drag on the right to turn.<br>Keyboard: WASD, Q and E turn, J attack, Space roll.</p>
+    <p>Left thumb moves. Drag on the right to turn.<br>Keyboard: WASD, Q and E turn, J attack, K swap, Space roll.</p>
     <p id="menuRoom">Checking who else is here</p>
     <p id="err"></p>
   </div>
@@ -92,8 +105,10 @@ const CFG = {
   camera: { dist: 6.6, pitches: [0.8, 0.95, 1.08, 1.22], minClear: 4.4, lead: 1.3 }
 };
 const WEAPONS = {
-  spoon: { name: 'Wooden spoon', windup: 0.22, active: 0.1, recover: 0.16 }
+  spoon: { name: 'Wooden spoon', damage: 9, knock: 6, windup: 0.24, active: 0.1, recover: 0.14, range: 1.9, arc: 1.1, assist: 2.8 },
+  sock:  { name: 'Sock cannon', damage: 6, knock: 3.5, interval: 0.22, speed: 13, life: 1.6, bounces: 2, ammo: 20, reload: 4, assist: 13 }
 };
+const NET = { sendMs: 45, smoothMs: 100, silentMs: 3000, keepMs: 1800 };
 const COLORS = ['#4fd45a', '#ff5a6e', '#45b7ff', '#ffc83d'];
 
 /* ---------- map ---------- */
@@ -367,21 +382,34 @@ function makeGoblin(color) {
   const spoon = pivot(armR, 0, -0.34, 0.06);
   part(spoon, '#a8743c', 0.08, 0.08, 0.5, 0, 0, 0.24);
   part(spoon, '#c08a4c', 0.22, 0.09, 0.26, 0, 0, 0.58);
+  const cannon = pivot(armR, 0, -0.34, 0.06);
+  part(cannon, '#77707f', 0.24, 0.24, 0.5, 0, 0, 0.26);
+  part(cannon, '#2b2733', 0.3, 0.3, 0.1, 0, 0, 0.54);
+  part(cannon, '#f2f2f2', 0.14, 0.14, 0.1, 0, 0, 0.6);
+  cannon.visible = false;
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
   scene.add(root);
   return {
-    root, body, legL, legR, armL, armR, shadow,
-    setColor(c) { for (const m of tinted) m.material.color.set(c); }
+    root, body, legL, legR, armL, armR, shadow, spoon, cannon,
+    setColor(c) { for (const m of tinted) m.material.color.set(c); },
+    flash(on) { for (const m of tinted) m.material.emissive.setScalar(on ? 0.8 : 0); },
+    remove() { scene.remove(root, shadow); shadow.geometry.dispose(); shadow.material.dispose(); root.traverse(o => o.material?.dispose()); }
   };
 }
 
 /* ---------- state ---------- */
 const saved = window.claude?.hot?.data ?? {};
 const me = {
-  x: toWorld(15), z: toWorld(22), y: 0, vy: 0, face: Math.PI, color: saved.color ?? (Math.random() * COLORS.length | 0),
-  walk: 0, dodgeT: 0, dodgeCd: 0, dodgeX: 0, dodgeZ: 0, attackT: -1, onPad: false
+  x: toWorld(13 + (Math.random() * 5 | 0)), z: toWorld(22), y: 0, vy: 0, face: Math.PI, color: saved.color ?? (Math.random() * COLORS.length | 0),
+  walk: 0, dodgeT: 0, dodgeCd: 0, dodgeX: 0, dodgeZ: 0, attackT: -1, onPad: false,
+  hp: 100, weapon: 0, ammo: WEAPONS.sock.ammo, reloadT: 0, cool: 0, kx: 0, kz: 0, flashT: 0, moving: false
 };
+let attackHeld = false, shake = 0;
+const boot = Math.random().toString(36).slice(2, 6);      // keeps attack ids unique across reloads
+let attackSeq = 0;
+const myAttacks = [];   // {id, type, x, y, z, dx, dz, born}
+const myHits = [];      // {from, id, born}: attacks that landed on me
 let camYaw = saved.yaw ?? 0, camPitch = CFG.camera.pitches[0], camDist = CFG.camera.dist, started = !!saved.started;
 if (Number.isFinite(saved.x) && Number.isFinite(saved.z) && !solid(toCell(saved.x), toCell(saved.z))) {
   me.x = saved.x; me.z = saved.z; me.y = heightAt(me.x, me.z);
@@ -450,7 +478,7 @@ canvas.addEventListener('pointermove', e => {
 function endPointer(e) {
   if (e.pointerId === stickId) { stickId = null; input.x = input.y = 0; restStick(); }
   if (e.pointerId === lookId) {
-    if (e.type === 'pointerup' && e.pointerType === 'mouse' && lookMoved < 6 && performance.now() - lookStart < 250) actions.attack();
+    if (e.type === 'pointerup' && e.pointerType === 'mouse' && lookMoved < 6 && performance.now() - lookStart < 250) attack();
     lookId = null;
   }
 }
@@ -461,10 +489,41 @@ function toast(msg) {
   const el = $('toast'); el.textContent = msg; el.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 1600);
 }
+function aim(range) {                   // gentle aim assist toward an enemy roughly in front
+  let best = null, bd = range;
+  for (const o of remotes.values()) {
+    if (!o.visible || Math.abs(o.y - me.y) > 1) continue;
+    const dx = o.x - me.x, dz = o.z - me.z, d = Math.hypot(dx, dz);
+    if (d < bd && Math.abs(angleDiff(Math.atan2(dx, dz), me.face)) < 0.75) { bd = d; best = Math.atan2(dx, dz); }
+  }
+  if (best !== null) me.face = best;
+}
+const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+function record(type) {
+  const dx = Math.sin(me.face), dz = Math.cos(me.face);
+  const a = { id: boot + (++attackSeq), type, x: me.x, y: me.y, z: me.z, dx, dz, born: performance.now() };
+  myAttacks.push(a); if (myAttacks.length > 12) myAttacks.shift();
+  return a;
+}
+function attack() {
+  if (!started || me.dodgeT > 0 || me.cool > 0) return;
+  if (me.weapon === 0) {
+    const w = WEAPONS.spoon;
+    aim(w.assist); me.attackT = 0; me.cool = w.windup + w.active + w.recover;
+    record('spoon');
+  } else {
+    const w = WEAPONS.sock;
+    if (me.ammo <= 0) return toast('Reloading socks');
+    aim(w.assist); me.ammo--; me.cool = w.interval; me.attackT = -1;
+    spawnSock(null, record('sock'), 0);
+    if (me.ammo === 0) me.reloadT = w.reload;
+  }
+  send();                                // the wind-up leaves right away
+}
 const actions = {
-  attack() { if (me.attackT < 0 && me.dodgeT <= 0) me.attackT = 0; },
+  attack() { attackHeld = true; attack(); },
   dodge() {
-    if (me.dodgeCd > 0) return;
+    if (!started || me.dodgeCd > 0) return;
     const [wx, wz] = wish();
     const l = Math.hypot(wx, wz);
     me.dodgeX = l > 0.1 ? wx / l : Math.sin(me.face);
@@ -472,14 +531,14 @@ const actions = {
     me.face = Math.atan2(me.dodgeX, me.dodgeZ);
     me.dodgeT = CFG.dodge.time; me.dodgeCd = CFG.dodge.cooldown; me.attackT = -1;
   },
-  swap() { toast('You only have the spoon. New weapons come soon.'); },
+  swap() { me.weapon = 1 - me.weapon; me.attackT = -1; me.cool = 0.2; },
   open() { toast('No chests yet. They arrive in build 4.'); }
 };
 for (const [id, name] of [['bAttack','attack'],['bDodge','dodge'],['bSwap','swap'],['bOpen','open']]) {
   const el = $(id);
   el.addEventListener('pointerdown', e => { e.preventDefault(); el.classList.add('down'); actions[name](); });
-  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, () => el.classList.remove('down'));
-  el.addEventListener('click', e => { if (e.detail === 0) actions[name](); });   // keyboard activation
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) el.addEventListener(t, () => { el.classList.remove('down'); if (name === 'attack') attackHeld = false; });
+  el.addEventListener('click', e => { if (e.detail === 0) { actions[name](); attackHeld = false; } });   // keyboard activation
 }
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {
@@ -489,8 +548,8 @@ addEventListener('keydown', e => {
   if (a && !e.repeat) actions[a]();
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
 });
-addEventListener('keyup', e => input.keys.delete(e.code));
-addEventListener('blur', () => { input.keys.clear(); input.x = input.y = 0; stickId = lookId = null; restStick(); });
+addEventListener('keyup', e => { input.keys.delete(e.code); if (e.code === 'KeyJ') attackHeld = false; });
+addEventListener('blur', () => { input.keys.clear(); attackHeld = false; input.x = input.y = 0; stickId = lookId = null; restStick(); });
 
 function wish() {                       // world-space movement from stick or keys, relative to camera
   const k = input.keys;
@@ -499,6 +558,189 @@ function wish() {                       // world-space movement from stick or ke
   const l = Math.hypot(sx, sy); if (l > 1) { sx /= l; sy /= l; }
   const c = Math.cos(camYaw), s = Math.sin(camYaw);
   return [sx * c + sy * s, -sx * s + sy * c];
+}
+
+/* ---------- socks ---------- */
+const socks = new Map();                  // key: owner + attack id
+const gone = new Set();                   // socks that already hit someone
+const sockMat = new THREE.MeshLambertMaterial({ color: '#f4f4f4' }), heelMat = new THREE.MeshLambertMaterial({ color: '#e0454f' });
+function sockMesh() {
+  const g = new THREE.Group();
+  const a = new THREE.Mesh(cube, sockMat); a.scale.set(0.18, 0.18, 0.4);
+  const b = new THREE.Mesh(cube, heelMat); b.scale.set(0.19, 0.19, 0.12); b.position.z = -0.16;
+  g.add(a, b); scene.add(g); return g;
+}
+function dropSock(key) { const k = socks.get(key); if (k) { scene.remove(k.mesh); socks.delete(key); } }
+function spawnSock(owner, a, age) {       // owner null = mine
+  const w = WEAPONS.sock, key = (owner ?? 'me') + ':' + a.id;
+  const k = { owner, id: a.id, x: a.x + a.dx * 0.5, y: a.y + 0.75, z: a.z + a.dz * 0.5, dx: a.dx, dz: a.dz, age: 0, bounces: 0, mesh: sockMesh() };
+  socks.set(key, k);
+  for (let t = 0; t + 1 / 60 <= age && socks.has(key); t += 1 / 60) stepSock(key, k, 1 / 60);
+}
+const sockBlocked = (x, z, y) => solid(toCell(x), toCell(z)) || cellHeight(toCell(x), toCell(z), z) > y;
+function stepSock(key, k, dt) {
+  const w = WEAPONS.sock;
+  k.age += dt;
+  let nx = k.x + k.dx * w.speed * dt, nz = k.z + k.dz * w.speed * dt, hit = false;
+  if (sockBlocked(nx, k.z, k.y)) { k.dx = -k.dx; nx = k.x; hit = true; }
+  if (sockBlocked(k.x, nz, k.y)) { k.dz = -k.dz; nz = k.z; hit = true; }
+  if (hit) k.bounces++;
+  k.x = nx; k.z = nz;
+  if (k.age > w.life || k.bounces > w.bounces) return dropSock(key);
+  k.mesh.position.set(k.x, k.y, k.z);
+  k.mesh.rotation.set(k.age * 14, Math.atan2(k.dx, k.dz), 0);
+  if (k.owner && Math.hypot(k.x - me.x, k.z - me.z) < CFG.radius + 0.2 && Math.abs(k.y - me.y - 0.7) < 0.9) {
+    if (hurt(k.owner, k.id, w, k.dx, k.dz)) dropSock(key);
+  }
+}
+
+/* ---------- taking hits (each phone judges its own goblin) ---------- */
+function hurt(from, id, w, dx, dz) {
+  if (!started || me.dodgeT > 0) return false;
+  me.hp -= w.damage; me.kx += dx * w.knock; me.kz += dz * w.knock;
+  me.flashT = 0.12; shake = 0.16;
+  myHits.push({ from, id, born: performance.now() }); if (myHits.length > 12) myHits.shift();
+  if (me.hp <= 0) { me.hp = 100; toast('Bonked! HP refilled. KOs arrive in the next build.'); }
+  send();
+  return true;
+}
+
+/* ---------- other players ---------- */
+let room = null;
+const remotes = new Map();                // peer -> remote goblin
+const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+const idOk = v => typeof v === 'string' && /^[a-z0-9]{1,12}$/.test(v);
+const LIM = (N * T) / 2;
+function readState(p) {
+  const q = p?.s;
+  if (p.v !== 2 || !Array.isArray(q) || q.length !== 9) return null;
+  const [x, y, z, face, flags, atk, weapon, hp, color] = q;
+  if (!(num(x, -LIM, LIM) && num(y, -1, 3) && num(z, -LIM, LIM) && num(face, -7, 7) && num(flags, 0, 3) && num(atk, -1, 2) && (weapon === 0 || weapon === 1) && num(hp, 0, 100) && COLORS[color])) return null;
+  return { x, y, z, face, moving: !!(flags & 1), dodging: !!(flags & 2), atk, weapon, hp, color };
+}
+function makeRemote(peer) {
+  const tag = document.createElement('div'); tag.className = 'hud tag';
+  const label = document.createElement('div'), bar = document.createElement('div'), fill = document.createElement('i');
+  bar.className = 'bar'; bar.append(fill); tag.append(label, bar); $('tags').append(tag);
+  return { peer, goblin: makeGoblin(COLORS[0]), tag, label, fill, buf: [], seen: new Set(), acked: new Set(), pending: [],
+    msg: null, at: 0, x: 0, y: 0, z: 0, face: 0, walk: 0, roll: 0, flashT: 0, visible: false, rtt: null, t: null, count: 0, rate: 0, color: -1, name: 'Goblin' };
+}
+function receive(o, p, now) {
+  const st = readState(p);
+  if (!st) return;
+  o.at = now; o.count++; o.state = st;
+  o.name = typeof p.n === 'string' && p.n.trim() ? p.n.trim().slice(0, 12) : 'Goblin';
+  if (st.color !== o.color) { o.color = st.color; o.goblin.setColor(COLORS[st.color]); o.label.style.color = COLORS[st.color]; }
+  o.buf.push({ at: now, ...st }); if (o.buf.length > 12) o.buf.shift();
+  if (num(p.t, 0, 1e10)) o.t = p.t;
+  const mine = p.e && typeof p.e === 'object' ? p.e[myPeer] : null;
+  if (Array.isArray(mine) && num(mine[0], 0, 1e10) && num(mine[1], 0, 1e5)) {
+    const rtt = now - mine[0] - mine[1];
+    if (num(rtt, 0, 5000)) o.rtt = o.rtt === null ? rtt : o.rtt * 0.85 + rtt * 0.15;
+  }
+  const oneWay = Math.min(200, (o.rtt ?? 120) / 2);
+  for (const a of (Array.isArray(p.a) ? p.a.slice(0, 12) : [])) {
+    if (!Array.isArray(a) || a.length !== 8) continue;
+    const [id, type, x, y, z, dx, dz, age] = a;
+    if (!idOk(id) || o.seen.has(id) || !(num(x, -LIM, LIM) && num(y, -1, 3) && num(z, -LIM, LIM) && num(dx, -1, 1) && num(dz, -1, 1) && num(age, 0, NET.keepMs))) continue;
+    o.seen.add(id);
+    const len = Math.hypot(dx, dz); if (len < 0.5) continue;
+    const late = (age + oneWay) / 1000;
+    if (type === 1) {
+      if (!gone.has(o.peer + ':' + id) && late < WEAPONS.sock.life) spawnSock(o.peer, { id, x, y, z, dx: dx / len, dz: dz / len }, Math.min(late, 0.25));
+    } else if (late < 0.7) {
+      const w = WEAPONS.spoon;
+      o.pending.push({ id, dx: dx / len, dz: dz / len, hitAt: now + Math.max(50, (w.windup - late) * 1000) });
+      o.swingFrom = now - late * 1000;
+    }
+  }
+  for (const h of (Array.isArray(p.h) ? p.h.slice(0, 12) : [])) {
+    if (!Array.isArray(h) || typeof h[0] !== 'string' || !idOk(h[1])) continue;
+    const owner = h[0] === myPeer ? 'me' : h[0], key = owner + ':' + h[1];
+    if (o.acked.has(key)) continue;
+    o.acked.add(key); gone.add(key); o.flashT = 0.12; dropSock(key);
+    if (owner === 'me') shake = Math.max(shake, 0.07);
+  }
+}
+let myPeer = '';
+function netUpdate(dt, now) {
+  if (!room) return;
+  const here = new Set();
+  for (const p of room.peers()) {
+    if (p.sameTab) { myPeer = p.peer; continue; }
+    if (p.kind !== 'viewer') continue;
+    here.add(p.peer);
+    let o = remotes.get(p.peer);
+    if (!o) { if (!readState(p.presence) || remotes.size >= 3) continue; remotes.set(p.peer, o = makeRemote(p.peer)); }
+    if (o.msg !== p.presence) { o.msg = p.presence; receive(o, p.presence, now); }
+  }
+  for (const [peer, o] of remotes) {
+    if (!here.has(peer)) { o.goblin.remove(); o.tag.remove(); remotes.delete(peer); continue; }
+    const st = o.state;
+    o.visible = !!st && now - o.at < NET.silentMs;
+    o.goblin.root.visible = o.goblin.shadow.visible = o.visible;
+    o.tag.hidden = !o.visible;
+    if (!o.visible) { o.pending.length = 0; continue; }
+    // draw a moment in the past and blend between the two states around it
+    const when = now - NET.smoothMs, b = o.buf;
+    let k = b.findIndex(s => s.at >= when);
+    const to = k < 0 ? b[b.length - 1] : b[k], from = k > 0 ? b[k - 1] : to;
+    let f = to.at > from.at ? Math.min(1, Math.max(0, (when - from.at) / (to.at - from.at))) : 1;
+    if (Math.hypot(to.x - from.x, to.z - from.z) > 4) f = 1;
+    o.x = from.x + (to.x - from.x) * f; o.y = from.y + (to.y - from.y) * f; o.z = from.z + (to.z - from.z) * f;
+    o.face = from.face + angleDiff(to.face, from.face) * f;
+    o.walk = st.moving ? o.walk + dt * 13 : 0;
+    o.roll = st.dodging ? o.roll + dt : 0;
+    o.flashT -= dt;
+    for (let i = o.pending.length - 1; i >= 0; i--) {
+      const a = o.pending[i];
+      if (now < a.hitAt) continue;
+      o.pending.splice(i, 1);
+      const w = WEAPONS.spoon, dx = me.x - st.x, dz = me.z - st.z, d = Math.hypot(dx, dz);
+      if (d < w.range && Math.abs(me.y - st.y) < 1 && (d < 0.6 || Math.abs(angleDiff(Math.atan2(dx, dz), Math.atan2(a.dx, a.dz))) < w.arc)) hurt(o.peer, a.id, w, a.dx, a.dz);
+    }
+  }
+}
+const r2 = v => Math.round(v * 100) / 100;
+function send() {
+  if (!room) return;
+  const now = performance.now();
+  if (!started) return void room.presence({ v: 2, s: null }).catch(() => {});
+  const echo = {};
+  for (const o of remotes.values()) if (o.t !== null) echo[o.peer] = [o.t, Math.round(now - o.at)];
+  room.presence({
+    v: 2, n: $('nick').value.trim().slice(0, 12), t: Math.round(now), e: echo,
+    s: [r2(me.x), r2(me.y), r2(me.z), r2(angleDiff(me.face, 0)), (me.moving ? 1 : 0) + (me.dodgeT > 0 ? 2 : 0), r2(me.attackT), me.weapon, me.hp, me.color],
+    a: myAttacks.filter(a => now - a.born < NET.keepMs).map(a => [a.id, a.type === 'sock' ? 1 : 0, r2(a.x), r2(a.y), r2(a.z), r2(a.dx), r2(a.dz), Math.round(now - a.born)]),
+    h: myHits.filter(h => now - h.born < NET.keepMs).map(h => [h.from, h.id])
+  }).catch(() => {});
+}
+setInterval(send, NET.sendMs);
+setInterval(() => {
+  const list = [...remotes.values()].filter(o => o.visible);
+  for (const o of remotes.values()) { o.rate = o.count; o.count = 0; }
+  $('lagLine').textContent = list.length
+    ? list.map(o => `${o.name}: ${o.rtt === null ? '...' : Math.round(o.rtt) + ' ms'}, ${o.rate}/s`).join(' · ')
+    : 'Lag: no one yet';
+}, 1000);
+
+const v3 = new THREE.Vector3();
+function placeTags() {                    // name over each enemy, pinned to the screen edge when out of view
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  for (const o of remotes.values()) {
+    if (!o.visible) continue;
+    v3.set(o.x, o.y + 1.75, o.z).applyMatrix4(camera.matrixWorldInverse);
+    const behind = v3.z > -0.1;
+    v3.set(o.x, o.y + 1.75, o.z).project(camera);
+    let x = v3.x, y = v3.y;
+    if (behind) { x = -x || 1; y = -1; }
+    const off = behind || Math.abs(x) > 0.92 || y > 0.85 || y < -0.9;
+    o.tag.style.left = (Math.max(-0.85, Math.min(0.85, x)) + 1) / 2 * W + 'px';
+    o.tag.style.top = (1 - Math.max(-0.5, Math.min(0.62, y))) / 2 * H + 'px';
+    const arrow = off ? (x < -0.85 ? '\u25c0 ' : x > 0.85 ? '\u25b6 ' : y < 0 ? '\u25bc ' : '\u25b2 ') : '';
+    o.label.textContent = arrow + o.name;
+    o.fill.style.width = o.state.hp + '%';
+  }
 }
 
 /* ---------- camera that stays out of walls ---------- */
@@ -560,6 +802,16 @@ function update(dt) {
     const w = WEAPONS.spoon;
     if (me.attackT > w.windup + w.active + w.recover) me.attackT = -1;
   }
+  me.cool = Math.max(0, me.cool - dt); me.flashT -= dt;
+  if (me.reloadT > 0 && (me.reloadT -= dt) <= 0) me.ammo = WEAPONS.sock.ammo;
+  if (attackHeld && me.weapon === 1 && me.ammo > 0) attack();
+  if (Math.hypot(me.kx, me.kz) > 0.05) {
+    move(me.kx * dt, me.kz * dt);
+    const fade = Math.exp(-9 * dt); me.kx *= fade; me.kz *= fade;
+  }
+  me.moving = me.dodgeT <= 0 && Math.hypot(wx, wz) > 0.1;
+  netUpdate(dt, performance.now());
+  for (const [key, k] of socks) stepSock(key, k, dt);
   const near = PADS.findIndex(p => Math.hypot(p.x - me.x, p.z - me.z) < 0.65);
   if (near >= 0 && !me.onPad) {
     const to = PADS[1 - near];
@@ -568,29 +820,45 @@ function update(dt) {
     toast('Whoosh!');
   } else if (near < 0) me.onPad = false;
 }
-function draw(time) {
-  const g = goblin;
-  g.root.position.set(me.x, me.y, me.z);
-  g.root.rotation.y = me.face;
-  const swing = Math.sin(me.walk) * 0.7;
+function pose(g, a) {
+  g.root.position.set(a.x, a.y, a.z);
+  g.root.rotation.y = a.face;
+  const swing = Math.sin(a.walk) * 0.7;
   g.legL.rotation.x = swing; g.legR.rotation.x = -swing;
   g.armL.rotation.x = -swing * 0.8; g.armR.rotation.x = swing * 0.4 - 0.25;
-  g.body.rotation.set(0, 0, 0); g.body.position.y = 0.6 + Math.abs(Math.sin(me.walk)) * 0.05;
-  if (me.attackT >= 0) {
-    const w = WEAPONS.spoon, t = me.attackT;
+  g.body.rotation.set(0, 0, 0); g.body.position.y = 0.6 + Math.abs(Math.sin(a.walk)) * 0.05;
+  g.spoon.visible = a.weapon === 0; g.cannon.visible = a.weapon === 1;
+  if (a.weapon === 1) g.armR.rotation.x = -0.1;
+  const w = WEAPONS.spoon, t = a.swingT;
+  if (a.weapon === 0 && t >= 0 && t < w.windup + w.active + w.recover) {
     g.armR.rotation.x = t < w.windup ? -2.6 * (t / w.windup) : t < w.windup + w.active ? -2.6 + 2.6 * ((t - w.windup) / w.active) : 0;
     g.body.rotation.y = t < w.windup ? -0.35 : 0.3;
   }
-  if (me.dodgeT > 0) g.body.rotation.x = (1 - me.dodgeT / CFG.dodge.time) * Math.PI * 2;
-  g.shadow.position.set(me.x, heightAt(me.x, me.z) + 0.07, me.z);
+  if (a.roll > 0) g.body.rotation.x = Math.min(1, a.roll / CFG.dodge.time) * Math.PI * 2;
+  g.flash(a.flashT > 0);
+  g.shadow.position.set(a.x, heightAt(a.x, a.z) + 0.07, a.z);
+}
+function draw(time, dt) {
+  pose(goblin, { ...me, swingT: me.attackT, roll: me.dodgeT > 0 ? CFG.dodge.time - me.dodgeT : 0 });
+  const now = performance.now();
+  for (const o of remotes.values()) if (o.visible) pose(o.goblin, { ...o, weapon: o.state.weapon, swingT: o.swingFrom ? (now - o.swingFrom) / 1000 : -1 });
   animateFlames(time);
   padMeshes.forEach((m, i) => { m.rotation.y = time * 2 + i; m.position.y = 0.7 + Math.sin(time * 3 + i) * 0.12; });
+  if (shake > 0) {
+    shake = Math.max(0, shake - dt);
+    camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
+  }
+  camera.updateMatrixWorld();
   renderer.render(scene, camera);
+  placeTags();
+  $('hpText').textContent = 'HP ' + me.hp; $('hpBar').style.width = me.hp + '%';
+  $('ammo').textContent = me.reloadT > 0 ? 'reloading' : me.ammo;
+  $('slot0').classList.toggle('on', me.weapon === 0); $('slot1').classList.toggle('on', me.weapon === 1);
 }
 let last = performance.now(), frames = 0, fpsAt = last;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  update(dt); updateCamera(dt); draw(now / 1000);
+  update(dt); updateCamera(dt); draw(now / 1000, dt);
   frames++;
   if (now - fpsAt >= 1000) { $('fps').textContent = Math.round(frames * 1000 / (now - fpsAt)) + ' fps'; frames = 0; fpsAt = now; }
   requestAnimationFrame(frame);
@@ -599,29 +867,29 @@ updateCamera(0, true);
 requestAnimationFrame(frame);
 
 /* ---------- menu ---------- */
-let room = null;
-const share = () => room?.presence({ c: me.color }).catch(() => {});
+try { $('nick').value = localStorage.getItem('lg-nick') ?? ''; } catch {}
+$('nick').addEventListener('input', () => { try { localStorage.setItem('lg-nick', $('nick').value); } catch {} });
 COLORS.forEach((c, i) => {
   const b = document.createElement('button');
   b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', ['Green','Red','Blue','Gold'][i] + ' goblin');
   b.setAttribute('aria-pressed', String(i === me.color));
   b.onclick = () => {
-    me.color = i; goblin.setColor(c); share();
+    me.color = i; goblin.setColor(c);
     [...$('colors').children].forEach((x, k) => x.setAttribute('aria-pressed', String(k === i)));
   };
   $('colors').append(b);
 });
-function start() { started = true; $('menu').hidden = true; document.activeElement?.blur(); }
+function start() { started = true; $('menu').hidden = true; document.activeElement?.blur(); send(); }
 $('play').onclick = start;
 if (started) start();
 
-/* ---------- room check (multiplayer itself is build 2) ---------- */
+/* ---------- join the room ---------- */
 (async () => {
   const say = (short, long) => { $('roomLine').textContent = short; $('menuRoom').textContent = long; };
   const offline = () => say('Room: not available', 'Multiplayer room is not available here. Open this page signed in to Claude.');
   try { room = window.claude?.use ? await window.claude.use('room') : null; } catch { room = null; }
   if (!room) return offline();
-  share();
+  send();
   const show = () => {
     if (!room.connected()) return say('Room: connecting', 'Connecting to the room');
     const n = Math.max(1, room.peers().filter(p => p.kind === 'viewer').length);
@@ -630,7 +898,7 @@ if (started) start();
   room.onPeers(show, offline);
   room.onConnection(show, offline);
 })();
-window.__lootGoblins = { me, camera, torches, solid, toCell, actions, setYaw: v => camYaw = v };
+window.__lootGoblins = { me, remotes, socks, attack, camera, torches, solid, toCell, actions, setYaw: v => camYaw = v };
 </script>
 </body>
 </html>
