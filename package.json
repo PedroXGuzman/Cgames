@@ -1,0 +1,6 @@
+{
+  "name": "loot-goblins",
+  "private": true,
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "three": "0.160.0", "ws": "^8.18.0" }
+}
