@@ -56,6 +56,14 @@ button:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
 #maps button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
 body.menu :is(#status,#top,#me,#stick,#knob,#buttons,#mute,#full,#mapsButton,#toast){visibility:hidden}
 @media (max-height:500px){.card{padding:8px 18px} #menu{padding-top:calc(var(--st) + 8px);padding-bottom:calc(var(--sb) + 8px)} h1 + p{display:none} h1{font-size:26px} #colors{margin:8px 0} #colors button{width:30px;height:30px} #nick{margin-top:6px;padding:5px 8px} #looks{gap:4px;margin-bottom:6px} .pick button{padding:3px 14px} #maps{grid-template-columns:repeat(4,1fr);margin-bottom:8px} #maps button{font-size:11px}}
+body.intro :is(#status,#top,#me,#stick,#knob,#buttons,#mute,#full,#mapsButton,#toast,#tags,#respawn){visibility:hidden}
+#banner{left:50%;bottom:calc(var(--sb) + 8%);transform:translateX(-50%);text-align:center;width:92%;z-index:4;font-weight:900;text-shadow:0 4px 0 #000,0 0 18px #000}
+#banner[hidden]{display:none}
+#banner div:first-child{font-size:clamp(34px,9vmin,84px);line-height:1.05}
+#banner div:last-child{font-size:clamp(15px,3.5vmin,30px);color:var(--ink)}
+#banner.pop div{animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(2.2);opacity:0}to{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){#banner.pop div{animation:none}}
 #flash{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0}
 #mapsButton{position:fixed;left:calc(var(--sl) + 12px);top:calc(var(--st) + 170px);z-index:3;font:800 12px var(--ui);background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
 #menu{justify-content:flex-end;background:linear-gradient(90deg,transparent 30%,rgba(12,9,18,.7))}
@@ -106,6 +114,7 @@ claude-share[hidden]{display:none}
 <button id="mute" type="button">Sound on</button>
 <button id="mapsButton" type="button">Menu</button>
 <div id="flash"></div>
+<div id="banner" class="hud" hidden><div></div><div></div></div>
 <button id="full" type="button" hidden>Full screen</button>
 <div id="me" class="hud"><div id="hpText">HP 100</div><div class="bar"><i id="hpBar"></i></div>
   <div class="slot on" id="slot0"><span>Wooden spoon</span><span>&#8734;</span></div>
@@ -663,7 +672,7 @@ const WEAPONS = [
 const MAXW = WEAPONS.length - 1;
 const NAMES = { 20: 'Healing soup', 21: 'Speed boots', 22: 'Bubble shield', 23: 'Coin' };
 const NET = { sendMs: 45, smoothMs: 100, silentMs: 3000, keepMs: 1800 };
-const RULES = { round: 240000, target: 15, over: 9000, respawn: 2.5, spawnShield: 1.5, immune: 2, legendEvery: 60000, legendWarn: 10000, maxItems: 18 };
+const RULES = { round: 240000, target: 15, over: 9000, respawn: 2.5, spawnShield: 1.5, intro: 4600, immune: 2, legendEvery: 60000, legendWarn: 10000, maxItems: 18 };
 const CHESTS = Array.from({ length: 6 }, () => ({ x: 0, y: 0, z: 0 }));
 function placeChests() {
   MAPS[mapId].chests.forEach(([i, j], k) => Object.assign(CHESTS[k], { x: toWorld(i), z: toWorld(j), y: cellHeight(i, j, toWorld(j)) }));
@@ -797,7 +806,7 @@ function spend() {                       // use up ammo or durability; broken th
   if (me.slots[1 - me.cur]) me.cur = 1 - me.cur; else me.slots[me.cur] = { w: 0 };
 }
 function attack() {
-  if (!started || me.dead > 0 || overNow()) return;
+  if (!started || show || me.dead > 0 || overNow()) return;
   if (me.bubble > 0) { me.bubble -= 0.3; emit(me.x, me.y + 1, me.z, '#8ff3ff', { n: 6 }); SFX.bubble(); if (me.bubble <= 0) freeBubble(); return; }
   if (me.dodgeT > 0 || me.cool > 0 || me.flat > 0) return;
   const id = weaponId(), w = WEAPONS[id];
@@ -839,7 +848,7 @@ function nearest(list, max) {
   return best;
 }
 function openOrPick() {
-  if (!started || me.dead > 0 || me.bubble > 0 || me.flat > 0) return;
+  if (!started || show || me.dead > 0 || me.bubble > 0 || me.flat > 0) return;
   const chest = nearest(CHESTS.map((c, k) => ({ ...c, k })).filter(c => G.c[c.k][1] === 0 && Math.abs(c.y - me.y) < 1), 1.7);
   if (chest) { const type = G.c[chest.k][0]; me.open = { k: chest.k, gen: G.c[chest.k][2], t: 0, need: type === 0 ? 0.5 : 2 }; return; }
   const item = nearest(liveItems().filter(i => i.kind >= 1 && i.kind <= MAXW), 1.4);
@@ -848,7 +857,7 @@ function openOrPick() {
 const actions = {
   attack() { attackHeld = true; attack(); },
   dodge() {
-    if (!started || me.dodgeCd > 0 || me.dead > 0 || me.flat > 0 || me.bubble > 0) return;
+    if (!started || show || me.dodgeCd > 0 || me.dead > 0 || me.flat > 0 || me.bubble > 0) return;
     const [wx, wz] = wish(), l = Math.hypot(wx, wz);
     me.dodgeX = l > 0.1 ? wx / l : Math.sin(me.face);
     me.dodgeZ = l > 0.1 ? wz / l : Math.cos(me.face);
@@ -1068,7 +1077,7 @@ function flash(color) { const el = $('flash'); el.style.transition = 'none'; el.
 const OOPS = ['zap', 'shrink', 'bubble', 'flat', 'warp', 'heal'];
 function freeBubble() { me.bubble = 0; me.immune = RULES.immune; emit(me.x, me.y + 0.8, me.z, ['#8ff3ff', '#fff'], { n: 30, speed: 5 }); }
 function hurt(from, id, w, wid, dx, dz) {
-  if (!started || me.dead > 0 || me.dodgeT > 0 || overNow()) return false;
+  if (!started || show || me.dead > 0 || me.dodgeT > 0 || overNow()) return false;
   const ack = () => { myHits.push({ from, id, born: performance.now() }); if (myHits.length > 12) myHits.shift(); };
   if (me.shieldT > 0) { ack(); return true; }
   me.lastBy = from; me.lastAt = performance.now();
@@ -1127,7 +1136,7 @@ const peerOk = v => typeof v === 'string' && v.length <= 40;
 const LIM = (N * T) / 2;
 function readState(p) {
   const q = p?.s;
-  if (p.v !== 4 || !Array.isArray(q) || q.length !== 13) return null;
+  if (p.v !== 5 || !Array.isArray(q) || q.length !== 13) return null;
   const [x, y, z, face, flags, atk, w, hp, color, coins, hat, mug, cape] = q;
   if (!(num(x, -LIM, LIM) && num(y, -1, 7) && num(z, -LIM, LIM) && num(face, -7, 7) && int(flags, 0, 255) && num(atk, -1, 3) && int(w, 0, MAXW) && num(hp, 0, 100) && int(color, 0, COLORS.length - 1) && int(coins, 0, 9999) && int(hat, 0, HATS.length - 1) && int(mug, 0, FACES.length - 1) && int(cape, 0, CAPES.length - 1))) return null;
   return { x, y, z, face, flags, atk, w, hp, color, coins, look: [hat, mug, cape] };
@@ -1245,13 +1254,13 @@ function netUpdate(dt, now) {
 
 /* ---------- the host runs the clock, chests and loot ---------- */
 const freshChests = () => CHESTS.map((c, k) => [k === 5 ? 2 : Math.random() < 0.3 ? 1 : 0, k === 5 ? 1 : 0, 0, '', 0]);
-let G = { r: 1, m: 0, left: RULES.round, over: 0, legend: RULES.legendEvery, c: freshChests(), i: [], win: '' };
+let G = { r: 1, m: 0, intro: 0, left: RULES.round, over: 0, legend: RULES.legendEvery, c: freshChests(), i: [], win: '' };
 let amHost = true;
 const hostOnly = { refill: [0, 0, 0, 0, 0, 0], drops: new Set(), taken: new Map() };
 const overNow = () => G.over > 0;
 const liveItems = () => G.i.filter(i => !i[4]).map(([id, kind, x, z]) => ({ id, kind, x, z }));
 function readG(g) {
-  if (!g || !int(g.r, 1, 1e6) || !int(g.m, 0, MAPS.length - 1) || !num(g.left, 0, RULES.round) || !num(g.over, 0, RULES.over) || !num(g.legend, 0, RULES.legendEvery) || !Array.isArray(g.c) || g.c.length !== 6 || !Array.isArray(g.i) || g.i.length > 30 || !peerOk(g.win)) return null;
+  if (!g || !int(g.r, 1, 1e6) || !int(g.m, 0, MAPS.length - 1) || !num(g.intro, 0, RULES.intro) || !num(g.left, 0, RULES.round) || !num(g.over, 0, RULES.over) || !num(g.legend, 0, RULES.legendEvery) || !Array.isArray(g.c) || g.c.length !== 6 || !Array.isArray(g.i) || g.i.length > 30 || !peerOk(g.win)) return null;
   if (!g.c.every(c => Array.isArray(c) && int(c[0], 0, 2) && int(c[1], 0, 1) && int(c[2], 0, 1e6) && peerOk(c[3]) && int(c[4], 0, 1))) return null;
   if (!g.i.every(i => Array.isArray(i) && idOk(i[0]) && (int(i[1], 1, MAXW) || int(i[1], 20, 23)) && num(i[2], -LIM, LIM) && num(i[3], -LIM, LIM) && peerOk(i[4]))) return null;
   return g;
@@ -1287,19 +1296,27 @@ function scores() {
   return list.sort((a, b) => b.kos - a.kos || b.coins - a.coins);
 }
 function newRound(map = (G.m + 1) % MAPS.length) {
-  G = { r: G.r + 1, m: map, left: RULES.round, over: 0, legend: RULES.legendEvery, c: freshChests(), i: [], win: '' };
+  G = { r: G.r + 1, m: map, intro: RULES.intro, left: RULES.round, over: 0, legend: RULES.legendEvery, c: freshChests(), i: [], win: '' };
   hostOnly.refill.fill(0); hostOnly.drops.clear(); hostOnly.taken.clear();
 }
 function hostStep(dt, now) {
   const all = players();
   const host = all.reduce((a, b) => (b.age > a.age + 500 || (Math.abs(b.age - a.age) <= 500 && b.peer < a.peer)) ? b : a);
   amHost = !!host.me;
-  if (!amHost) {                                     // follow the host's copy of the world
+  if (!amHost) {
+    opening.done = true; opening.crowd = all.length;                                     // follow the host's copy of the world
     const o = remotes.get(host.peer), g = readG(o?.g);
     if (g && o.g !== hostOnly.seen) { hostOnly.seen = o.g; const newR = g.r !== G.r || g.m !== G.m; G = structuredClone(g); if (newR) startRound(); }
     return;
   }
   const ms = dt * 1000;
+  // the first battle gets an intro, and so does the moment a friend arrives before anyone has scored
+  if (!opening.at) opening.at = now;
+  const crowd = all.length;
+  if (crowd > 1 && opening.crowd === 1 && !G.over && !scores()[0].kos) { newRound(G.m); startRound(); }
+  else if (!opening.done && now - opening.at > 700) G.intro = RULES.intro;
+  if (now - opening.at > 700) { opening.done = true; opening.crowd = crowd; }
+  if (G.intro > 0) { G.intro = Math.max(0, G.intro - ms); return; }          // clock waits for the intro
   if (G.over > 0) { if ((G.over = Math.max(0, G.over - ms)) <= 0) { newRound(); startRound(); } return; }
   G.left = Math.max(0, G.left - ms);
   const top = scores()[0];
@@ -1347,7 +1364,6 @@ function startRound() {
   myDeaths = {}; tally.clear(); myDrop = null; myKo = null; request = null;
   me.coins = 0; me.slots = [{ w: 0 }, null]; me.cur = 0; me.flat = me.bubble = me.shrunk = me.boots = 0; me.shield = false;
   if (started) respawn();
-  toast('New round. Fight!'); SFX.horn();
 }
 const got = new Set();
 function take(kind) {
@@ -1435,17 +1451,17 @@ function myFlags() {
 function send() {
   if (!room) return;
   const now = performance.now();
-  if (!started) return void room.presence({ v: 4, s: null, g: null }).catch(() => {});
+  if (!started) return void room.presence({ v: 5, s: null, g: null }).catch(() => {});
   const echo = {};
   for (const o of remotes.values()) if (o.t !== null) echo[o.peer] = [o.t, Math.round(now - o.at)];
   room.presence({
-    v: 4, n: $('nick').value.trim().slice(0, 12), t: Math.round(now), j: Math.round(now - joinedAt), e: echo, r: G.r,
+    v: 5, n: $('nick').value.trim().slice(0, 12), t: Math.round(now), j: Math.round(now - joinedAt), e: echo, r: G.r,
     s: [r2(me.x), r2(me.y), r2(me.z), r2(angleDiff(me.face, 0)), myFlags(), r2(me.attackT), weaponId(), Math.round(me.hp), me.color, me.coins, ...look],
     a: myAttacks.filter(a => now - a.born < NET.keepMs).map(a => [a.id, a.w, r2(a.x), r2(a.y), r2(a.z), r2(a.dx), r2(a.dz), Math.round(now - a.born), r2(a.extra)]),
     h: myHits.filter(h => now - h.born < NET.keepMs).map(h => [h.from, h.id]),
     d: myDeaths, k: myKo, dr: myDrop && now - myDrop[5] < 3000 ? myDrop.slice(0, 5) : null,
     q: request ? (request.c ? { c: request.c } : { i: request.i }) : null,
-    g: amHost ? { r: G.r, m: G.m, left: Math.round(G.left), over: Math.round(G.over), legend: Math.round(Math.max(0, G.legend)), c: G.c, i: G.i, win: G.win } : null
+    g: amHost ? { r: G.r, m: G.m, intro: Math.round(G.intro), left: Math.round(G.left), over: Math.round(G.over), legend: Math.round(Math.max(0, G.legend)), c: G.c, i: G.i, win: G.win } : null
   }).catch(() => {});
 }
 setInterval(send, NET.sendMs);
@@ -1506,6 +1522,80 @@ function updateCamera(dt, snap) {
   camera.lookAt(tx - Math.sin(camYaw) * lead, ty - 0.3, tz - Math.cos(camYaw) * lead);
 }
 
+/* ---------- battle intro: show off every goblin ---------- */
+const opening = { at: 0, done: false, crowd: 0 };
+let show = null, introSeen = '';
+const TITLES = ['the Sneaky', 'Spoonmaster', 'the Unwashed', 'Chest Licker', 'the Magnificent', 'Snack Thief', 'the Loud', 'Sock Collector'];
+const banner = (name, sub, color) => {
+  const el = $('banner'); el.hidden = false;
+  el.firstElementChild.textContent = name; el.firstElementChild.style.color = color; el.lastElementChild.textContent = sub;
+  el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+};
+function cast() {                        // same order on every device
+  const list = [{ peer: myPeer, name: $('nick').value.trim() || 'You', color: me.color, me: true }];
+  for (const o of remotes.values()) if (o.visible) list.push({ peer: o.peer, name: o.name, color: o.state.color, o });
+  return list.sort((a, b) => a.peer < b.peer ? -1 : 1);
+}
+function endIntro() {
+  clearStage(); show = null; $('banner').hidden = true; me.shieldT = RULES.spawnShield; updateCamera(0, true);
+}
+function stepIntro(dt) {
+  const key = G.r + '.' + G.m;
+  if (started && G.intro > 0 && introSeen !== key) {
+    introSeen = key; attackHeld = false; me.open = null; me.attackT = -1;
+    show = { t: (RULES.intro - G.intro) / 1000, turn: -1, landed: -1, fight: false };
+  }
+  if (!show) return;
+  if (!started) return endIntro();
+  show.t += dt;
+  if (show.t >= RULES.intro / 1000) endIntro();
+}
+const SOLO = 3.3;                        // seconds shared by the close-ups; the rest is the line-up
+function stage(time) {
+  const list = cast(), n = list.length, each = SOLO / n, y = heightAt(0, 0), t = show.t;
+  const turn = t < SOLO ? Math.min(n - 1, t / each | 0) : n;
+  const spot = k => (k - (n - 1) / 2) * 1.7;
+  list.forEach((c, k) => {
+    const g = c.me ? goblin : c.o.goblin, local = t - k * each, x = spot(k), color = COLORS[c.color];
+    const here = local >= 0, fall = here ? Math.max(0, 1 - local / 0.3) : 1;
+    const spin = here && local > 0.35 && local < 0.95 ? (local - 0.35) / 0.6 * Math.PI * 2 : 0;
+    const cheer = t > SOLO || (here && local > 0.95);
+    pose(g, { x, y: y + fall * fall * 7, z: 0, face: spin, walk: 0, w: c.me ? weaponId() : c.o.state.w, look: c.me ? look : c.o.state.look, swingT: -1, roll: 0, flashT: 0 }, time);
+    g.root.visible = g.shadow.visible = here;
+    if (cheer) { g.armR.rotation.x = -2.7 + Math.sin(time * 10 + k) * 0.25; g.armL.rotation.x = -2.5 - Math.sin(time * 10 + k) * 0.25; g.body.position.y = 0.6 + Math.abs(Math.sin(time * 7 + k * 2)) * 0.14; }
+    if (!here) return;
+    if (show.landed < k && local > 0.3) {                       // the big entrance
+      show.landed = k;
+      ring(x, y, 0, color, 3.2, 0.55); ring(x, y, 0, '#ffffff', 1.8, 0.3);
+      emit(x, y + 0.2, 0, [color, '#fff', '#ffd23d'], { n: 34, speed: 6, up: 3, life: 0.7, size: 0.08 });
+      const pillar = beam(color, 14, 1.8); pillar.material.opacity = 0.14; pillar.position.set(x, y + 7, 0); scene.add(pillar);
+      (show.pillars ??= []).push(pillar);
+      shake = 0.3; flash(color); emit(x, y + 2.3, -0.4, [color, '#ffd23d'], { n: 20, speed: 2.5, up: 1.5, life: 0.9, size: 0.07 }); tone(90, 40, 0.3, 'sawtooth', 0.2); tone(330 + k * 110, 660 + k * 220, 0.35, 'square', 0.08, 0.08);
+    }
+    if (Math.random() < 0.5) emit(x + Math.random() - 0.5, y + 0.1, Math.random() - 0.5, [color, '#fff'], { n: 1, speed: 0.3, up: 1.6, g: -2, life: 0.9, size: 0.09 });
+  });
+  const wide = canvas.clientWidth > canvas.clientHeight, far = wide ? 1 : 1.55;
+  if (turn < n) {
+    if (show.turn !== turn) { show.turn = turn; const c = list[turn]; banner(c.name, TITLES[(c.color + turn * 3) % TITLES.length], COLORS[c.color]); }
+    const p = (t - turn * each) / each, a = -0.6 + p * 1.1, d = (3.6 - Math.min(1, p * 2) * 1.1) * far;
+    camera.position.set(spot(turn) + Math.sin(a) * d, y + 1.1 + (1 - p) * 0.5, Math.cos(a) * d);
+    camera.lookAt(spot(turn), y + 0.85, 0);
+  } else {
+    if (show.turn !== n) { show.turn = n; banner(n > 1 ? list.map(c => c.name).join('  vs  ') : list[0].name, MAPS[G.m].name, '#ffc83d'); }
+    if (!show.fight && t > 3.95) {
+      show.fight = true; banner('FIGHT!', '', '#ff5d5d'); SFX.horn(); shake = 0.5; flash('#ffffff');
+      for (let k = 0; k < n; k++) emit(spot(k), y + 1.5, 0, RAINBOW, { n: 50, speed: 7, up: 6, life: 1 });
+    }
+    const p = Math.min(1, (t - SOLO) / 0.5);
+    camera.position.set(Math.sin(time * 0.8) * 0.4, y + 1.7 + p * 0.7, (3.2 + p * (n > 2 ? 2.8 : 1.8)) * far);
+    camera.lookAt(0, y + 0.85, 0);
+  }
+}
+function clearStage() {                  // drop the light pillars once the intro is over
+  for (const m of show?.pillars ?? stale.splice(0)) { scene.remove(m); m.material.dispose(); }
+}
+const stale = [];
+
 /* ---------- loop ---------- */
 function update(dt) {
   const now = performance.now(), k = input.keys;
@@ -1514,10 +1604,10 @@ function update(dt) {
   me.flashT -= dt;
   netUpdate(dt, now);
   if (started) hostStep(dt, now);
-  syncMap(); stepZones(dt); ambience(dt);
+  syncMap(); stepIntro(dt); stepZones(dt); ambience(dt);
   if (me.dead > 0 && (me.dead -= dt) <= 0) respawn();
   if (me.bubble > 0 && (me.bubble -= dt) <= 0) freeBubble();
-  const stuck = me.dead > 0 || me.flat > 0 || me.bubble > 0 || overNow();
+  const stuck = !!show || me.dead > 0 || me.flat > 0 || me.bubble > 0 || overNow();
   let [wx, wz] = started && !stuck ? wish() : [0, 0];
   if (me.dodgeT > 0) {
     me.dodgeT -= dt;
@@ -1711,8 +1801,12 @@ function draw(time, dt) {
     pose(o.goblin, { ...o, ...flagsToPose(o.state.flags), w: o.state.w, look: o.state.look, swingT, crown: lead === o.peer }, time);
   }
   document.body.classList.toggle('menu', !started);
+  document.body.classList.toggle('intro', !!show);
   if (!started) preview(time);
-  else if (camera.view) camera.clearViewOffset();
+  else {
+    if (camera.view) camera.clearViewOffset();
+    if (show) stage(time);
+  }
   animateFlames(time); animateEffects(dt, time);
   padMeshes.forEach(({ gem, tp }, i) => { if (tp) { gem.rotation.y = time * 2 + i; gem.position.y = 0.7 + Math.sin(time * 3 + i) * 0.12; } else gem.position.y = 0.2 + Math.abs(Math.sin(time * 5 + i)) * 0.14; });
   if (shake > 0) {
@@ -1721,7 +1815,7 @@ function draw(time, dt) {
   }
   camera.updateMatrixWorld();
   renderer.render(scene, camera);
-  if (started) { placeTags(lead); placeFloats(dt); }
+  if (started && !show) { placeTags(lead); placeFloats(dt); }
   hud(list);
 }
 let last = performance.now(), frames = 0, fpsAt = last;
@@ -1803,7 +1897,7 @@ if (started) start();
   room.onPeers(show, offline);
   room.onConnection(show, offline);
 })();
-window.__lootGoblins = { look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, hurt, scores, setYaw: v => camYaw = v };
+window.__lootGoblins = { show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, hurt, scores, setYaw: v => camYaw = v };
 </script>
 </body>
 </html>
