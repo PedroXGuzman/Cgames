@@ -5,151 +5,208 @@
 <title>Loot Goblins</title>
 <meta name="claude:search" content="Loot Goblins is a blocky 3D pixel dungeon brawler for a few players, each on their own phone or computer. Fight friends in a torchlit stone arena with a wooden spoon or silly weapons from chests like a giant fish, bee jar or shrink ray, dodge roll and use the teleporters.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap">
 <style>
-/* Layout: full-screen pixel canvas, crisp HTML HUD on top. Single dark dungeon theme on purpose. */
+/* Layout: full-screen pixel arena; thumb controls bottom corners, health top-left, score top-center, pause top-right. */
 :root{
   color-scheme:dark;
-  --ink:#f6ecd2; --stone:#14111c; --panel:rgba(24,19,34,.82); --line:#5b4d77;
-  --gold:#ffc83d; --hit:#ff5d5d;
-  --ui:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --st:env(safe-area-inset-top,0px); --sr:env(safe-area-inset-right,0px);
-  --sb:env(safe-area-inset-bottom,0px); --sl:env(safe-area-inset-left,0px);
+  --ink:#fff6e0; --stone:#14101f; --panel:rgba(22,16,36,.86); --edge:#0a0712; --line:#6a5896;
+  --gold:#ffc83d; --gold-dark:#a96b00; --hit:#ff4d61; --good:#5cf29a; --mute:#b7a9da;
+  --display:"Lilita One",ui-rounded,system-ui,sans-serif; --ui:"Nunito",ui-rounded,system-ui,-apple-system,sans-serif;
+  --st:env(safe-area-inset-top,0px); --sr:env(safe-area-inset-right,0px); --sb:env(safe-area-inset-bottom,0px); --sl:env(safe-area-inset-left,0px);
+  --u:1;
 }
+@media (min-width:700px) and (min-height:600px){:root{--u:1.4}}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;overflow:hidden;background:var(--stone);color:var(--ink);font-family:var(--ui)}
+html,body{height:100%;overflow:hidden;background:var(--stone);color:var(--ink);font:800 14px var(--ui)}
 body{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#view{position:fixed;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
+[hidden]{display:none!important}
+#view,#versus{position:fixed;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated}
+#view{touch-action:none}
+#versus{z-index:3;pointer-events:none}
 .hud{position:fixed;pointer-events:none;z-index:2}
-#status{left:calc(var(--sl) + 12px);top:calc(var(--st) + 10px);font-size:13px;line-height:1.5;background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:6px 10px;font-variant-numeric:tabular-nums}
-#toast{left:50%;top:calc(var(--st) + 118px);transform:translateX(-50%);font-weight:800;font-size:17px;color:var(--gold);text-shadow:0 2px 0 #000;opacity:0;transition:opacity .25s;text-align:center;max-width:70%}
-#toast.on{opacity:1}
-#stick,#knob{border-radius:50%;position:fixed;pointer-events:none;z-index:2;transform:translate(-50%,-50%)}
-#stick{width:128px;height:128px;border:3px solid rgba(246,236,210,.35);background:rgba(20,17,28,.3)}
-#knob{width:58px;height:58px;background:rgba(246,236,210,.55)}
-#stick.rest,#stick.rest+#knob{opacity:.55}
-#buttons{position:fixed;right:calc(var(--sr) + 14px);bottom:calc(var(--sb) + 14px);width:206px;height:190px;z-index:3;pointer-events:none}
-.btn{position:absolute;pointer-events:auto;border-radius:50%;border:3px solid var(--line);background:var(--panel);color:var(--ink);font:800 13px var(--ui);touch-action:none;cursor:pointer}
-.btn.down{background:var(--gold);color:#241800;transform:scale(.93)}
-#bAttack{width:96px;height:96px;right:0;bottom:0;font-size:17px;border-color:var(--gold)}
-#bDodge{width:74px;height:74px;right:108px;bottom:0}
-#bSwap{width:64px;height:64px;right:6px;bottom:112px}
-#bOpen{width:64px;height:64px;right:92px;bottom:92px}
-#menu{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:calc(var(--st) + 16px) calc(var(--sr) + 16px) calc(var(--sb) + 16px) calc(var(--sl) + 16px);background:rgba(12,9,18,.55)}
-#menu[hidden]{display:none}
-.card{background:var(--panel);border:3px solid var(--line);border-radius:14px;padding:18px 22px;max-width:420px;width:100%;max-height:100%;overflow:auto;touch-action:pan-y;text-align:center}
-h1{font-size:34px;font-weight:900;color:var(--gold);text-shadow:0 3px 0 #5a3500;letter-spacing:.5px}
-.card p{font-size:14px;line-height:1.5;margin-top:6px}
-#colors{display:flex;justify-content:center;gap:12px;margin:12px 0}
-#colors button{width:40px;height:40px;border-radius:8px;border:3px solid transparent;cursor:pointer}
-#colors button[aria-pressed="true"]{border-color:var(--ink)}
-#play{font:900 20px var(--ui);background:var(--gold);color:#241800;border:0;border-radius:10px;padding:12px 34px;cursor:pointer;box-shadow:0 4px 0 #8a5b00}
-#menuRoom{color:#b9abda}
-button:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
-#err{color:var(--hit)}
-#colors{flex-wrap:wrap;gap:8px}
-#looks{display:grid;gap:6px;margin-bottom:10px}
-.pick{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:800;font-size:14px}
-.pick button,#maps button{font:800 14px var(--ui);background:var(--stone);color:var(--ink);border:2px solid var(--line);border-radius:8px;cursor:pointer;padding:6px 14px}
-.pick button{font-size:20px;line-height:1;width:48px}
-#maps{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
-#maps button{padding:8px 4px;font-size:13px}
-#maps button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
-body.menu :is(#status,#top,#me,#stick,#knob,#buttons,#mute,#full,#mapsButton,#toast){visibility:hidden}
-@media (max-height:500px){.card{padding:8px 18px} #menu{padding-top:calc(var(--st) + 8px);padding-bottom:calc(var(--sb) + 8px)} h1 + p{display:none} h1{font-size:26px} #colors{margin:8px 0} #colors button{width:30px;height:30px} #nick{margin-top:6px;padding:5px 8px} #looks{gap:4px;margin-bottom:6px} .pick button{padding:3px 14px} #maps{grid-template-columns:repeat(4,1fr);margin-bottom:8px} #maps button{font-size:11px}}
-body.intro :is(#status,#top,#me,#stick,#knob,#buttons,#mute,#full,#mapsButton,#toast,#tags,#respawn){visibility:hidden}
-#banner{left:50%;bottom:calc(var(--sb) + 8%);transform:translateX(-50%);text-align:center;width:92%;z-index:4;font-weight:900;text-shadow:0 4px 0 #000,0 0 18px #000}
-#banner[hidden]{display:none}
-#banner div:first-child{font-size:clamp(34px,9vmin,84px);line-height:1.05}
-#banner div:last-child{font-size:clamp(15px,3.5vmin,30px);color:var(--ink)}
-#banner.pop div{animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
-@keyframes pop{from{transform:scale(2.2);opacity:0}to{transform:scale(1);opacity:1}}
-@media (prefers-reduced-motion:reduce){#banner.pop div{animation:none}}
-#versus{position:fixed;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;image-rendering:pixelated}
-#versus[hidden]{display:none}
-.plate{left:0;top:0;transform:translate(-50%,-50%) skewX(-9deg);z-index:4;text-align:center;background:rgba(5,3,10,.82);border:3px solid var(--ink);padding:4px 16px;overflow:hidden;white-space:nowrap}
-.plate[hidden]{display:none}
-.plate b{display:block;font-size:clamp(18px,5.5vmin,46px);font-weight:900;text-overflow:ellipsis;overflow:hidden}
-.plate span{display:block;font-size:clamp(11px,2.6vmin,20px);font-weight:700}
-#banner.mid{bottom:auto;top:44%;transform:translate(-50%,-50%) rotate(-7deg)}
-#banner.mid div:first-child{font-size:clamp(54px,18vmin,170px);-webkit-text-stroke:2px #000}
+#vignette{position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,transparent 55%,rgba(5,2,12,.6))}
+#danger{position:fixed;inset:0;pointer-events:none;z-index:1;opacity:0;transition:opacity .25s;box-shadow:inset 0 0 90px 24px rgba(255,30,60,.75)}
 #flash{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0}
-#mapsButton{position:fixed;left:calc(var(--sl) + 12px);top:calc(var(--st) + 170px);z-index:3;font:800 12px var(--ui);background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
-#menu{justify-content:flex-end;background:linear-gradient(90deg,transparent 30%,rgba(12,9,18,.7))}
-@media (orientation:portrait){#menu{align-items:flex-end;justify-content:center;background:linear-gradient(transparent 30%,rgba(12,9,18,.7))} #menu .card{max-height:60%}}
-#top{left:50%;top:calc(var(--st) + 8px);transform:translateX(-50%);text-align:center;text-shadow:0 2px 0 #000;font-weight:800;white-space:nowrap}
-#clock{font-size:24px;font-variant-numeric:tabular-nums}
-#score{font-size:13px;color:var(--gold)}
-#feed{font-size:11px;line-height:1.4;margin-top:4px;white-space:normal;width:min(46vw,380px)}
-#respawn{left:50%;top:44%;transform:translate(-50%,-50%);font-size:34px;font-weight:900;color:var(--hit);text-shadow:0 3px 0 #000;white-space:nowrap}
-#results{left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;background:var(--panel);border:3px solid var(--gold);border-radius:14px;padding:16px 26px;white-space:pre-line;text-align:center;font-weight:800;line-height:1.7;font-size:17px}
-#results[hidden],#respawn[hidden]{display:none}
-.float{left:0;top:0;transform:translate(-50%,-50%);font-weight:900;font-size:18px;text-shadow:0 2px 0 #000;white-space:nowrap;z-index:4}
-.btn.hot{border-color:var(--gold);box-shadow:0 0 16px var(--gold);color:var(--gold)}
-#mute{position:fixed;left:calc(var(--sl) + 12px);top:calc(var(--st) + 128px);z-index:3;font:800 12px var(--ui);background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
-@media (max-width:600px){#top{top:calc(var(--st) + 186px)} #toast{top:calc(var(--st) + 270px)}}
-#full{position:fixed;left:calc(var(--sl) + 12px);top:calc(var(--st) + 86px);z-index:3;font:800 12px var(--ui);background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
-#full[hidden]{display:none}
-claude-share{display:flex;justify-content:center;margin-top:10px}
-claude-share[hidden]{display:none}
-/* iPad and other large screens: bigger controls and text */
-@media (min-width:700px) and (min-height:600px){
-  #buttons{transform:scale(1.4);transform-origin:bottom right;right:calc(var(--sr) + 24px);bottom:calc(var(--sb) + 28px)}
-  #stick{width:170px;height:170px} #knob{width:76px;height:76px}
-  #status{font-size:16px} #me{width:230px;font-size:15px} #toast{font-size:24px} .tag{font-size:16px}
-  #full{top:calc(var(--st) + 104px);font-size:15px}
-  #mute{top:calc(var(--st) + 156px);font-size:15px} #mapsButton{top:calc(var(--st) + 208px);font-size:15px}
-  #clock{font-size:34px} #score{font-size:18px} #feed{font-size:15px} .float{font-size:26px} #toast{top:calc(var(--st) + 160px)}
-  .card{max-width:520px;padding:28px 34px} h1{font-size:46px} .card p{font-size:17px}
-}
-#nick{font:700 16px var(--ui);background:var(--stone);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:10px;width:200px;text-align:center;user-select:text;-webkit-user-select:text;touch-action:auto}
-#me{right:calc(var(--sr) + 12px);top:calc(var(--st) + 10px);width:180px;background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
-.bar{height:8px;background:#000;border-radius:3px;overflow:hidden;margin:3px 0 6px}
-.bar i{display:block;height:100%;width:100%;background:var(--hit)}
-.slot{display:flex;justify-content:space-between;padding:2px 5px;border-radius:4px;border:1px solid transparent}
-.slot.on{border-color:var(--gold);color:var(--gold)}
-.tag{left:0;top:0;z-index:4;transform:translate(-50%,-100%);font-size:12px;font-weight:800;text-shadow:0 1px 2px #000;white-space:nowrap;text-align:center}
-.tag .bar{width:52px;height:6px;margin:1px auto 0}
+
+/* health */
+#me{left:calc(var(--sl) + 12px);top:calc(var(--st) + 10px);width:calc(190px*var(--u))}
+#hpRow{display:flex;justify-content:space-between;align-items:baseline;font:calc(22px*var(--u)) var(--display);text-shadow:0 2px 0 var(--edge);padding:0 4px}
+#chips{font:900 calc(11px*var(--u)) var(--ui);color:var(--gold)}
+#hpTrack{position:relative;height:calc(18px*var(--u));background:#2a1f3d;border:3px solid var(--edge);border-radius:99px;overflow:hidden;box-shadow:0 3px 0 rgba(0,0,0,.45)}
+#hpTrack i{position:absolute;inset:0 auto 0 0;width:100%;border-radius:99px}
+#hpGhost{background:#fff1b8;transition:width .5s .25s ease-in}
+#hpBar{background:linear-gradient(#8dffbb 0 45%,#2fc873 45%);transition:width .1s}
+#hpBar.low{background:linear-gradient(#ff8a96 0 45%,#e0263f 45%)}
+
+/* clock, scoreboard and feed */
+#top{left:50%;top:calc(var(--st) + 8px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;white-space:nowrap}
+#clock{font:calc(24px*var(--u)) var(--display);background:var(--panel);border:3px solid var(--edge);border-radius:12px;padding:0 14px;font-variant-numeric:tabular-nums}
+#clock.late{color:var(--hit);animation:beat 1s infinite}
+@keyframes beat{50%{transform:scale(1.12)}}
+#score{display:flex;gap:6px}
+.who{display:flex;align-items:center;gap:6px;background:var(--panel);border:2px solid var(--edge);border-bottom:3px solid var(--c);border-radius:8px;padding:1px 8px;font-size:calc(12px*var(--u))}
+.who b{font:calc(17px*var(--u)) var(--display);color:var(--c)}
+.who small{color:var(--gold);font-size:calc(10px*var(--u))}
+#feed{display:flex;flex-direction:column;align-items:center;gap:3px}
+#feed div{background:rgba(10,7,18,.72);border-radius:99px;padding:2px 10px;font-size:calc(11px*var(--u));animation:slidein .25s ease-out}
+@keyframes slidein{from{transform:translateY(-8px);opacity:0}}
+#toast{left:50%;top:30%;transform:translate(-50%,-50%) scale(.8);font:calc(20px*var(--u)) var(--display);color:var(--gold);text-shadow:0 3px 0 var(--edge),0 0 12px #000;opacity:0;transition:opacity .2s,transform .2s cubic-bezier(.2,1.8,.4,1);text-align:center;width:min(80%,520px)}
+#toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#callout{left:50%;top:36%;transform:translate(-50%,-50%) rotate(-5deg);font:calc(44px*var(--u)) var(--display);color:var(--hit);-webkit-text-stroke:2px var(--edge);text-shadow:0 5px 0 var(--edge);white-space:nowrap;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+#respawn{left:50%;top:44%;transform:translate(-50%,-50%);font:calc(38px*var(--u)) var(--display);color:var(--hit);text-shadow:0 4px 0 var(--edge);white-space:nowrap}
+
+/* corner: ping and pause */
+#corner{position:fixed;right:calc(var(--sr) + 10px);top:calc(var(--st) + 8px);z-index:3;display:flex;gap:8px;align-items:center}
+#ping{display:flex;align-items:center;gap:5px;background:var(--panel);border-radius:99px;padding:3px 9px;font-size:calc(11px*var(--u));font-variant-numeric:tabular-nums}
+#ping::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dot,var(--mute))}
+#pause{width:calc(42px*var(--u));height:calc(42px*var(--u));border-radius:12px;background:var(--panel);border:3px solid var(--edge);display:grid;place-items:center}
+#pause svg{width:55%;height:55%;fill:var(--ink)}
+
+/* thumb controls */
+#stick,#knob{position:fixed;border-radius:50%;pointer-events:none;z-index:2;transform:translate(-50%,-50%);transition:opacity .2s}
+#stick{width:calc(124px*var(--u));height:calc(124px*var(--u));background:radial-gradient(circle,rgba(20,14,34,.15) 55%,rgba(20,14,34,.45));border:3px solid rgba(255,246,224,.4)}
+#knob{width:calc(56px*var(--u));height:calc(56px*var(--u));background:radial-gradient(circle at 35% 30%,#fff,#cdbfe8);box-shadow:0 4px 10px rgba(0,0,0,.45)}
+#stick.rest{opacity:.4} #stick.rest+#knob{opacity:.5}
+#buttons{position:fixed;right:calc(var(--sr) + 12px);bottom:calc(var(--sb) + 14px);width:214px;height:196px;z-index:3;pointer-events:none;transform:scale(var(--u));transform-origin:bottom right}
+.btn{position:absolute;pointer-events:auto;border-radius:50%;border:3px solid var(--edge);background:linear-gradient(rgba(106,88,150,.92),rgba(44,32,74,.92));box-shadow:0 5px 0 rgba(8,5,16,.75),inset 0 2px 0 rgba(255,255,255,.25);touch-action:none;display:grid;place-items:center;transition:transform .06s,box-shadow .06s}
+.btn.down{transform:translateY(4px) scale(.95);box-shadow:0 1px 0 rgba(8,5,16,.75),inset 0 2px 0 rgba(255,255,255,.25)}
+.btn svg{width:52%;height:52%;fill:var(--ink)}
+.btn img{width:78%;height:78%;border-radius:50%;pointer-events:none}
+.btn .tagline{position:absolute;bottom:-7px;left:50%;transform:translateX(-50%);background:var(--edge);border-radius:99px;padding:0 7px;font:900 10px var(--ui);white-space:nowrap}
+.btn::after{content:"";position:absolute;inset:-3px;border-radius:50%;pointer-events:none;background:conic-gradient(rgba(5,3,10,.66) calc(var(--cd,0)*1turn),transparent 0)}
+#bAttack{width:100px;height:100px;right:0;bottom:4px;background:linear-gradient(#ff8a4d,#d93a3a)}
+#bAttack img{width:74%;height:74%}
+#bDodge{width:72px;height:72px;right:112px;bottom:0}
+#bSwap{width:66px;height:66px;right:8px;bottom:118px}
+#bOpen{width:70px;height:70px;right:96px;bottom:92px;background:linear-gradient(#ffd95e,#e39a10);color:#2a1800;animation:beat 1s infinite}
+#bOpen svg{fill:#2a1800}
+#bOpen .tagline{color:var(--gold)}
+
+/* sheets: menu, pause, results */
+.veil{position:fixed;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:calc(var(--st) + 10px) calc(var(--sr) + 12px) calc(var(--sb) + 10px) calc(var(--sl) + 12px);background:rgba(8,5,16,.6)}
+.card{background:linear-gradient(rgba(44,32,72,.96),rgba(20,14,34,.96));border:3px solid var(--edge);border-radius:20px;box-shadow:0 0 0 2px var(--line) inset,0 14px 40px rgba(0,0,0,.55);padding:14px 18px;width:100%;max-width:400px;max-height:100%;overflow:auto;touch-action:pan-y;text-align:center;animation:rise .3s cubic-bezier(.2,1.3,.4,1)}
+@keyframes rise{from{transform:translateY(24px);opacity:0}}
+h1{font:400 40px/1 var(--display);color:var(--gold);text-shadow:0 4px 0 var(--gold-dark),0 7px 0 var(--edge);letter-spacing:.5px}
+h2{font:400 24px var(--display);margin-bottom:10px}
+#nick{font:800 16px var(--ui);background:var(--edge);color:var(--ink);border:2px solid var(--line);border-radius:12px;padding:7px 10px;width:100%;margin-top:12px;text-align:center;user-select:text;-webkit-user-select:text;touch-action:auto}
+.tabs{display:flex;gap:6px;margin:10px 0 8px;background:var(--edge);border-radius:14px;padding:4px}
+.tabs button{flex:1;border:0;border-radius:10px;background:none;padding:6px;color:var(--mute)}
+.tabs button[aria-selected="true"]{background:var(--line);color:var(--ink)}
+.pane{min-height:142px}
+#colors{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-bottom:8px}
+#colors button{aspect-ratio:1;border-radius:10px;border:3px solid var(--edge)}
+#colors button[aria-pressed="true"]{border-color:#fff;transform:scale(1.14)}
+#looks{display:grid;gap:5px}
+.pick{display:flex;align-items:center;justify-content:space-between;background:rgba(10,7,18,.6);border-radius:12px;padding:3px}
+.pick button{width:42px;height:30px;border:0;border-radius:9px;background:var(--line);font-size:20px;line-height:1}
+.pick span small{color:var(--mute);margin-right:6px}
+#maps{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#maps button{border:3px solid var(--edge);border-radius:14px;background:linear-gradient(160deg,var(--a),var(--b));padding:10px 6px;min-height:66px;text-shadow:0 2px 0 var(--edge)}
+#maps button b{display:block;font:400 17px var(--display)}
+#maps button small{display:block;font-size:10px;line-height:1.3}
+#maps button[aria-pressed="true"]{border-color:#fff;box-shadow:0 0 14px rgba(255,255,255,.5)}
+.big{font:400 22px var(--display);background:linear-gradient(#ffe06b,#ffab12);color:#2a1600;border:3px solid var(--edge);border-radius:16px;padding:9px 24px;width:100%;margin-top:10px;box-shadow:0 5px 0 var(--gold-dark),0 8px 0 var(--edge)}
+.big:active{transform:translateY(4px);box-shadow:0 1px 0 var(--gold-dark),0 4px 0 var(--edge)}
+.rows{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.row{display:block;width:100%;border:2px solid var(--edge);border-radius:12px;background:var(--line);padding:9px 6px}
+.fine{font-size:12px;color:var(--mute);margin-top:12px;line-height:1.5}
+#err{color:var(--hit);font-size:13px}
+#err:empty{display:none}
+claude-share{display:flex;justify-content:center;margin-top:8px}
+#menu{justify-content:flex-end;background:linear-gradient(90deg,transparent 35%,rgba(8,5,16,.75))}
+@media (orientation:portrait){#menu{align-items:flex-end;justify-content:center;background:linear-gradient(transparent 35%,rgba(8,5,16,.75))} #menu .card{max-height:64%}}
+@media (max-height:500px){.card{padding:8px 16px} h1{font-size:28px;text-shadow:0 3px 0 var(--gold-dark)} #nick{margin-top:8px;padding:4px 8px} .tabs{margin:7px 0 6px} .tabs button{padding:3px} .pane{min-height:128px} #colors{margin-bottom:6px} .pick button{height:24px} .big{margin-top:6px;padding:5px;font-size:20px} .fine{margin-top:8px}}
+@media (min-width:700px) and (min-height:600px){#menu .card,.veil .card{zoom:1.25}}
+@media (max-height:370px){.card h1{display:none} #nick{margin-top:0} .pane{min-height:118px} .pick button{height:22px} .fine{margin-top:6px}}
+#status{font:700 11px var(--ui);color:var(--mute);margin-top:10px;font-variant-numeric:tabular-nums}
+#results{z-index:4;background:none}
+#results .card{pointer-events:auto}
+.rank{display:flex;align-items:center;gap:10px;background:rgba(10,7,18,.65);border-left:6px solid var(--c);border-radius:10px;padding:6px 10px;margin-top:6px;text-align:left}
+.rank b{flex:1;font:400 18px var(--display);color:var(--c)}
+.rank:first-of-type{background:linear-gradient(90deg,rgba(255,200,61,.28),rgba(10,7,18,.65))}
+
+/* names, numbers, intro */
+.tag{left:0;top:0;z-index:2;transform:translate(-50%,-100%);font-size:calc(12px*var(--u));text-shadow:0 1px 2px #000,0 0 4px #000;white-space:nowrap;text-align:center}
+.tag .bar{width:calc(50px*var(--u));height:7px;margin:1px auto 0;background:var(--edge);border:1px solid var(--edge);border-radius:9px;overflow:hidden}
+.tag .bar i{display:block;height:100%;width:100%;background:var(--hit);transition:width .15s}
+.float{left:0;top:0;transform:translate(-50%,-50%);font:calc(22px*var(--u)) var(--display);text-shadow:0 2px 0 var(--edge),0 0 3px var(--edge);white-space:nowrap;z-index:4}
+body.menu :is(#me,#top,#corner,#stick,#knob,#buttons,#toast,#callout),body.intro :is(#me,#top,#corner,#stick,#knob,#buttons,#toast,#callout,#tags,#respawn){visibility:hidden}
+#banner{left:50%;bottom:calc(var(--sb) + 8%);transform:translateX(-50%);text-align:center;width:92%;z-index:4;font-family:var(--display);text-shadow:0 5px 0 var(--edge),0 0 18px #000}
+#banner div:first-child{font-size:clamp(34px,9vmin,84px);line-height:1.05}
+#banner div:last-child{font-size:clamp(15px,3.5vmin,30px)}
+#banner.mid{bottom:auto;top:44%;transform:translate(-50%,-50%) rotate(-7deg)}
+#banner.mid div:first-child{font-size:clamp(58px,19vmin,180px);-webkit-text-stroke:3px var(--edge)}
+#banner.pop div{animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{scale:2.2;opacity:0}}
+.plate{left:0;top:0;transform:translate(-50%,-50%) skewX(-9deg);z-index:4;text-align:center;background:var(--panel);border:3px solid var(--ink);padding:3px 16px;overflow:hidden;white-space:nowrap}
+.plate b{display:block;font:400 clamp(20px,6vmin,48px) var(--display);text-overflow:ellipsis;overflow:hidden}
+.plate span{display:block;font-size:clamp(11px,2.6vmin,20px)}
+@media (max-width:600px){#top{top:calc(var(--st) + 64px)} #me{width:150px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
-<body>
+<body class="menu">
 <canvas id="view"></canvas>
+<div id="vignette"></div><div id="danger"></div>
 
-<div id="status" class="hud"><div id="fps">-- fps</div><div id="lagLine">Lag: no one yet</div><div id="roomLine">Room: connecting</div></div>
-<div id="top" class="hud"><div id="clock">4:00</div><div id="score">0 KOs</div><div id="feed"></div></div>
+<div id="me" class="hud">
+  <div id="hpRow"><span id="hpText">100</span><span id="chips"></span></div>
+  <div id="hpTrack"><i id="hpGhost"></i><i id="hpBar"></i></div>
+</div>
+<div id="top" class="hud"><div id="clock">4:00</div><div id="score"></div><div id="feed"></div></div>
+<div id="corner">
+  <div id="ping" hidden></div>
+  <button id="pause" type="button" aria-label="Pause and settings"><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+</div>
 <div id="toast" class="hud" role="status"></div>
+<div id="callout" class="hud" hidden></div>
 <div id="respawn" class="hud" hidden></div>
-<div id="results" class="hud" hidden></div>
-<button id="mute" type="button">Sound on</button>
-<button id="mapsButton" type="button">Menu</button>
 <div id="flash"></div>
 <canvas id="versus" hidden></canvas>
 <div id="plates"></div>
 <div id="banner" class="hud" hidden><div></div><div></div></div>
-<button id="full" type="button" hidden>Full screen</button>
-<div id="me" class="hud"><div id="hpText">HP 100</div><div class="bar"><i id="hpBar"></i></div>
-  <div class="slot on" id="slot0"><span>Wooden spoon</span><span>&#8734;</span></div>
-  <div class="slot" id="slot1"><span>Empty hand</span><span></span></div></div>
 <div id="tags"></div>
 <div id="stick" class="rest"></div><div id="knob"></div>
 <div id="buttons">
-  <button class="btn" id="bAttack" type="button">Attack</button>
-  <button class="btn" id="bDodge" type="button">Roll</button>
-  <button class="btn" id="bSwap" type="button">Swap</button>
-  <button class="btn" id="bOpen" type="button">Open</button>
+  <button class="btn" id="bAttack" type="button" aria-label="Attack"><img id="iconAttack" alt=""><span class="tagline" id="ammo"></span></button>
+  <button class="btn" id="bDodge" type="button" aria-label="Roll"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 8.6 11.700l-2.900-.900A6 6 0 1 1 12 6c1.700 0 3.200.700 4.300 1.800L13.500 10.500H21V3l-2.600 2.600A9 9 0 0 0 12 3z"/></svg><span class="tagline">Roll</span></button>
+  <button class="btn" id="bSwap" type="button" aria-label="Swap weapon"><img id="iconSwap" alt=""><span class="tagline">Swap</span></button>
+  <button class="btn" id="bOpen" type="button" aria-label="Open or grab" hidden><svg viewBox="0 0 24 24"><path d="M3 10c0-3.3 2.2-5 5-5h8c2.800 0 5 1.700 5 5v1H14v-1h-4v1H3zm0 3h7v3h4v-3h7v6H3z"/></svg><span class="tagline" id="openLabel">Open</span></button>
 </div>
 
-<div id="menu">
+<div id="results" class="veil" hidden><div class="card"></div></div>
+
+<div id="sheet" class="veil" hidden>
+  <div class="card">
+    <h2>Paused for you</h2>
+    <p class="fine">The fight carries on while this is open.</p>
+    <button class="big" id="resume" type="button">Back to the fight</button>
+    <div class="rows">
+      <button class="row" id="mapsButton" type="button">Change goblin or map</button>
+      <button class="row" id="mute" type="button">Sound: on</button>
+      <button class="row" id="shakeButton" type="button">Screen shake: full</button>
+      <button class="row" id="full" type="button" hidden>Full screen</button>
+    </div>
+    <div id="status"><div id="fps">-- fps</div><div id="lagLine">Lag: no one yet</div><div id="roomLine">Room: connecting</div></div>
+  </div>
+</div>
+
+<div id="menu" class="veil">
   <div class="card">
     <h1>Loot Goblins</h1>
-    <p>Open chests, grab silly weapons, KO your friends. 4 minutes or first to 15.</p>
     <input id="nick" maxlength="12" autocomplete="off" aria-label="Nickname" placeholder="Your nickname">
-    <div id="colors" role="group" aria-label="Goblin color"></div>
-    <div id="looks"></div>
-    <div id="maps" role="group" aria-label="Map"></div>
-    <button id="play" type="button">Enter the dungeon</button>
-    <p>Left thumb moves. Drag on the right to turn.<br>Keyboard: WASD, Q and E turn, J attack, K swap, F open, Space roll.</p>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tabGoblin" aria-selected="true">Your goblin</button>
+      <button type="button" role="tab" id="tabMap" aria-selected="false">Arena</button>
+    </div>
+    <div class="pane" id="paneGoblin"><div id="colors" role="group" aria-label="Goblin color"></div><div id="looks"></div></div>
+    <div class="pane" id="paneMap" hidden><div id="maps" role="group" aria-label="Map"></div></div>
+    <button id="play" class="big" type="button">Enter the dungeon</button>
+    <p class="fine" id="menuRoom">Checking who else is here</p>
     <claude-share></claude-share>
-    <p id="menuRoom">Checking who else is here</p>
     <p id="err"></p>
   </div>
 </div>
@@ -281,7 +338,7 @@ sun.position.set(3, 8, 5); scene.add(sun);
 
 function resize() {
   const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
-  const k = Math.min(1, CFG.pixelsShortSide / Math.min(w, h));
+  const short = Math.min(w, h), k = Math.min(1, (short >= 600 ? 320 : CFG.pixelsShortSide) / short);
   renderer.setSize(Math.round(w * k), Math.round(h * k), false);
   camera.aspect = w / h;
   camera.fov = w < h ? 72 : w / h < 1.6 ? 62 : 55;   // squarer iPad screens need a wider view
@@ -388,7 +445,7 @@ const cube = new THREE.BoxGeometry(1, 1, 1);
 const dummy = new THREE.Object3D();
 let level = null, flames = null, padMeshes = [];
 function buildLevel(id) {
-  if (level) { scene.remove(level); level.traverse(o => { if (o.geometry && o.geometry !== cube) o.geometry.dispose(); o.material?.map && o.material.dispose(); }); }
+  if (level) { scene.remove(level); level.traverse(o => { if (o.geometry && o.geometry !== cube) o.geometry.dispose(); o.material && o.geometry !== cube && o.material.dispose(); }); }
   mapId = id; layout(id); theme = MAPS[id].theme;
   level = new THREE.Group(); scene.add(level);
   scene.background.set(theme.sky); scene.fog.color.set(theme.sky);
@@ -445,7 +502,9 @@ function buildLevel(id) {
     box(woodB, toWorld(15), 1.1, toWorld(29), 0.26, 0.26, 0.26, [1.6,0.3,0.3]);
   }
   for (const t of torches) box(woodB, t.x, t.y - 0.25, t.z, 0.14, 0.45, 0.14, [1,1,1]);
-  level.add(floorB.mesh(floorTex(theme.floor)), wallB.mesh(brickTex(theme.brick)), woodB.mesh(woodTex), lavaB.mesh(lavaTex), iceB.mesh(iceTex));
+  const propB = Builder();
+  dressArena(id, propB);
+  level.add(propB.mesh(null), floorB.mesh(floorTex(theme.floor)), wallB.mesh(brickTex(theme.brick)), woodB.mesh(woodTex), lavaB.mesh(lavaTex), iceB.mesh(iceTex));
   flames = new THREE.InstancedMesh(cube, new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false }), torches.length * 2);
   torches.forEach((t, k) => { flames.setColorAt(k * 2, new THREE.Color(theme.flame[0])); flames.setColorAt(k * 2 + 1, new THREE.Color(theme.flame[1])); });
   flames.frustumCulled = false; level.add(flames);
@@ -459,6 +518,43 @@ function buildLevel(id) {
     g.add(base, gem); g.position.set(p.x, heightAt(p.x, p.z), p.z); level.add(g);
     return { gem, tp };
   });
+}
+// scenery that never blocks movement: flat scatter on the floor, bigger pieces hugging the walls
+function dressArena(id, b) {
+  const rnd = rng(97 + id * 31), pick = a => a[rnd() * a.length | 0];
+  for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) {
+    if (solid(i, j) || ramp[i][j] || hazard[i][j] === 1) continue;
+    const y = cellHeight(i, j, toWorld(j)), cx = toWorld(i), cz = toWorld(j);
+    const at = () => [cx + (rnd() - 0.5) * 1.1, cz + (rnd() - 0.5) * 1.1];
+    if (rnd() < 0.17) for (let k = 0; k < 3; k++) {
+      const [x, z] = at(), w = 0.07 + rnd() * 0.12;
+      const tint = [[[.55,.5,.58],[.85,.8,.68]], [[.3,.2,.2],[1.3,.5,.15]], [[.85,.95,1.1],[.6,.8,1]], [[1.4,.4,.8],[1.4,1.3,.4],[.4,1.3,1.2],[.6,1.3,.5]]][id];
+      box(b, x, y + 0.02, z, w, 0.035, w * (0.6 + rnd()), pick(tint));
+    }
+    for (const [dx, dz] of DIRS) {
+      if (!solid(i + dx, j + dz) || rnd() > 0.09) continue;
+      const x = cx + dx * 0.66, z = cz + dz * 0.66, along = (rnd() - 0.5) * 0.8;
+      const px = x + dz * along, pz = z + dx * along;
+      if (torches.some(t => Math.hypot(t.x - px, t.z - pz) < 1.2)) continue;
+      if (id === 0) {
+        if (rnd() < 0.55) {                                        // hanging banner
+          const c = pick([[.9,.16,.2],[.2,.4,.95],[.95,.68,.15],[.55,.2,.85]]);
+          box(b, px + dx * 0.07, y + 1.55, pz + dz * 0.07, dz ? 0.55 : 0.04, 0.95, dx ? 0.55 : 0.04, c);
+          box(b, px + dx * 0.04, y + 2.07, pz + dz * 0.04, dz ? 0.7 : 0.09, 0.09, dx ? 0.7 : 0.09, [.55,.38,.2]);
+          box(b, px + dx * 0.045, y + 1.6, pz + dz * 0.045, dz ? 0.2 : 0.04, 0.2, dx ? 0.2 : 0.04, [1.3,1.1,.5]);
+        } else { box(b, px, y + 0.14, pz, 0.26, 0.24, 0.26, [1,.95,.82]); box(b, px + 0.19, y + 0.05, pz + 0.1, 0.26, 0.06, 0.07, [.95,.9,.78]); }
+      } else if (id === 1) {
+        for (let k = 0; k < 3; k++) box(b, px + (rnd() - .5) * .35, y + 0.1 + k * 0.02, pz + (rnd() - .5) * .35, 0.3 - k * 0.07, 0.2 + rnd() * 0.2, 0.3 - k * 0.07, k === 2 ? [1.6,.6,.1] : [.34,.22,.22]);
+      } else if (id === 2) {
+        for (let k = 0; k < 3; k++) { const h = 0.3 + rnd() * 0.75; box(b, px + (k - 1) * 0.16 * Math.abs(dz), y + h / 2, pz + (k - 1) * 0.16 * Math.abs(dx), 0.15, h, 0.15, pick([[.55,1.1,1.45],[.8,1.3,1.5],[.45,.8,1.4]])); }
+      } else {
+        const c = pick([[1.5,.35,.7],[1.5,1.2,.25],[.35,1.3,1.3]]);
+        box(b, px, y + 0.45, pz, 0.08, 0.9, 0.08, [1.3,1.3,1.3]);
+        box(b, px, y + 1.05, pz, dz ? 0.5 : 0.14, 0.5, dx ? 0.5 : 0.14, c);
+        box(b, px - dx * 0.01, y + 1.05, pz - dz * 0.01, dz ? 0.22 : 0.17, 0.22, dx ? 0.22 : 0.17, [1.5,1.5,1.5]);
+      }
+    }
+  }
 }
 function animateFlames(time) {
   torches.forEach((t, k) => {
@@ -658,6 +754,28 @@ const MODELS = {
 };
 const ITEM_GLOW = k => k >= 12 && k <= MAXW ? '#39ffef' : k === 23 ? '#ffc83d' : k === 20 ? '#7dff8a' : k >= 20 ? '#6ec8ff' : k >= 9 ? '#ff5ef0' : '#ffb347';
 
+function renderIcons() {                 // a small portrait of every weapon, used on the buttons
+  const s2 = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20), size = 96;
+  s2.add(new THREE.AmbientLight('#ffffff', 2.4)); const d = new THREE.DirectionalLight('#ffffff', 2); d.position.set(2, 3, 4); s2.add(d);
+  const out = document.createElement('canvas'); out.width = out.height = size;
+  const g2 = out.getContext('2d'), icons = [];
+  renderer.setSize(size, size, false);
+  renderer.setClearColor('#241a3c', 1);
+  for (let id = 0; id <= 17; id++) {
+    const m = blocks(MODELS[id]), box3 = new THREE.Box3().setFromObject(m), c = box3.getCenter(new THREE.Vector3()), dim = box3.getSize(new THREE.Vector3());
+    m.position.sub(c);
+    const hold = new THREE.Group(); hold.add(m); hold.rotation.set(-0.75, -1.15, 0.0); s2.add(hold);
+    cam.position.set(0, 0, Math.max(dim.x, dim.y, dim.z) * 1.75 + 0.3); cam.lookAt(0, 0, 0);
+    renderer.render(s2, cam);
+    g2.drawImage(renderer.domElement, 0, 0);
+    icons.push(out.toDataURL());
+    s2.remove(hold);
+  }
+  renderer.setClearColor('#000000', 1); resize();
+  return icons;
+}
+const ICONS = renderIcons();
+
 /* ---------- weapon table: every number lives here ---------- */
 const WEAPONS = [
   { name: 'Wooden spoon', verb: 'spooned', damage: 9, knock: 6, windup: .24, recover: .2, range: 1.9, arc: 1.1, trail: '#e8c48a' },
@@ -703,7 +821,7 @@ let seq = 0;
 const nextId = () => boot + (++seq);
 const myAttacks = [], myHits = [];
 let myDeaths = {}, myDrop = null, myKo = null, request = null;
-let camYaw = saved.yaw ?? 0, camPitch = CFG.camera.pitches[0], camDist = CFG.camera.dist, started = !!saved.started;
+let camYaw = saved.yaw ?? 0, yawGoal = saved.yaw ?? 0, camPitch = CFG.camera.pitches[0], camDist = CFG.camera.dist, started = !!saved.started;
 window.claude?.hot?.snapshot?.(() => ({ yaw: camYaw, color: me.color, started }));
 const look = [0, 0, 0];                   // hat, face, cape
 try {
@@ -770,7 +888,7 @@ canvas.addEventListener('pointermove', e => {
     input.y = d > 6 ? dy / Math.hypot(dx, dy) * m : 0;
   } else if (e.pointerId === lookId) {
     const dx = e.clientX - lookX; lookX = e.clientX; lookMoved += Math.abs(dx);
-    camYaw -= dx * 0.0085;
+    yawGoal -= dx * 0.0085;
   }
 });
 function endPointer(e) {
@@ -783,6 +901,8 @@ function endPointer(e) {
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, endPointer);
 
 let toastTimer;
+let shakeScale = 1;
+try { shakeScale = Number(localStorage.getItem('lg-shake') ?? 1) || 0; } catch {}
 function toast(msg) {
   const el = $('toast'); el.textContent = msg; el.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 1800);
@@ -807,6 +927,19 @@ function record(w, dx, dz, x = me.x, y = me.y, z = me.z, extra = 0) {
   myAttacks.push(a); if (myAttacks.length > 12) myAttacks.shift();
   return a;
 }
+function kick(x, z, power) { kickX += x * power; kickZ += z * power; }     // camera nudge in a direction
+let kickX = 0, kickZ = 0, freeze = 0;
+function hitStop(t) { freeze = Math.max(freeze, t); }
+function callout(text) {
+  const el = $('callout'); el.hidden = true; void el.offsetWidth; el.textContent = text; el.hidden = false;
+  clearTimeout(callout.timer); callout.timer = setTimeout(() => el.hidden = true, 1300);
+}
+let streak = 0;
+function scoredKo(victim) {
+  streak++;
+  callout(['KO!', 'DOUBLE KO!', 'TRIPLE KO!', 'GOBLIN RAMPAGE!', 'UNSTOPPABLE!'][Math.min(4, streak - 1)]);
+  hitStop(0.12); shake = Math.max(shake, 0.3); tone(660, 1320, 0.2, 'square', 0.1); tone(990, 1980, 0.25, 'square', 0.08, 0.12);
+}
 function spend() {                       // use up ammo or durability; broken things vanish
   const s = me.slots[me.cur];
   if (!s || !s.w || --s.n > 0) return;
@@ -815,10 +948,13 @@ function spend() {                       // use up ammo or durability; broken th
   me.slots[me.cur] = null;
   if (me.slots[1 - me.cur]) me.cur = 1 - me.cur; else me.slots[me.cur] = { w: 0 };
 }
+const buffer = { attack: 0, dodge: 0 };      // a press that comes slightly early still counts
+let combo = 0, comboT = 0;
 function attack() {
   if (!started || show || me.dead > 0 || overNow()) return;
   if (me.bubble > 0) { me.bubble -= 0.3; emit(me.x, me.y + 1, me.z, '#8ff3ff', { n: 6 }); SFX.bubble(); if (me.bubble <= 0) freeBubble(); return; }
-  if (me.dodgeT > 0 || me.cool > 0 || me.flat > 0) return;
+  if (me.dodgeT > 0 || me.cool > 0 || me.flat > 0) { buffer.attack = performance.now(); return; }
+  buffer.attack = 0;
   const id = weaponId(), w = WEAPONS[id];
   me.shieldT = 0; me.open = null;
   if (w.zone) {
@@ -834,7 +970,13 @@ function attack() {
     spend();
   } else if (!w.shot) {
     aim(w.range + 1); me.attackT = 0; me.cool = w.windup + 0.1 + w.recover;
-    const len = id === 4 ? w.range - (w.uses - me.slots[me.cur].n) * 0.28 : 0;
+    let len = id === 4 ? w.range - (w.uses - me.slots[me.cur].n) * 0.28 : 0;
+    if (id === 0) {                                 // spoon: swipe, backswipe, then a heavy finisher
+      combo = comboT > 0 ? combo % 3 + 1 : 1;
+      me.cool = w.windup + (combo === 3 ? 0.42 : 0.14); comboT = me.cool + 0.45; len = combo;
+    }
+    me.combo = id === 0 ? combo : 0;
+    me.kx += Math.sin(me.face) * (me.combo === 3 ? 6 : 3); me.kz += Math.cos(me.face) * (me.combo === 3 ? 6 : 3);
     record(id, Math.sin(me.face), Math.cos(me.face), me.x, me.y, me.z, len);
     if (w.dash) { me.kx += Math.sin(me.face) * w.dash; me.kz += Math.cos(me.face) * w.dash; tone(200, 1800, 0.2, 'sawtooth', 0.08); }
     SFX.swing();
@@ -842,6 +984,7 @@ function attack() {
     aim(w.aim); me.cool = w.interval; me.attackT = -1;
     const dx = Math.sin(me.face), dz = Math.cos(me.face);
     spawnShot(null, record(id, dx, dz), 0);
+    me.recoil = 0.16; if (id !== 15) kick(-dx, -dz, 0.12);
     emit(me.x + dx * 0.8, me.y + 0.8, me.z + dz * 0.8, ITEM_GLOW(id), { n: 8, speed: 2, life: 0.3 });
     (id === 11 ? SFX.bubble : id === 15 ? () => tone(110, 60, 0.1, 'sawtooth', 0.06) : SFX.shoot)();
     spend();
@@ -867,7 +1010,9 @@ function openOrPick() {
 const actions = {
   attack() { attackHeld = true; attack(); },
   dodge() {
-    if (!started || show || me.dodgeCd > 0 || me.dead > 0 || me.flat > 0 || me.bubble > 0) return;
+    if (!started || show || me.dead > 0 || me.flat > 0 || me.bubble > 0) return;
+    if (me.dodgeCd > 0) { buffer.dodge = performance.now(); return; }
+    buffer.dodge = 0;
     const [wx, wz] = wish(), l = Math.hypot(wx, wz);
     me.dodgeX = l > 0.1 ? wx / l : Math.sin(me.face);
     me.dodgeZ = l > 0.1 ? wz / l : Math.cos(me.face);
@@ -1101,6 +1246,7 @@ function hurt(from, id, w, wid, dx, dz) {
   if (effect === 'bubble' && me.immune <= 0) { me.bubble = 3; me.immune = 3 + RULES.immune; SFX.bubble(); toast('Trapped! Tap Attack fast to pop out'); }
   if (effect === 'warp') { const [i, j] = SPAWNS[Math.random() * SPAWNS.length | 0]; emit(me.x, me.y + 0.8, me.z, '#ff5ef0', { n: 30 }); me.x = toWorld(i); me.z = toWorld(j); me.y = 0; floatText(me.x, me.y + 2, me.z, 'WHOOPS', '#ff5ef0'); }
   me.hp = Math.max(0, Math.min(100, me.hp - damage)); me.kx += dx * w.knock; me.kz += dz * w.knock;
+  if (damage > 0) { kick(dx, dz, Math.min(0.5, 0.1 + damage * 0.012)); hitStop(Math.min(0.11, 0.03 + damage * 0.0025)); me.hurtX = dx; me.hurtZ = dz; navigator.vibrate?.(30); }
   me.flashT = 0.12; shake = Math.max(shake, Math.min(0.35, 0.1 + Math.abs(damage) * 0.01)); me.open = null;
   floatText(me.x, me.y + 1.6, me.z, (damage < 0 ? '+' : '-') + Math.abs(damage), damage < 0 ? '#7dff8a' : '#ff5d5d');
   emit(me.x, me.y + 0.8, me.z, ['#ff5d5d', '#fff', COLORS[me.color]], { n: 14, speed: 4 }); SFX.hit();
@@ -1110,12 +1256,13 @@ function hurt(from, id, w, wid, dx, dz) {
   return true;
 }
 function die(killer, wid) {
+  streak = 0; me.deadFor = 0;
   myDeaths[killer] = (myDeaths[killer] ?? 0) + 1;
   myKo = [nextId(), killer, wid];
   const best = me.slots.filter(s => s && s.w).sort((a, b) => b.w - a.w)[0];
   const lost = Math.ceil(me.coins / 2); me.coins -= lost;
   myDrop = [nextId(), r2(me.x), r2(me.z), best ? best.w : -1, Math.min(6, lost), performance.now()];
-  emit(me.x, me.y + 0.8, me.z, [COLORS[me.color], '#fff', '#ffc83d'], { n: 70, speed: 7, up: 6, life: 1.1, size: 0.2 });
+  emit(me.x, me.y + 0.8, me.z, [COLORS[me.color], '#fff', '#ffc83d'], { n: 46, speed: 6, up: 5, life: 0.9, size: 0.13 });
   ring(me.x, me.y, me.z, COLORS[me.color], 3); SFX.ko(); shake = 0.4;
   me.dead = RULES.respawn; me.flat = me.bubble = me.shrunk = me.boots = 0; me.shield = false; me.open = null; me.attackT = -1;
   me.slots = [{ w: 0 }, null]; me.cur = 0;
@@ -1156,7 +1303,7 @@ function makeRemote(peer) {
   const label = document.createElement('div'), bar = document.createElement('div'), fill = document.createElement('i');
   bar.className = 'bar'; bar.append(fill); tag.append(label, bar); $('tags').append(tag);
   return { peer, goblin: makeGoblin(COLORS[0]), tag, label, fill, buf: [], seen: new Set(), acked: new Set(), pending: [], ko: null, age: 0,
-    msg: null, at: 0, x: 0, y: 0, z: 0, face: 0, walk: 0, roll: 0, flashT: 0, visible: false, rtt: null, t: null, count: 0, rate: 0, color: -1, name: 'Goblin' };
+    msg: null, off: null, jitter: 20, hurtX: 0, hurtZ: 1, deadFor: 0, at: 0, x: 0, y: 0, z: 0, face: 0, walk: 0, roll: 0, flashT: 0, visible: false, rtt: null, t: null, count: 0, rate: 0, color: -1, name: 'Goblin' };
 }
 function receive(o, p, now) {
   const st = readState(p);
@@ -1165,8 +1312,17 @@ function receive(o, p, now) {
   o.at = now; o.count++; o.state = st;
   o.name = typeof p.n === 'string' && p.n.trim() ? p.n.trim().slice(0, 12) : 'Goblin';
   if (st.color !== o.color) { o.color = st.color; o.goblin.setColor(COLORS[st.color]); o.label.style.color = COLORS[st.color]; }
-  o.buf.push({ at: now, ...st }); if (o.buf.length > 12) o.buf.shift();
-  if (num(p.t, 0, 1e10)) o.t = p.t;
+  if (num(p.t, 0, 1e10)) {
+    const last = o.buf[o.buf.length - 1];
+    if (last && p.t < last.ts - 2000) { o.buf.length = 0; o.off = null; }     // they reloaded
+    if (!o.buf.length || p.t > o.buf[o.buf.length - 1].ts) {
+      const lag = now - p.t;
+      o.off = o.off === null ? lag : Math.min(o.off + 0.4, lag);              // fastest trip seen, drifting slowly
+      o.jitter += (Math.min(250, lag - o.off) - o.jitter) * (lag - o.off > o.jitter ? 0.2 : 0.03);
+      o.buf.push({ ts: p.t, ...st }); if (o.buf.length > 24) o.buf.shift();
+    }
+    o.t = p.t;
+  }
   if (num(p.j, 0, 1e9)) o.age = p.j;
   o.request = p.q && typeof p.q === 'object' ? p.q : null;
   o.drop = Array.isArray(p.dr) ? p.dr : null;
@@ -1179,10 +1335,10 @@ function receive(o, p, now) {
   }
   if (before && st.hp < before.hp) { o.flashT = 0.12; floatText(st.x, st.y + 1.7, st.z, '-' + Math.round(before.hp - st.hp), '#ffd23d'); emit(st.x, st.y + 0.8, st.z, ['#fff', COLORS[st.color]], { n: 12, speed: 4 }); SFX.hit(); }
   if (before && st.flags & FLAG.dead && !(before.flags & FLAG.dead)) {
-    emit(st.x, st.y + 0.8, st.z, [COLORS[st.color], '#fff', '#ffc83d'], { n: 70, speed: 7, up: 6, life: 1.1, size: 0.2 }); ring(st.x, st.y, st.z, COLORS[st.color], 3); SFX.ko();
+    emit(st.x, st.y + 0.8, st.z, [COLORS[st.color], '#fff', '#ffc83d'], { n: 46, speed: 6, up: 5, life: 0.9, size: 0.13 }); ring(st.x, st.y, st.z, COLORS[st.color], 3); SFX.ko();
   }
   if (Array.isArray(p.k) && idOk(p.k[0]) && peerOk(p.k[1]) && (int(p.k[2], 0, MAXW) || p.k[2] === 99)) {
-    if (o.ko !== p.k[0]) { if (o.ko !== null || before) koMessage(p.k[2], o.name, nameOf(p.k[1])); o.ko = p.k[0]; }
+    if (o.ko !== p.k[0]) { if (o.ko !== null || before) { koMessage(p.k[2], o.name, nameOf(p.k[1])); if (p.k[1] === myPeer) scoredKo(o.name); } o.ko = p.k[0]; }
   } else if (o.ko === null) o.ko = '';
   const mine = p.e && typeof p.e === 'object' ? p.e[myPeer] : null;
   if (Array.isArray(mine) && num(mine[0], 0, 1e10) && num(mine[1], 0, 1e5)) {
@@ -1202,8 +1358,8 @@ function receive(o, p, now) {
     } else if (w.shot) {
       if (!gone.has(o.peer + ':' + id) && late < w.life) spawnShot(o.peer, { id, w: wid, x, y, z, dx: dx / len, dz: dz / len }, Math.min(late, 0.25));
     } else if (late < 0.8) {
-      o.pending.push({ id, wid, dx: dx / len, dz: dz / len, range: extra || w.range, hitAt: now + Math.max(50, (w.windup - late) * 1000) });
-      o.swingFrom = now - late * 1000; o.swingW = wid; SFX.swing();
+      o.pending.push({ id, wid, dx: dx / len, dz: dz / len, range: wid === 4 && extra ? extra : w.range, combo: wid === 0 ? Math.round(extra) : 0, hitAt: now + Math.max(50, (w.windup - late) * 1000) });
+      o.swingFrom = now - late * 1000; o.swingW = wid; o.combo = wid === 0 ? Math.round(extra) : 0; SFX.swing();
     }
   }
   for (const h of (Array.isArray(p.h) ? p.h.slice(0, 12) : [])) {
@@ -1240,13 +1396,21 @@ function netUpdate(dt, now) {
     o.visible = !!st && now - o.at < NET.silentMs;
     o.tag.hidden = !o.visible || !!(st.flags & FLAG.dead);
     if (!o.visible) { o.pending.length = 0; o.goblin.root.visible = o.goblin.shadow.visible = false; continue; }
-    const when = now - (o.rtt !== null && o.rtt < 80 ? 55 : NET.smoothMs), b = o.buf;
-    let k = b.findIndex(s => s.at >= when);
-    const to = k < 0 ? b[b.length - 1] : b[k], from = k > 0 ? b[k - 1] : to;
-    let f = to.at > from.at ? Math.min(1, Math.max(0, (when - from.at) / (to.at - from.at))) : 1;
-    if (Math.hypot(to.x - from.x, to.z - from.z) > 4) f = 1;
-    o.x = from.x + (to.x - from.x) * f; o.y = from.y + (to.y - from.y) * f; o.z = from.z + (to.z - from.z) * f;
-    o.face = from.face + angleDiff(to.face, from.face) * f;
+    // play their movement back on their own clock, far enough behind to ride out uneven delivery
+    const b = o.buf, delay = Math.max(55, Math.min(220, 50 + o.jitter * 1.6)), when = now - (o.off ?? now) - delay;
+    if (!b.length) continue;
+    let k = b.findIndex(s => s.ts >= when), tx, ty, tz, face;
+    if (k < 0) {                                      // nothing new yet: carry on briefly the way they were going
+      const to = b[b.length - 1], from = b[b.length - 2] ?? to, span = Math.max(1, to.ts - from.ts), over = Math.min(110, when - to.ts) / span;
+      tx = to.x + (to.x - from.x) * over; tz = to.z + (to.z - from.z) * over; ty = to.y; face = to.face;
+      if (solid(toCell(tx), toCell(tz))) { tx = to.x; tz = to.z; }
+    } else {
+      const to = b[k], from = b[k - 1] ?? to, f = to.ts > from.ts ? Math.max(0, (when - from.ts) / (to.ts - from.ts)) : 1;
+      const g = Math.hypot(to.x - from.x, to.z - from.z) > 4 ? 1 : f;
+      tx = from.x + (to.x - from.x) * g; ty = from.y + (to.y - from.y) * g; tz = from.z + (to.z - from.z) * g; face = from.face + angleDiff(to.face, from.face) * g;
+    }
+    const ease = Math.hypot(tx - o.x, tz - o.z) > 4 ? 1 : 1 - Math.exp(-24 * dt);
+    o.x += (tx - o.x) * ease; o.y += (ty - o.y) * ease; o.z += (tz - o.z) * ease; o.face += angleDiff(face, o.face) * ease;
     o.walk = st.flags & FLAG.moving ? o.walk + dt * 13 : 0;
     o.roll = st.flags & FLAG.dodge ? o.roll + dt : 0;
     o.flashT -= dt;
@@ -1256,8 +1420,9 @@ function netUpdate(dt, now) {
       o.pending.splice(i, 1);
       const w = WEAPONS[a.wid];
       swingEffect(st.x, st.y, st.z, a.dx, a.dz, a.wid, a.range);
+      const blow = a.combo === 3 ? { ...w, damage: 16, knock: 15 } : w;
       const cx = st.x + a.dx * (w.reach ?? 0), cz = st.z + a.dz * (w.reach ?? 0), dx = me.x - cx, dz = me.z - cz, d = Math.hypot(dx, dz);
-      if (d < a.range && Math.abs(me.y - st.y) < 1 && (d < 0.6 || Math.abs(angleDiff(Math.atan2(dx, dz), Math.atan2(a.dx, a.dz))) < w.arc)) hurt(o.peer, a.id, w, a.wid, a.dx, a.dz);
+      if (d < a.range && Math.abs(me.y - st.y) < 1 && (d < 0.6 || Math.abs(angleDiff(Math.atan2(dx, dz), Math.atan2(a.dx, a.dz))) < w.arc)) hurt(o.peer, a.id, blow, a.wid, a.dx, a.dz);
     }
   }
 }
@@ -1478,6 +1643,9 @@ setInterval(send, NET.sendMs);
 setInterval(() => {
   const list = [...remotes.values()].filter(o => o.visible);
   for (const o of remotes.values()) { o.rate = o.count; o.count = 0; }
+  const worst = list.reduce((m, o) => Math.max(m, o.rtt ?? 0), 0);
+  $('ping').hidden = !list.length; $('ping').textContent = Math.round(worst) + ' ms';
+  $('ping').style.setProperty('--dot', worst < 90 ? '#5cf29a' : worst < 220 ? '#ffc83d' : '#ff4d61');
   $('lagLine').textContent = list.length
     ? list.map(o => `${o.name}: ${o.rtt === null ? '...' : Math.round(o.rtt) + ' ms'}, ${o.rate}/s`).join(' · ')
     : 'Lag: no one yet';
@@ -1499,6 +1667,7 @@ function placeTags(lead) {
     const arrow = off ? (x < -0.85 ? '\u25c0 ' : x > 0.85 ? '\u25b6 ' : y < 0 ? '\u25bc ' : '\u25b2 ') : '';
     o.label.textContent = arrow + (lead === o.peer ? '\u{1F451} ' : '') + o.name;
     o.fill.style.width = o.state.hp + '%';
+    o.tag.style.opacity = off ? '0.85' : '1';
   }
 }
 
@@ -1516,8 +1685,15 @@ function clearDistance(tx, ty, tz, pitch) {
   }
   return CFG.camera.dist;
 }
+const focus = { x: 0, y: 0, z: 0 };
 function updateCamera(dt, snap) {
-  const tx = me.x, ty = me.y + 1.25, tz = me.z;
+  // the camera trails the goblin a little and peeks toward where you are heading
+  const goalX = me.x + me.vx * 0.16, goalZ = me.z + me.vz * 0.16;
+  if (snap || Math.hypot(goalX - focus.x, goalZ - focus.z) > 4) { focus.x = me.x; focus.y = me.y; focus.z = me.z; }
+  const q = 1 - Math.exp(-11 * dt);
+  focus.x += (goalX - focus.x) * q; focus.z += (goalZ - focus.z) * q; focus.y += (me.y - focus.y) * (1 - Math.exp(-7 * dt));
+  const open = !solid(toCell(focus.x), toCell(focus.z));
+  const tx = open ? focus.x : me.x, ty = focus.y + 1.25, tz = open ? focus.z : me.z;
   let want = null, best = -1;
   for (const p of CFG.camera.pitches) {
     const d = clearDistance(tx, ty, tz, p);
@@ -1706,7 +1882,12 @@ const sky = new THREE.Color();
 /* ---------- loop ---------- */
 function update(dt) {
   const now = performance.now(), k = input.keys;
-  camYaw += ((k.has('KeyQ') ? 1 : 0) - (k.has('KeyE') ? 1 : 0)) * 2.6 * dt;
+  yawGoal += ((k.has('KeyQ') ? 1 : 0) - (k.has('KeyE') ? 1 : 0)) * 2.6 * dt;
+  camYaw += (yawGoal - camYaw) * (1 - Math.exp(-28 * dt));
+  comboT = Math.max(0, comboT - dt); me.recoil = Math.max(0, (me.recoil ?? 0) - dt);
+  if (buffer.attack && me.cool <= 0 && now - buffer.attack < 220) attack();
+  if (buffer.dodge && me.dodgeCd <= 0 && now - buffer.dodge < 220) actions.dodge();
+  if (attackHeld && weaponId() === 0 && me.cool <= 0 && me.bubble <= 0) attack();      // hold to keep swinging
   for (const t of ['dodgeCd', 'cool', 'shieldT', 'boots', 'shrunk', 'immune', 'flat']) me[t] = Math.max(0, me[t] - dt);
   me.flashT -= dt;
   netUpdate(dt, now);
@@ -1722,12 +1903,12 @@ function update(dt) {
   } else {
     const speed = CFG.speed * (me.attackT >= 0 ? 0.55 : 1) * (me.boots > 0 ? 1.4 : 1) * (me.shrunk > 0 ? 1.3 : 1);
     const ice = hazardAt(me.x, me.z) === 2 && me.y < heightAt(me.x, me.z) + 0.1;
-    const grip = ice ? Math.min(1, dt * 1.8) : 1;             // ice keeps you sliding
+    const grip = Math.min(1, dt * (ice ? 1.8 : 18));       // a touch of weight; ice keeps you sliding
     me.vx += (wx * speed * (ice ? 1.2 : 1) - me.vx) * grip; me.vz += (wz * speed * (ice ? 1.2 : 1) - me.vz) * grip;
     if (stuck) me.vx = me.vz = 0;
     move(me.vx * dt, me.vz * dt);
     if (Math.hypot(wx, wz) > 0.1) {
-      me.face += angleDiff(Math.atan2(wx, wz), me.face) * Math.min(1, dt * 16);
+      me.face += angleDiff(Math.atan2(wx, wz), me.face) * (1 - Math.exp(-18 * dt));
       me.walk += dt * 13 * Math.hypot(wx, wz);
       if (me.boots > 0 && Math.random() < dt * 30) emit(me.x, me.y + 0.1, me.z, ['#ff3d6e', '#ffd23d'], { n: 1, speed: 0.6, up: 0.5, life: 0.4 });
     } else me.walk = 0;
@@ -1753,7 +1934,16 @@ function update(dt) {
     me.attackT += dt;
     if (before < w.windup && me.attackT >= w.windup && !w.shot && !w.zone) {
       const a = myAttacks[myAttacks.length - 1];
-      swingEffect(me.x, me.y, me.z, Math.sin(me.face), Math.cos(me.face), weaponId(), a?.extra || w.range);
+      const reach = weaponId() === 4 && a?.extra ? a.extra : w.range, fx0 = Math.sin(me.face), fz0 = Math.cos(me.face);
+      swingEffect(me.x, me.y, me.z, fx0, fz0, weaponId(), reach);
+      for (const o of remotes.values()) {          // react on my screen right away; their device decides the damage
+        if (!o.visible || o.state.flags & (FLAG.dead | FLAG.dodge) || Math.abs(o.y - me.y) > 1) continue;
+        const dx = o.x - me.x, dz = o.z - me.z, d = Math.hypot(dx, dz);
+        if (d > reach || (d > 0.6 && Math.abs(angleDiff(Math.atan2(dx, dz), me.face)) > w.arc)) continue;
+        const heavy = me.combo === 3 || w.damage > 14;
+        o.flashT = 0.1; o.hurtX = fx0; o.hurtZ = fz0; hitStop(heavy ? 0.1 : 0.055); kick(fx0, fz0, heavy ? 0.32 : 0.16); shake = Math.max(shake, heavy ? 0.2 : 0.09);
+        emit(o.x, o.y + 0.9, o.z, ['#ffffff', '#ffd23d', w.trail], { n: heavy ? 26 : 14, speed: heavy ? 7 : 4.5, life: 0.35, size: 0.13 }); ring(o.x, o.y + 0.7, o.z, '#ffffff', heavy ? 1.6 : 1, 0.2); SFX.hit();
+      }
     }
     if (me.attackT > w.windup + 0.1 + w.recover) me.attackT = -1;
   }
@@ -1841,22 +2031,56 @@ function pose(g, a, time) {
   x.cape.rotation.x = 0.1 + (a.walk ? 0.55 + Math.sin(a.walk) * 0.12 : Math.sin(time * 2) * 0.04);
   g.spoon.visible = g.cannon.visible = false;
   if (x.held !== a.w) { x.hand.clear(); x.hand.add(blocks(MODELS[a.w])); x.held = a.w; }
-  g.root.visible = g.shadow.visible = !a.dead;
-  g.root.position.set(a.x, a.y, a.z);
+  // smoothed animation state, one per goblin
+  const an = x.an ??= { last: time, y: a.y, squash: 0, lean: 0, roll: 0, face: a.face, run: 0, deadFor: 0, wasDead: false, spawn: 1, armR: -0.25, armL: 0, twist: 0, air: false };
+  const dt = Math.min(0.05, Math.max(0, time - an.last)); an.last = time;
+  const mix = (v, goal, rate) => v + (goal - v) * (1 - Math.exp(-rate * dt));
+  if (a.dead) { an.deadFor += dt; an.wasDead = true; } else { if (an.wasDead) an.spawn = 0; an.wasDead = false; an.deadFor = 0; }
+  const tumbling = a.dead && an.deadFor < 0.65;
+  g.root.visible = !a.dead || tumbling; g.shadow.visible = !a.dead;
+  an.spawn = Math.min(1, an.spawn + dt / 0.28);
+  const moving = !!a.walk;
+  an.run = mix(an.run, moving ? 1 : 0, 12);
+  const turn = Math.atan2(Math.sin(a.face - an.face), Math.cos(a.face - an.face)); an.face = a.face;
+  an.roll = mix(an.roll, Math.max(-0.28, Math.min(0.28, dt ? -turn / dt * 0.035 : 0)) * an.run, 10);
+  const falling = a.y - an.y; an.y = a.y;
+  if (falling < -0.02) an.air = true; else if (an.air) { an.air = false; an.squash = 0.35; }
+  if (a.flashT > 0.08) an.squash = Math.max(an.squash, 0.22);
+  if (a.roll > CFG.dodge.time * 0.85) an.squash = Math.max(an.squash, 0.2);
+  an.squash = mix(an.squash, 0, 11);
+  const breathe = Math.sin(time * 2.6 + a.x) * 0.025 * (1 - an.run);
+  const size = a.shrunk ? 0.55 : 1, sq = a.flat ? 0 : an.squash * Math.cos(an.squash * 14);
+  g.root.scale.set(size * (a.flat ? 1.5 : 1 + sq * 0.6 - breathe * 0.4), size * (a.flat ? 0.18 : 1 - sq + breathe), size * (a.flat ? 1.5 : 1 + sq * 0.6 - breathe * 0.4));
+  g.root.position.set(a.x, a.y + (1 - an.spawn) ** 2 * 4, a.z);
   g.root.rotation.y = a.face;
-  const size = a.shrunk ? 0.55 : 1;
-  g.root.scale.set(size * (a.flat ? 1.5 : 1), size * (a.flat ? 0.18 : 1), size * (a.flat ? 1.5 : 1));
-  const swing = Math.sin(a.walk) * 0.7;
-  g.legL.rotation.x = swing; g.legR.rotation.x = -swing;
-  g.armL.rotation.x = -swing * 0.8; g.armR.rotation.x = swing * 0.4 - 0.25;
-  g.body.rotation.set(0, 0, 0); g.body.position.y = 0.6 + Math.abs(Math.sin(a.walk)) * 0.05;
-  const w = WEAPONS[a.w], t = a.swingT;
-  if (w.shot || w.zone) g.armR.rotation.x = -0.1;
-  else if (t >= 0 && t < w.windup + 0.1 + w.recover) {
-    g.armR.rotation.x = t < w.windup ? -2.6 * (t / w.windup) : t < w.windup + 0.1 ? -2.6 + 2.6 * ((t - w.windup) / 0.1) : 0;
-    g.body.rotation.y = t < w.windup ? -0.55 : 0.5;
+  if (tumbling) {                                // knocked out: fly back, spinning
+    const t = an.deadFor, hx = a.hurtX ?? 0, hz = a.hurtZ ?? 0;
+    g.root.position.set(a.x + hx * t * 4, a.y + t * 6 - t * t * 9, a.z + hz * t * 4);
+    g.root.scale.setScalar(size * Math.max(0.05, 1 - Math.max(0, t - 0.4) * 4));
   }
-  if (a.roll > 0) g.body.rotation.x = Math.min(1, a.roll / CFG.dodge.time) * Math.PI * 2;
+  const phase = a.walk, swing = Math.sin(phase) * 0.85 * an.run;
+  g.legL.rotation.x = swing; g.legR.rotation.x = -swing;
+  g.body.position.y = 0.6 + Math.abs(Math.cos(phase)) * 0.07 * an.run;
+  let armR = swing * 0.4 - 0.25, armL = -swing * 0.9, armRz = 0.06 + breathe, armLz = -0.06 - breathe, twist = Math.sin(phase) * 0.12 * an.run, bend = 0.17 * an.run, snap = false;
+  const w = WEAPONS[a.w], t = a.swingT;
+  if (w.shot || w.zone) { const rec = (a.recoil ?? 0) / 0.16; armR = -0.15 + rec * -0.55; bend -= rec * 0.18; armL = -0.9; armLz = 0.35; }
+  if (!w.shot && !w.zone && t >= 0 && t < w.windup + 0.1 + w.recover) {
+    snap = true;
+    const up = Math.min(1, t / w.windup), hit = Math.min(1, Math.max(0, (t - w.windup) / 0.09)), back = Math.min(1, Math.max(0, (t - w.windup - 0.09) / Math.max(0.05, w.recover)));
+    const wind = 1 - (1 - up) ** 3, strike = 1 - (1 - hit) ** 4, rest = back * back * (3 - 2 * back);
+    const style = a.w === 2 || a.w === 3 || (a.w === 0 && a.combo === 3) ? 'slam' : a.w === 4 ? 'thrust' : a.w === 0 && a.combo === 2 ? 'back' : 'slash';
+    const between = (from, peak, end) => hit <= 0 ? from * wind : back <= 0 ? from + (peak - from) * strike : peak + (end - peak) * rest;
+    if (style === 'slam') { armR = between(-3.1, 0.25, -0.25); armL = between(-3.0, 0.1, 0); bend = between(-0.35, 0.6, 0); g.body.position.y += between(0.14, -0.12, 0); }
+    else if (style === 'thrust') { armR = between(0.7, -1.7, -0.25); twist = between(-0.7, 0.35, 0); bend = between(-0.15, 0.4, 0); }
+    else { const side = style === 'back' ? -1 : 1; twist = between(-1.25 * side, 1.15 * side, 0); armR = between(-1.7, -1.35, -0.25); armRz = between(0.9 * side, -0.55 * side, 0.06); bend = between(-0.1, 0.25, 0); }
+  }
+  if (a.flashT > 0 && !snap) { bend -= 0.35; armL -= 0.6; armR -= 0.6; }
+  an.armR = snap ? armR : mix(an.armR, armR, 20); an.armL = snap ? armL : mix(an.armL, armL, 20); an.twist = snap ? twist : mix(an.twist, twist, 18); an.lean = snap ? bend : mix(an.lean, bend, 14);
+  g.armR.rotation.set(an.armR, 0, armRz); g.armL.rotation.set(an.armL, 0, armLz);
+  g.body.rotation.set(an.lean, an.twist, an.roll);
+  g.head.rotation.set(-an.lean * 0.5 + breathe, -an.twist * 0.6, 0);
+  if (a.roll > 0) { const k = Math.min(1, a.roll / CFG.dodge.time); g.body.rotation.x = k * k * (3 - 2 * k) * Math.PI * 2; g.body.position.y = 0.6 - Math.sin(k * Math.PI) * 0.22; }
+  if (tumbling) g.body.rotation.set(-an.deadFor * 14, an.deadFor * 9, 0);
   if (a.bubble) { g.root.position.y += 0.35 + Math.sin(time * 4) * 0.1; g.body.rotation.z = Math.sin(time * 6) * 0.35; }
   x.crown.visible = !!a.crown; x.crown.rotation.y = time * 2;
   x.shield.visible = !!a.shield; x.shield.rotation.y = time * 1.5;
@@ -1865,31 +2089,52 @@ function pose(g, a, time) {
   g.shadow.position.set(a.x, heightAt(a.x, a.z) + 0.07, a.z);
 }
 const flagsToPose = f => ({ flat: !!(f & FLAG.flat), bubble: !!(f & FLAG.bubble), shrunk: !!(f & FLAG.shrunk), shield: !!(f & FLAG.shield), dead: !!(f & FLAG.dead) });
+const cache = new Map();                   // only touch the page when something changes
+function put(id, key, value, apply) { const k = id + key; if (cache.get(k) !== value) { cache.set(k, value); apply($(id), value); } }
+const text = (id, v) => put(id, 'text', v, (el, x) => el.textContent = x);
+const hide = (id, v) => put(id, 'hide', v, (el, x) => el.hidden = x);
+const css = (id, prop, v) => put(id, prop, v, (el, x) => el.style.setProperty(prop, x));
 function hud(list) {
-  const s = Math.ceil(G.left / 1000), mine = list.find(p => p.peer === myPeer);
-  $('clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  $('score').textContent = `KOs ${mine?.kos ?? 0} · Coins ${me.coins}`;
-  $('hpText').textContent = 'HP ' + Math.round(me.hp) + (me.shield ? ' · shield' : '') + (me.boots > 0 ? ' · boots' : '');
-  $('hpBar').style.width = me.hp + '%';
-  me.slots.forEach((slot, k) => {
-    const el = $('slot' + k);
-    el.firstElementChild.textContent = slot ? WEAPONS[slot.w].name : 'Empty hand';
-    el.lastElementChild.textContent = !slot ? '' : slot.w ? String(slot.n) : '\u221e';
-    el.classList.toggle('on', me.cur === k);
-  });
-  const nearChest = CHESTS.some((c, k) => G.c[k][1] === 0 && Math.hypot(c.x - me.x, c.z - me.z) < 1.7);
-  const nearWeapon = !nearChest && !!nearest(liveItems().filter(i => i.kind <= MAXW), 1.4);
-  $('bOpen').textContent = me.open ? Math.round(me.open.t / me.open.need * 100) + '%' : nearWeapon ? 'Grab' : 'Open';
-  $('bOpen').classList.toggle('hot', nearChest || nearWeapon);
+  const s = Math.ceil(G.left / 1000);
+  text('clock', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+  put('clock', 'late', s <= 15 && !G.over, (el, x) => el.classList.toggle('late', x));
+  put('score', 'rows', JSON.stringify(list.map(p => [p.name, p.kos, p.coins, p.color])), el => el.replaceChildren(...list.map(p => {
+    const row = document.createElement('div'), name = document.createElement('span'), kos = document.createElement('b'), coins = document.createElement('small');
+    row.className = 'who'; row.style.setProperty('--c', COLORS[p.color]); name.textContent = p.name; kos.textContent = p.kos; coins.textContent = '\u25cf ' + p.coins;
+    row.append(name, kos, coins); return row;
+  })));
+  const hp = Math.round(me.hp);
+  text('hpText', String(hp)); css('hpBar', 'width', hp + '%'); css('hpGhost', 'width', hp + '%');
+  put('hpBar', 'low', hp <= 35, (el, x) => el.classList.toggle('low', x));
+  css('danger', 'opacity', hp <= 35 && me.dead <= 0 && started ? '1' : '0');
+  text('chips', [me.shield && 'SHIELD', me.boots > 0 && 'BOOTS', me.shrunk > 0 && 'TINY'].filter(Boolean).join(' · '));
+  const cur = me.slots[me.cur], other = me.slots[1 - me.cur];
+  put('iconAttack', 'src', cur.w, (el, x) => el.src = ICONS[x]);
+  text('ammo', cur.w ? `${WEAPONS[cur.w].name} · ${cur.n}` : combo && comboT > 0 ? `Combo ${combo}/3` : 'Spoon');
+  hide('bSwap', !other);
+  if (other) put('iconSwap', 'src', other.w, (el, x) => el.src = ICONS[x]);
+  css('bAttack', '--cd', weapon().interval > 0.3 ? (Math.ceil(Math.min(1, me.cool / weapon().interval) * 20) / 20).toString() : '0');
+  css('bDodge', '--cd', (Math.ceil(me.dodgeCd / CFG.dodge.cooldown * 20) / 20).toString());
+  const chest = CHESTS.some((c, k) => G.c[k][1] === 0 && Math.abs(c.y - me.y) < 1 && Math.hypot(c.x - me.x, c.z - me.z) < 1.7);
+  const loot = !chest && !!nearest(liveItems().filter(i => i.kind <= MAXW), 1.4);
+  hide('bOpen', !(chest || loot || me.open));
+  text('openLabel', me.open ? Math.round(me.open.t / me.open.need * 100) + '%' : loot ? 'Grab' : 'Open');
   const over = G.over > 0 && started;
-  $('results').hidden = !over;
+  hide('results', !over);
   if (over) {
-    const winner = list.find(p => p.peer === G.win) ?? list[0];
-    const text = [`${winner.name} wins!`, ...list.map(p => `${p.name}: KOs ${p.kos}, coins ${p.coins}`), `Next round in ${Math.ceil(G.over / 1000)}`].join('\n');
-    if ($('results').textContent !== text) $('results').textContent = text;
+    const winner = list.find(p => p.peer === G.win) ?? list[0], next = Math.ceil(G.over / 1000);
+    put('results', 'body', JSON.stringify([winner.name, list.map(p => [p.name, p.kos, p.coins]), next]), el => {
+      const card = el.firstElementChild, title = document.createElement('h1'), foot = document.createElement('p');
+      title.textContent = `${winner.name} wins!`; foot.className = 'fine'; foot.textContent = `Next round in ${next}`;
+      card.replaceChildren(title, ...list.map((p, k) => {
+        const row = document.createElement('div'), place = document.createElement('span'), name = document.createElement('b'), stats = document.createElement('span');
+        row.className = 'rank'; row.style.setProperty('--c', COLORS[p.color]); place.textContent = '#' + (k + 1); name.textContent = p.name; stats.textContent = `${p.kos} ${p.kos === 1 ? 'KO' : 'KOs'} · ${p.coins} ${p.coins === 1 ? 'coin' : 'coins'}`;
+        row.append(place, name, stats); return row;
+      }), foot);
+    });
   }
-  if (me.dead > 0) $('respawn').textContent = `KO! Back in ${Math.ceil(me.dead)}`;
-  $('respawn').hidden = !(me.dead > 0);
+  hide('respawn', !(me.dead > 0));
+  if (me.dead > 0) text('respawn', `Knocked out! ${Math.ceil(me.dead)}`);
 }
 function preview(time) {
   const y = heightAt(0, 0), W = canvas.clientWidth, H = canvas.clientHeight, wide = W > H;
@@ -1916,19 +2161,28 @@ function draw(time, dt) {
   }
   animateFlames(time); animateEffects(dt, time);
   padMeshes.forEach(({ gem, tp }, i) => { if (tp) { gem.rotation.y = time * 2 + i; gem.position.y = 0.7 + Math.sin(time * 3 + i) * 0.12; } else gem.position.y = 0.2 + Math.abs(Math.sin(time * 5 + i)) * 0.14; });
-  if (shake > 0) {
-    shake = Math.max(0, shake - dt);
-    camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake;
+  if (shake > 0 || kickX || kickZ) {
+    shake = Math.max(0, shake - dt * 1.1);
+    const amp = Math.min(0.5, shake * shake * 2.4 + shake * 0.12) * shakeScale;
+    camera.position.x += Math.sin(time * 71) * amp * 0.6 + kickX * shakeScale * 0.5;
+    camera.position.y += Math.sin(time * 93 + 2) * amp * 0.45;
+    camera.position.z += Math.sin(time * 57 + 4) * amp * 0.5 + kickZ * shakeScale * 0.5;
+    const settle = Math.exp(-14 * dt); kickX *= settle; kickZ *= settle;
+    if (Math.abs(kickX) + Math.abs(kickZ) < 0.002) kickX = kickZ = 0;
   }
   camera.updateMatrixWorld();
   renderer.render(scene, camera);
   if (started && !show) { placeTags(lead); placeFloats(dt); }
   hud(list);
 }
-let last = performance.now(), frames = 0, fpsAt = last;
+let last = performance.now(), frames = 0, fpsAt = last, clock = last / 1000;
 function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
-  update(dt); updateCamera(dt); draw(now / 1000, dt);
+  // hit stop: hold the action for a few frames when a blow lands
+  let step = dt;
+  if (freeze > 0) { freeze -= dt; step = dt * 0.08; }
+  clock += step;
+  update(step); updateCamera(dt); draw(clock, step);
   frames++;
   if (now - fpsAt >= 1000) { $('fps').textContent = Math.round(frames * 1000 / (now - fpsAt)) + ' fps'; frames = 0; fpsAt = now; }
   requestAnimationFrame(frame);
@@ -1956,22 +2210,32 @@ goblin.setColor(COLORS[me.color]);
   const back = document.createElement('button'), name = document.createElement('span'), next = document.createElement('button');
   back.type = next.type = 'button'; back.textContent = '\u2039'; next.textContent = '\u203a';
   back.setAttribute('aria-label', 'Previous ' + title.toLowerCase()); next.setAttribute('aria-label', 'Next ' + title.toLowerCase());
-  const show = () => name.textContent = list[look[k]];
+  const show = () => { const label = document.createElement('small'); label.textContent = title; name.replaceChildren(label, list[look[k]]); };
   const step = d => { look[k] = (look[k] + d + list.length) % list.length; show(); saveLook(); };
   back.onclick = () => step(-1); next.onclick = () => step(1); show();
   row.append(back, name, next); $('looks').append(row);
 });
+const MAP_ART = [['#6a4a8c', '#2a1c48'], ['#d9481f', '#4a1008'], ['#3f9fd9', '#123458'], ['#e05aa8', '#4a1c66']];
 MAPS.forEach((m, k) => {
-  const b = document.createElement('button');
-  b.type = 'button'; b.textContent = m.name; b.title = m.blurb; b.setAttribute('aria-pressed', String(k === 0));
+  const b = document.createElement('button'), name = document.createElement('b'), blurb = document.createElement('small');
+  b.type = 'button'; b.style.setProperty('--a', MAP_ART[k][0]); b.style.setProperty('--b', MAP_ART[k][1]); b.setAttribute('aria-pressed', String(k === 0));
+  name.textContent = m.name; blurb.textContent = m.blurb; b.append(name, blurb);
   b.onclick = () => {
-    if (!amHost) return toast('Only the host can change the map');
+    if (!amHost) return toast('Only the host can change the arena');
     newRound(k); startRound();
   };
   $('maps').append(b);
 });
-$('mapsButton').onclick = () => { started = false; $('menu').hidden = false; $('play').textContent = 'Back to the fight'; send(); };
-$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? 'Sound off' : 'Sound on'; };
+for (const [tab, pane] of [['tabGoblin', 'paneGoblin'], ['tabMap', 'paneMap']]) $(tab).onclick = () => {
+  for (const [t, q] of [['tabGoblin', 'paneGoblin'], ['tabMap', 'paneMap']]) { $(t).setAttribute('aria-selected', String(t === tab)); $(q).hidden = q !== pane; }
+};
+const shakeLabel = () => $('shakeButton').textContent = 'Screen shake: ' + (shakeScale >= 1 ? 'full' : shakeScale > 0 ? 'gentle' : 'off');
+$('shakeButton').onclick = () => { shakeScale = shakeScale >= 1 ? 0.4 : shakeScale > 0 ? 0 : 1; shakeLabel(); try { localStorage.setItem('lg-shake', shakeScale); } catch {} };
+shakeLabel();
+$('pause').onclick = () => { $('sheet').hidden = false; attackHeld = false; input.x = input.y = 0; };
+$('resume').onclick = () => $('sheet').hidden = true;
+$('mapsButton').onclick = () => { started = false; $('sheet').hidden = true; $('menu').hidden = false; $('play').textContent = 'Back to the fight'; send(); };
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? 'Sound: off' : 'Sound: on'; };
 /* full screen: iPad and desktop browsers allow it from a tap; iPhone does not */
 const root = document.documentElement;
 const enterFull = root.requestFullscreen || root.webkitRequestFullscreen;
@@ -2004,7 +2268,7 @@ if (started) start();
   room.onPeers(show, offline);
   room.onConnection(show, offline);
 })();
-window.__lootGoblins = { show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, hurt, scores, setYaw: v => camYaw = v };
+window.__lootGoblins = { icons: ICONS, show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, hurt, scores, setYaw: v => camYaw = yawGoal = v };
 </script>
 </body>
 </html>
