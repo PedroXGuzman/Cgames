@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loot Goblins</title>
+<meta name="claude:search" content="Loot Goblins is a blocky 3D pixel dungeon brawler played with touch controls or a keyboard. Run a goblin around a torchlit stone arena, swing a wooden spoon, dodge roll, climb the balcony and use the teleporters.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<style>
+/* Layout: full-screen pixel canvas, crisp HTML HUD on top. Single dark dungeon theme on purpose. */
+:root{
+  color-scheme:dark;
+  --ink:#f6ecd2; --stone:#14111c; --panel:rgba(24,19,34,.82); --line:#5b4d77;
+  --gold:#ffc83d; --hit:#ff5d5d;
+  --ui:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --st:env(safe-area-inset-top,0px); --sr:env(safe-area-inset-right,0px);
+  --sb:env(safe-area-inset-bottom,0px); --sl:env(safe-area-inset-left,0px);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:var(--stone);color:var(--ink);font-family:var(--ui)}
+body{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}
+.hud{position:fixed;pointer-events:none;z-index:2}
+#status{left:calc(var(--sl) + 12px);top:calc(var(--st) + 10px);font-size:13px;line-height:1.5;background:var(--panel);border:2px solid var(--line);border-radius:8px;padding:6px 10px;font-variant-numeric:tabular-nums}
+#toast{left:50%;top:calc(var(--st) + 14px);transform:translateX(-50%);font-weight:800;font-size:17px;color:var(--gold);text-shadow:0 2px 0 #000;opacity:0;transition:opacity .25s;text-align:center;max-width:70%}
+#toast.on{opacity:1}
+#stick,#knob{border-radius:50%;position:fixed;pointer-events:none;z-index:2;transform:translate(-50%,-50%)}
+#stick{width:128px;height:128px;border:3px solid rgba(246,236,210,.35);background:rgba(20,17,28,.3)}
+#knob{width:58px;height:58px;background:rgba(246,236,210,.55)}
+#stick.rest,#stick.rest+#knob{opacity:.55}
+#buttons{position:fixed;right:calc(var(--sr) + 14px);bottom:calc(var(--sb) + 14px);width:206px;height:190px;z-index:3;pointer-events:none}
+.btn{position:absolute;pointer-events:auto;border-radius:50%;border:3px solid var(--line);background:var(--panel);color:var(--ink);font:800 13px var(--ui);touch-action:none;cursor:pointer}
+.btn.down{background:var(--gold);color:#241800;transform:scale(.93)}
+#bAttack{width:96px;height:96px;right:0;bottom:0;font-size:17px;border-color:var(--gold)}
+#bDodge{width:74px;height:74px;right:108px;bottom:0}
+#bSwap{width:64px;height:64px;right:6px;bottom:112px}
+#bOpen{width:64px;height:64px;right:92px;bottom:92px}
+#menu{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:calc(var(--st) + 16px) calc(var(--sr) + 16px) calc(var(--sb) + 16px) calc(var(--sl) + 16px);background:rgba(12,9,18,.55)}
+#menu[hidden]{display:none}
+.card{background:var(--panel);border:3px solid var(--line);border-radius:14px;padding:18px 22px;max-width:420px;width:100%;max-height:100%;overflow:auto;touch-action:pan-y;text-align:center}
+h1{font-size:34px;font-weight:900;color:var(--gold);text-shadow:0 3px 0 #5a3500;letter-spacing:.5px}
+.card p{font-size:14px;line-height:1.5;margin-top:6px}
+#colors{display:flex;justify-content:center;gap:12px;margin:12px 0}
+#colors button{width:40px;height:40px;border-radius:8px;border:3px solid transparent;cursor:pointer}
+#colors button[aria-pressed="true"]{border-color:var(--ink)}
+#play{font:900 20px var(--ui);background:var(--gold);color:#241800;border:0;border-radius:10px;padding:12px 34px;cursor:pointer;box-shadow:0 4px 0 #8a5b00}
+#menuRoom{color:#b9abda}
+button:focus-visible{outline:3px solid #7ee0ff;outline-offset:2px}
+#err{color:var(--hit)}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="status" class="hud"><div id="fps">-- fps</div><div id="roomLine">Room: connecting</div></div>
+<div id="toast" class="hud" role="status"></div>
+<div id="stick" class="rest"></div><div id="knob"></div>
+<div id="buttons">
+  <button class="btn" id="bAttack" type="button">Attack</button>
+  <button class="btn" id="bDodge" type="button">Roll</button>
+  <button class="btn" id="bSwap" type="button">Swap</button>
+  <button class="btn" id="bOpen" type="button">Open</button>
+</div>
+
+<div id="menu">
+  <div class="card">
+    <h1>Loot Goblins</h1>
+    <p>Test build 1: explore the dungeon. Fighting your brother comes in the next build.</p>
+    <div id="colors" role="group" aria-label="Goblin color"></div>
+    <button id="play" type="button">Enter the dungeon</button>
+    <p>Left thumb moves. Drag on the right to turn.<br>Keyboard: WASD, Q and E turn, J attack, Space roll.</p>
+    <p id="menuRoom">Checking who else is here</p>
+    <p id="err"></p>
+  </div>
+</div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+let THREE;
+try {
+  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js');
+} catch (e) {
+  $('err').textContent = 'Could not load the 3D library. Check your connection and reload.';
+  throw e;
+}
+THREE.ColorManagement.enabled = false;
+
+/* ---------- tunables ---------- */
+const CFG = {
+  pixelsShortSide: 240,
+  speed: 4.3, radius: 0.38,
+  dodge: { time: 0.34, speed: 10, cooldown: 0.9 },
+  camera: { dist: 6.6, pitches: [0.8, 0.95, 1.08, 1.22], minClear: 4.4, lead: 1.3 }
+};
+const WEAPONS = {
+  spoon: { name: 'Wooden spoon', windup: 0.22, active: 0.1, recover: 0.16 }
+};
+const COLORS = ['#4fd45a', '#ff5a6e', '#45b7ff', '#ffc83d'];
+
+/* ---------- map ---------- */
+const N = 31, T = 1.5, WALL_H = 2.4, BALCONY_H = 1.5;
+const wall = Array.from({ length: N }, () => Array(N).fill(true));
+const rect = (i0, j0, i1, j1, v = false) => { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) wall[i][j] = v; };
+rect(7, 7, 23, 23); rect(10, 10, 20, 20, true);              // ring corridor
+rect(11, 11, 19, 19);                                        // center pit room
+rect(14, 10, 16, 10); rect(14, 20, 16, 20); rect(10, 14, 10, 16); rect(20, 14, 20, 16);
+rect(8, 1, 22, 5);   rect(11, 6, 12, 6);  rect(18, 6, 19, 6);   // north room + balcony
+rect(9, 25, 21, 29); rect(10, 24, 11, 24); rect(19, 24, 20, 24); // south room
+rect(1, 9, 5, 21);   rect(6, 10, 6, 11);  rect(6, 19, 6, 20);   // west room
+rect(25, 9, 29, 21); rect(24, 10, 24, 11); rect(24, 19, 24, 20); // east room
+for (const [i, j] of [[13,13],[17,13],[13,17],[17,17],[13,27],[17,27],[3,12],[3,18],[27,12],[27,18]]) wall[i][j] = true;
+
+const isRamp = (i, j) => (i === 8 || i === 9 || i === 21 || i === 22) && j >= 3 && j <= 5;
+const isHigh = (i, j) => i >= 8 && i <= 22 && j >= 1 && j <= 2;
+const toWorld = i => (i - (N - 1) / 2) * T;
+const toCell = x => Math.floor(x / T + (N - 1) / 2 + 0.5);
+const solid = (i, j) => i < 0 || j < 0 || i >= N || j >= N || wall[i][j];
+function cellHeight(i, j, z) {               // floor height of cell (i,j) at world z
+  if (isHigh(i, j)) return BALCONY_H;
+  if (isRamp(i, j)) {
+    const south = toWorld(5) + T / 2;
+    return Math.min(BALCONY_H, Math.max(0, (south - z) / (3 * T) * BALCONY_H));
+  }
+  return 0;
+}
+const heightAt = (x, z) => cellHeight(toCell(x), toCell(z), z);
+
+const PADS = [{ x: toWorld(2), z: toWorld(15) }, { x: toWorld(28), z: toWorld(15) }];
+const SPAWNS = [[15,22],[8,15],[22,15],[15,8],[15,26],[3,15],[27,15],[15,4]];
+
+/* ---------- renderer ---------- */
+const canvas = $('view');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+} catch (e) {
+  $('err').textContent = 'This device could not start 3D graphics. Close other tabs and reload.';
+  throw e;
+}
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(1);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0b0810');
+scene.fog = new THREE.Fog('#0b0810', 16, 34);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 60);
+scene.add(new THREE.AmbientLight('#a99cc8', 1.9));
+const sun = new THREE.DirectionalLight('#ffd9a0', 1.5);
+sun.position.set(3, 8, 5); scene.add(sun);
+
+function resize() {
+  const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
+  const k = Math.min(1, CFG.pixelsShortSide / Math.min(w, h));
+  renderer.setSize(Math.round(w * k), Math.round(h * k), false);
+  camera.aspect = w / h;
+  camera.fov = w >= h ? 55 : 72;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+new ResizeObserver(resize).observe(canvas);
+resize();
+
+/* ---------- tiny textures ---------- */
+function rng(seed) { return () => ((seed = (seed * 16807) % 2147483647) / 2147483647); }
+function tex(draw, seed) {
+  const c = document.createElement('canvas'); c.width = c.height = 16;
+  draw(c.getContext('2d'), rng(seed));
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function speckle(g, r, base, spread, x, y, w, h) {
+  for (let a = x; a < x + w; a++) for (let b = y; b < y + h; b++) {
+    const d = (r() - 0.5) * spread;
+    g.fillStyle = `rgb(${base.map(v => Math.max(0, Math.min(255, v + d)) | 0).join()})`;
+    g.fillRect(a, b, 1, 1);
+  }
+}
+const brickTex = tex((g, r) => {
+  g.fillStyle = '#3b3346'; g.fillRect(0, 0, 16, 16);
+  for (let row = 0; row < 4; row++) for (let col = -1; col < 2; col++) {
+    const x = col * 8 + (row % 2) * 4;
+    speckle(g, r, [138 + r() * 24, 126 + r() * 18, 148], 26, x + 1, row * 4 + 1, 7, 3);
+  }
+}, 11);
+const floorTex = tex((g, r) => {
+  g.fillStyle = '#453d4c'; g.fillRect(0, 0, 16, 16);
+  speckle(g, r, [128, 115, 122], 22, 1, 1, 7, 7); speckle(g, r, [116, 104, 114], 22, 9, 1, 6, 7);
+  speckle(g, r, [112, 101, 112], 22, 1, 9, 9, 6); speckle(g, r, [130, 117, 120], 22, 11, 9, 4, 6);
+}, 23);
+const woodTex = tex((g, r) => {
+  for (let b = 0; b < 4; b++) speckle(g, r, [150 - b * 8, 98 - b * 5, 52], 30, 0, b * 4, 16, 3);
+  g.fillStyle = '#3a2312'; for (let b = 0; b < 4; b++) g.fillRect(0, b * 4 + 3, 16, 1);
+}, 37);
+
+/* ---------- torches + baked light ---------- */
+const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
+const torches = [];
+for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  if (solid(i, j)) continue;
+  for (const [dx, dz] of DIRS) {
+    if (!solid(i + dx, j + dz) || isRamp(i, j)) continue;
+    const x = toWorld(i) + dx * (T / 2 - 0.1), z = toWorld(j) + dz * (T / 2 - 0.1);
+    if (torches.every(t => Math.hypot(t.x - x, t.z - z) > 6.6)) torches.push({ x, z, y: cellHeight(i, j, z) + 1.7 });
+  }
+}
+function bake(x, y, z, nx, ny, nz) {
+  let r = 0.34, g = 0.31, b = 0.45;
+  for (const t of torches) {
+    const dx = t.x - x, dy = t.y - y, dz = t.z - z, d = Math.hypot(dx, dy, dz);
+    if (d > 7.5) continue;
+    const facing = (dx * nx + dy * ny + dz * nz) / (d || 1);
+    const s = Math.pow(1 - d / 7.5, 1.5) * (facing > -0.05 ? 1.15 : 0.25);
+    r += s; g += s * 0.66; b += s * 0.3;
+  }
+  return [Math.min(r, 1.45), Math.min(g, 1.25), Math.min(b, 1.05)];
+}
+
+/* ---------- merged level geometry ---------- */
+function Builder() {
+  const p = [], uv = [], col = [], idx = [];
+  return {
+    // corners a,b,c,d counter-clockwise seen from the front; shade(v) returns a 0..1 multiplier
+    quad(a, b, c, d, n, uvs, shade, tint = [1,1,1]) {
+      const base = p.length / 3;
+      [a, b, c, d].forEach((v, k) => {
+        p.push(...v); uv.push(...uvs[k]);
+        const l = bake(v[0], v[1], v[2], ...n), s = shade ? shade(v) : 1;
+        col.push(l[0] * s * tint[0], l[1] * s * tint[1], l[2] * s * tint[2]);
+      });
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    },
+    mesh(map) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      geo.setIndex(idx);
+      return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, vertexColors: true }));
+    }
+  };
+}
+const floorB = Builder(), wallB = Builder(), woodB = Builder();
+const UV = (w, h) => [[0,0],[w,0],[w,h],[0,h]];
+const cornerDark = (v) => {
+  const ci = toCell(v[0] - 0.01), cj = toCell(v[2] - 0.01), ci2 = toCell(v[0] + 0.01), cj2 = toCell(v[2] + 0.01);
+  return (solid(ci, cj) || solid(ci2, cj) || solid(ci, cj2) || solid(ci2, cj2)) ? 0.62 : 1;
+};
+for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+  const cx = toWorld(i), cz = toWorld(j);
+  if (solid(i, j)) {
+    const edge = [-1,0,1].some(a => [-1,0,1].some(b => !solid(i + a, j + b)));
+    if (!edge) continue;
+    const x0 = cx - T/2, x1 = cx + T/2, z0 = cz - T/2, z1 = cz + T/2, H = WALL_H + (isHigh(i, j + 1) || isHigh(i - 1, j) || isHigh(i + 1, j) ? BALCONY_H : 0);
+    wallB.quad([x0,H,z1],[x1,H,z1],[x1,H,z0],[x0,H,z0], [0,1,0], UV(1,1), () => 0.55);
+    const faces = [
+      [1, 0, [x1,0,z1], [x1,0,z0]], [-1, 0, [x0,0,z0], [x0,0,z1]],
+      [0, 1, [x0,0,z1], [x1,0,z1]], [0, -1, [x1,0,z0], [x0,0,z0]]
+    ];
+    for (const [dx, dz, a, b] of faces) {
+      if (solid(i + dx, j + dz)) continue;
+      for (let h = 0; h < H - 0.01; h += H / 2) {
+        const h1 = h + H / 2;
+        wallB.quad([a[0],h,a[2]], [b[0],h,b[2]], [b[0],h1,b[2]], [a[0],h1,a[2]], [dx,0,dz],
+          [[0,h / T],[1,h / T],[1,h1 / T],[0,h1 / T]], v => v[1] < 0.05 ? 0.6 : 1);
+      }
+    }
+    continue;
+  }
+  const raised = isHigh(i, j) || isRamp(i, j);
+  const tint = isRamp(i, j) ? [1.1, 0.95, 0.75] : isHigh(i, j) ? [1.05, 0.95, 0.85] : [1,1,1];
+  for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+    const x0 = cx - T/2 + a * T/2, x1 = x0 + T/2, z0 = cz - T/2 + b * T/2, z1 = z0 + T/2;
+    const y = z => cellHeight(i, j, z);
+    floorB.quad([x0,y(z1),z1],[x1,y(z1),z1],[x1,y(z0),z0],[x0,y(z0),z0], [0,1,0],
+      [[a/2,(1-b)/2 - 0],[(a+1)/2,(1-b)/2],[(a+1)/2,(2-b)/2],[a/2,(2-b)/2]], cornerDark, tint);
+  }
+  if (!raised) continue;
+  // sides of raised floor
+  const x0 = cx - T/2, x1 = cx + T/2, z0 = cz - T/2, z1 = cz + T/2;
+  const sides = [[1,0,x1,z1,x1,z0],[-1,0,x0,z0,x0,z1],[0,1,x0,z1,x1,z1]];
+  for (const [dx, dz, ax, az, bx, bz] of sides) {
+    const ni = i + dx, nj = j + dz;
+    if (solid(ni, nj)) continue;
+    const ha = cellHeight(i, j, az), hb = cellHeight(i, j, bz);
+    const la = cellHeight(ni, nj, az), lb = cellHeight(ni, nj, bz);
+    if (ha - la < 0.01 && hb - lb < 0.01) continue;
+    wallB.quad([ax,la,az],[bx,lb,bz],[bx,hb,bz],[ax,ha,az], [dx,0,dz], [[0,0],[1,0],[1,hb / T],[0,ha / T]], null);
+  }
+}
+function box(builder, cx, cy, cz, w, h, d, tint) {
+  const x0 = cx - w/2, x1 = cx + w/2, y0 = cy - h/2, y1 = cy + h/2, z0 = cz - d/2, z1 = cz + d/2;
+  const u = UV(1,1);
+  builder.quad([x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0],[0,1,0],u,null,tint);
+  builder.quad([x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1],[0,0,1],u,null,tint);
+  builder.quad([x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y1,z0],[0,0,-1],u,null,tint);
+  builder.quad([x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[1,0,0],u,null,tint);
+  builder.quad([x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0],[-1,0,0],u,null,tint);
+}
+// trapdoor over the center pit (opens in a later build)
+box(woodB, 0, 0.02, 0, T * 2.8, 0.04, T * 2.8, [0.9,0.9,0.9]);
+for (let k = -2; k <= 2; k++) box(wallB, k * 0.9, 0.055, 0, 0.12, 0.03, T * 2.8, [0.5,0.5,0.55]);
+// lever in the south room
+box(wallB, toWorld(15), 0.15, toWorld(29), 0.7, 0.3, 0.5, [0.8,0.8,0.9]);
+box(woodB, toWorld(15), 0.65, toWorld(29), 0.12, 0.8, 0.12, [1,1,1]);
+box(woodB, toWorld(15), 1.1, toWorld(29), 0.26, 0.26, 0.26, [1.6,0.3,0.3]);
+for (const t of torches) box(woodB, t.x, t.y - 0.25, t.z, 0.14, 0.45, 0.14, [1,1,1]);
+scene.add(floorB.mesh(floorTex), wallB.mesh(brickTex), woodB.mesh(woodTex));
+
+const cube = new THREE.BoxGeometry(1, 1, 1);
+const flames = new THREE.InstancedMesh(cube, new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false }), torches.length * 2);
+torches.forEach((t, k) => { flames.setColorAt(k * 2, new THREE.Color('#ff8a1e')); flames.setColorAt(k * 2 + 1, new THREE.Color('#fff0a0')); });
+scene.add(flames);
+const dummy = new THREE.Object3D();
+function animateFlames(time) {
+  torches.forEach((t, k) => {
+    for (let n = 0; n < 2; n++) {
+      const f = Math.sin(time * (11 + n * 7) + k * 2.3);
+      const s = (n ? 0.11 : 0.2) * (1 + f * 0.18);
+      dummy.position.set(t.x, t.y + 0.06 + n * 0.14 + f * 0.02, t.z);
+      dummy.scale.set(s, s * 1.4, s);
+      dummy.updateMatrix(); flames.setMatrixAt(k * 2 + n, dummy.matrix);
+    }
+  });
+  flames.instanceMatrix.needsUpdate = true;
+}
+
+const padMeshes = PADS.map(p => {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(cube, new THREE.MeshBasicMaterial({ color: '#2a6f8f' }));
+  base.scale.set(1.3, 0.08, 1.3); base.position.y = 0.04;
+  const gem = new THREE.Mesh(cube, new THREE.MeshBasicMaterial({ color: '#7ee0ff' }));
+  gem.scale.setScalar(0.28); gem.position.y = 0.7;
+  g.add(base, gem); g.position.set(p.x, 0, p.z); scene.add(g);
+  return gem;
+});
+
+/* ---------- goblin ---------- */
+const shadowTex = tex(g => {
+  g.fillStyle = 'rgba(0,0,0,.55)';
+  for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) if (Math.hypot(a - 7.5, b - 7.5) < 7.6) g.fillRect(a, b, 1, 1);
+}, 5);
+function part(parent, color, w, h, d, x, y, z) {
+  const m = new THREE.Mesh(cube, new THREE.MeshLambertMaterial({ color }));
+  m.scale.set(w, h, d); m.position.set(x, y, z); parent.add(m); return m;
+}
+function pivot(parent, x, y, z) { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; }
+function makeGoblin(color) {
+  const root = new THREE.Group(), body = pivot(root, 0, 0.6, 0);
+  const skin = new THREE.Color(color), dark = skin.clone().multiplyScalar(0.55);
+  const tinted = [];
+  const tp = (...a) => { const m = part(...a); tinted.push(m); return m; };
+  const legL = pivot(body, -0.15, -0.2, 0), legR = pivot(body, 0.15, -0.2, 0);
+  part(legL, '#4a3525', 0.2, 0.4, 0.24, 0, -0.2, 0); part(legR, '#4a3525', 0.2, 0.4, 0.24, 0, -0.2, 0);
+  tp(body, color, 0.54, 0.46, 0.34, 0, 0.03, 0);
+  part(body, '#3a2a1c', 0.56, 0.1, 0.36, 0, -0.16, 0);
+  const head = pivot(body, 0, 0.52, 0);
+  tp(head, color, 0.6, 0.5, 0.52, 0, 0, 0);
+  tp(head, color, 0.26, 0.12, 0.08, -0.42, 0.06, 0); tp(head, color, 0.26, 0.12, 0.08, 0.42, 0.06, 0);
+  for (const s of [-1, 1]) {
+    part(head, '#fff6c8', 0.16, 0.14, 0.04, s * 0.14, 0.05, 0.265);
+    part(head, '#1a0f0f', 0.07, 0.09, 0.04, s * 0.12, 0.04, 0.285);
+  }
+  part(head, dark, 0.14, 0.12, 0.12, 0, -0.07, 0.29);
+  part(head, '#fff6c8', 0.06, 0.07, 0.03, -0.1, -0.17, 0.27); part(head, '#fff6c8', 0.06, 0.07, 0.03, 0.1, -0.17, 0.27);
+  const armL = pivot(body, -0.36, 0.2, 0), armR = pivot(body, 0.36, 0.2, 0);
+  tp(armL, color, 0.16, 0.4, 0.18, 0, -0.18, 0); tp(armR, color, 0.16, 0.4, 0.18, 0, -0.18, 0);
+  const spoon = pivot(armR, 0, -0.34, 0.06);
+  part(spoon, '#a8743c', 0.08, 0.08, 0.5, 0, 0, 0.24);
+  part(spoon, '#c08a4c', 0.22, 0.09, 0.26, 0, 0, 0.58);
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
+  scene.add(root);
+  return {
+    root, body, legL, legR, armL, armR, shadow,
+    setColor(c) { for (const m of tinted) m.material.color.set(c); }
+  };
+}
+
+/* ---------- state ---------- */
+const saved = window.claude?.hot?.data ?? {};
+const me = {
+  x: toWorld(15), z: toWorld(22), y: 0, vy: 0, face: Math.PI, color: saved.color ?? (Math.random() * COLORS.length | 0),
+  walk: 0, dodgeT: 0, dodgeCd: 0, dodgeX: 0, dodgeZ: 0, attackT: -1, onPad: false
+};
+let camYaw = saved.yaw ?? 0, camPitch = CFG.camera.pitches[0], camDist = CFG.camera.dist, started = !!saved.started;
+if (Number.isFinite(saved.x) && Number.isFinite(saved.z) && !solid(toCell(saved.x), toCell(saved.z))) {
+  me.x = saved.x; me.z = saved.z; me.y = heightAt(me.x, me.z);
+}
+window.claude?.hot?.snapshot?.(() => ({ x: me.x, z: me.z, yaw: camYaw, color: me.color, started }));
+const goblin = makeGoblin(COLORS[me.color]);
+
+/* ---------- movement ---------- */
+function blocked(x, z, y) {
+  const r = CFG.radius;
+  const i0 = toCell(x - r), i1 = toCell(x + r), j0 = toCell(z - r), j1 = toCell(z + r);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+    const nx = Math.max(toWorld(i) - T/2, Math.min(x, toWorld(i) + T/2));
+    const nz = Math.max(toWorld(j) - T/2, Math.min(z, toWorld(j) + T/2));
+    if ((x - nx) ** 2 + (z - nz) ** 2 >= r * r) continue;
+    if (solid(i, j) || cellHeight(i, j, nz) - y > 0.45) return true;
+  }
+  return false;
+}
+function move(dx, dz) {
+  const steps = Math.ceil(Math.hypot(dx, dz) / 0.15) || 1;
+  for (let s = 0; s < steps; s++) {
+    if (!blocked(me.x + dx / steps, me.z, me.y)) me.x += dx / steps;
+    if (!blocked(me.x, me.z + dz / steps, me.y)) me.z += dz / steps;
+    const h = heightAt(me.x, me.z);
+    if (h > me.y) me.y = h;
+  }
+}
+
+/* ---------- input ---------- */
+const input = { x: 0, y: 0, keys: new Set(), turn: 0 };
+const stickEl = $('stick'), knobEl = $('knob');
+let stickId = null, stickX = 0, stickY = 0, lookId = null, lookX = 0, lookStart = 0, lookMoved = 0;
+function restStick() {
+  const x = 100 + (parseFloat(getComputedStyle(stickEl).getPropertyValue('--sl')) || 0), y = innerHeight - 105;
+  stickEl.style.left = knobEl.style.left = x + 'px'; stickEl.style.top = knobEl.style.top = y + 'px';
+  stickEl.classList.add('rest');
+}
+restStick(); addEventListener('resize', restStick);
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+  const leftSide = e.pointerType !== 'mouse' && e.clientX < innerWidth * (innerWidth > innerHeight ? 0.45 : 0.5);
+  if (leftSide && stickId === null) {
+    stickId = e.pointerId; stickX = e.clientX; stickY = e.clientY;
+    stickEl.style.left = knobEl.style.left = stickX + 'px'; stickEl.style.top = knobEl.style.top = stickY + 'px';
+    stickEl.classList.remove('rest');
+  } else if (lookId === null) {
+    lookId = e.pointerId; lookX = e.clientX; lookStart = performance.now(); lookMoved = 0;
+  }
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId === stickId) {
+    let dx = e.clientX - stickX, dy = e.clientY - stickY;
+    const d = Math.hypot(dx, dy), max = 52;
+    if (d > max) { dx *= max / d; dy *= max / d; }
+    knobEl.style.left = stickX + dx + 'px'; knobEl.style.top = stickY + dy + 'px';
+    const m = Math.min(1, d / max);
+    input.x = d > 6 ? dx / Math.hypot(dx, dy) * m : 0;
+    input.y = d > 6 ? dy / Math.hypot(dx, dy) * m : 0;
+  } else if (e.pointerId === lookId) {
+    const dx = e.clientX - lookX; lookX = e.clientX; lookMoved += Math.abs(dx);
+    camYaw -= dx * 0.0085;
+  }
+});
+function endPointer(e) {
+  if (e.pointerId === stickId) { stickId = null; input.x = input.y = 0; restStick(); }
+  if (e.pointerId === lookId) {
+    if (e.type === 'pointerup' && e.pointerType === 'mouse' && lookMoved < 6 && performance.now() - lookStart < 250) actions.attack();
+    lookId = null;
+  }
+}
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, endPointer);
+
+let toastTimer;
+function toast(msg) {
+  const el = $('toast'); el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 1600);
+}
+const actions = {
+  attack() { if (me.attackT < 0 && me.dodgeT <= 0) me.attackT = 0; },
+  dodge() {
+    if (me.dodgeCd > 0) return;
+    const [wx, wz] = wish();
+    const l = Math.hypot(wx, wz);
+    me.dodgeX = l > 0.1 ? wx / l : Math.sin(me.face);
+    me.dodgeZ = l > 0.1 ? wz / l : Math.cos(me.face);
+    me.face = Math.atan2(me.dodgeX, me.dodgeZ);
+    me.dodgeT = CFG.dodge.time; me.dodgeCd = CFG.dodge.cooldown; me.attackT = -1;
+  },
+  swap() { toast('You only have the spoon. New weapons come soon.'); },
+  open() { toast('No chests yet. They arrive in build 4.'); }
+};
+for (const [id, name] of [['bAttack','attack'],['bDodge','dodge'],['bSwap','swap'],['bOpen','open']]) {
+  const el = $(id);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.classList.add('down'); actions[name](); });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, () => el.classList.remove('down'));
+  el.addEventListener('click', e => { if (e.detail === 0) actions[name](); });   // keyboard activation
+}
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => {
+  if (!started) return;
+  input.keys.add(e.code);
+  const a = { KeyJ: 'attack', Space: 'dodge', KeyK: 'swap', KeyF: 'open' }[e.code];
+  if (a && !e.repeat) actions[a]();
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => input.keys.delete(e.code));
+addEventListener('blur', () => { input.keys.clear(); input.x = input.y = 0; stickId = lookId = null; restStick(); });
+
+function wish() {                       // world-space movement from stick or keys, relative to camera
+  const k = input.keys;
+  let sx = input.x + (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+  let sy = input.y + (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0);
+  const l = Math.hypot(sx, sy); if (l > 1) { sx /= l; sy /= l; }
+  const c = Math.cos(camYaw), s = Math.sin(camYaw);
+  return [sx * c + sy * s, -sx * s + sy * c];
+}
+
+/* ---------- camera that stays out of walls ---------- */
+function clearDistance(tx, ty, tz, pitch) {
+  const dx = Math.sin(camYaw) * Math.cos(pitch), dy = Math.sin(pitch), dz = Math.cos(camYaw) * Math.cos(pitch);
+  const pad = 0.25;
+  for (let d = 0.2; d <= CFG.camera.dist; d += 0.12) {
+    const x = tx + dx * d, y = ty + dy * d, z = tz + dz * d;
+    for (const [ox, oz] of [[pad,pad],[-pad,pad],[pad,-pad],[-pad,-pad]]) {
+      const i = toCell(x + ox), j = toCell(z + oz);
+      const top = solid(i, j) ? WALL_H + 0.55 + (z < toWorld(3) ? BALCONY_H : 0) : cellHeight(i, j, z + oz) + 0.2;
+      if (y < top) return Math.max(0.3, d - 0.15);
+    }
+  }
+  return CFG.camera.dist;
+}
+function updateCamera(dt, snap) {
+  const tx = me.x, ty = me.y + 1.25, tz = me.z;
+  let want = null, best = -1;
+  for (const p of CFG.camera.pitches) {
+    const d = clearDistance(tx, ty, tz, p);
+    if (d >= CFG.camera.minClear) { want = p; break; }
+    if (d > best) { best = d; want = p; }
+  }
+  camPitch += (want - camPitch) * (snap ? 1 : Math.min(1, dt * 6));
+  const free = clearDistance(tx, ty, tz, camPitch);
+  camDist = free < camDist || snap ? free : camDist + (free - camDist) * Math.min(1, dt * 4);
+  camera.position.set(
+    tx + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+    ty + Math.sin(camPitch) * camDist,
+    tz + Math.cos(camYaw) * Math.cos(camPitch) * camDist);
+  const lead = CFG.camera.lead * camDist / CFG.camera.dist;   // look ahead so more of the screen is in front
+  camera.lookAt(tx - Math.sin(camYaw) * lead, ty - 0.3, tz - Math.cos(camYaw) * lead);
+  goblin.root.visible = camDist > 0.9;
+}
+
+/* ---------- loop ---------- */
+function update(dt) {
+  const k = input.keys;
+  camYaw += ((k.has('KeyQ') ? 1 : 0) - (k.has('KeyE') ? 1 : 0)) * 2.6 * dt;
+  me.dodgeCd = Math.max(0, me.dodgeCd - dt);
+  let [wx, wz] = started ? wish() : [0, 0];
+  if (me.dodgeT > 0) {
+    me.dodgeT -= dt;
+    move(me.dodgeX * CFG.dodge.speed * dt, me.dodgeZ * CFG.dodge.speed * dt);
+  } else {
+    const slow = me.attackT >= 0 ? 0.55 : 1;
+    move(wx * CFG.speed * slow * dt, wz * CFG.speed * slow * dt);
+    if (Math.hypot(wx, wz) > 0.1) {
+      const target = Math.atan2(wx, wz);
+      me.face += Math.atan2(Math.sin(target - me.face), Math.cos(target - me.face)) * Math.min(1, dt * 16);
+      me.walk += dt * 13 * Math.hypot(wx, wz);
+    } else me.walk = 0;
+  }
+  const floor = heightAt(me.x, me.z);
+  if (me.y > floor) { me.vy -= 18 * dt; me.y = Math.max(floor, me.y + me.vy * dt); } else { me.y = floor; me.vy = 0; }
+  if (me.attackT >= 0) {
+    me.attackT += dt;
+    const w = WEAPONS.spoon;
+    if (me.attackT > w.windup + w.active + w.recover) me.attackT = -1;
+  }
+  const near = PADS.findIndex(p => Math.hypot(p.x - me.x, p.z - me.z) < 0.65);
+  if (near >= 0 && !me.onPad) {
+    const to = PADS[1 - near];
+    me.x = to.x; me.z = to.z; me.y = 0; me.onPad = true;
+    updateCamera(0, true);
+    toast('Whoosh!');
+  } else if (near < 0) me.onPad = false;
+}
+function draw(time) {
+  const g = goblin;
+  g.root.position.set(me.x, me.y, me.z);
+  g.root.rotation.y = me.face;
+  const swing = Math.sin(me.walk) * 0.7;
+  g.legL.rotation.x = swing; g.legR.rotation.x = -swing;
+  g.armL.rotation.x = -swing * 0.8; g.armR.rotation.x = swing * 0.4 - 0.25;
+  g.body.rotation.set(0, 0, 0); g.body.position.y = 0.6 + Math.abs(Math.sin(me.walk)) * 0.05;
+  if (me.attackT >= 0) {
+    const w = WEAPONS.spoon, t = me.attackT;
+    g.armR.rotation.x = t < w.windup ? -2.6 * (t / w.windup) : t < w.windup + w.active ? -2.6 + 2.6 * ((t - w.windup) / w.active) : 0;
+    g.body.rotation.y = t < w.windup ? -0.35 : 0.3;
+  }
+  if (me.dodgeT > 0) g.body.rotation.x = (1 - me.dodgeT / CFG.dodge.time) * Math.PI * 2;
+  g.shadow.position.set(me.x, heightAt(me.x, me.z) + 0.07, me.z);
+  animateFlames(time);
+  padMeshes.forEach((m, i) => { m.rotation.y = time * 2 + i; m.position.y = 0.7 + Math.sin(time * 3 + i) * 0.12; });
+  renderer.render(scene, camera);
+}
+let last = performance.now(), frames = 0, fpsAt = last;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  update(dt); updateCamera(dt); draw(now / 1000);
+  frames++;
+  if (now - fpsAt >= 1000) { $('fps').textContent = Math.round(frames * 1000 / (now - fpsAt)) + ' fps'; frames = 0; fpsAt = now; }
+  requestAnimationFrame(frame);
+}
+updateCamera(0, true);
+requestAnimationFrame(frame);
+
+/* ---------- menu ---------- */
+let room = null;
+const share = () => room?.presence({ c: me.color }).catch(() => {});
+COLORS.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', ['Green','Red','Blue','Gold'][i] + ' goblin');
+  b.setAttribute('aria-pressed', String(i === me.color));
+  b.onclick = () => {
+    me.color = i; goblin.setColor(c); share();
+    [...$('colors').children].forEach((x, k) => x.setAttribute('aria-pressed', String(k === i)));
+  };
+  $('colors').append(b);
+});
+function start() { started = true; $('menu').hidden = true; document.activeElement?.blur(); }
+$('play').onclick = start;
+if (started) start();
+
+/* ---------- room check (multiplayer itself is build 2) ---------- */
+(async () => {
+  const say = (short, long) => { $('roomLine').textContent = short; $('menuRoom').textContent = long; };
+  const offline = () => say('Room: not available', 'Multiplayer room is not available here. Open this page signed in to Claude.');
+  try { room = window.claude?.use ? await window.claude.use('room') : null; } catch { room = null; }
+  if (!room) return offline();
+  share();
+  const show = () => {
+    if (!room.connected()) return say('Room: connecting', 'Connecting to the room');
+    const n = Math.max(1, room.peers().filter(p => p.kind === 'viewer').length);
+    say(`Room: ${n} here`, n > 1 ? `${n} players are here. You are connected to each other.` : 'Only you are here so far.');
+  };
+  room.onPeers(show, offline);
+  room.onConnection(show, offline);
+})();
+window.__lootGoblins = { me, camera, torches, solid, toCell, actions, setYaw: v => camYaw = v };
+</script>
+</body>
+</html>
