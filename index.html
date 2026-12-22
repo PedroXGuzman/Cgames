@@ -64,7 +64,15 @@ body.intro :is(#status,#top,#me,#stick,#knob,#buttons,#mute,#full,#mapsButton,#t
 #banner.pop div{animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
 @keyframes pop{from{transform:scale(2.2);opacity:0}to{transform:scale(1);opacity:1}}
 @media (prefers-reduced-motion:reduce){#banner.pop div{animation:none}}
-#flash{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0}
+#versus{position:fixed;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;image-rendering:pixelated}
+#versus[hidden]{display:none}
+.plate{left:0;top:0;transform:translate(-50%,-50%) skewX(-9deg);z-index:4;text-align:center;background:rgba(5,3,10,.82);border:3px solid var(--ink);padding:4px 16px;overflow:hidden;white-space:nowrap}
+.plate[hidden]{display:none}
+.plate b{display:block;font-size:clamp(18px,5.5vmin,46px);font-weight:900;text-overflow:ellipsis;overflow:hidden}
+.plate span{display:block;font-size:clamp(11px,2.6vmin,20px);font-weight:700}
+#banner.mid{bottom:auto;top:44%;transform:translate(-50%,-50%) rotate(-7deg)}
+#banner.mid div:first-child{font-size:clamp(54px,18vmin,170px);-webkit-text-stroke:2px #000}
+#flash{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0}
 #mapsButton{position:fixed;left:calc(var(--sl) + 12px);top:calc(var(--st) + 170px);z-index:3;font:800 12px var(--ui);background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
 #menu{justify-content:flex-end;background:linear-gradient(90deg,transparent 30%,rgba(12,9,18,.7))}
 @media (orientation:portrait){#menu{align-items:flex-end;justify-content:center;background:linear-gradient(transparent 30%,rgba(12,9,18,.7))} #menu .card{max-height:60%}}
@@ -114,6 +122,8 @@ claude-share[hidden]{display:none}
 <button id="mute" type="button">Sound on</button>
 <button id="mapsButton" type="button">Menu</button>
 <div id="flash"></div>
+<canvas id="versus" hidden></canvas>
+<div id="plates"></div>
 <div id="banner" class="hud" hidden><div></div><div></div></div>
 <button id="full" type="button" hidden>Full screen</button>
 <div id="me" class="hud"><div id="hpText">HP 100</div><div class="bar"><i id="hpBar"></i></div>
@@ -490,7 +500,7 @@ function makeGoblin(color) {
     part(head, '#fff6c8', 0.16, 0.14, 0.04, s * 0.14, 0.05, 0.265);
     part(head, '#1a0f0f', 0.07, 0.09, 0.04, s * 0.12, 0.04, 0.285);
   }
-  part(head, dark, 0.14, 0.12, 0.12, 0, -0.07, 0.29);
+  const nose = part(head, dark, 0.14, 0.12, 0.12, 0, -0.07, 0.29);
   part(head, '#fff6c8', 0.06, 0.07, 0.03, -0.1, -0.17, 0.27); part(head, '#fff6c8', 0.06, 0.07, 0.03, 0.1, -0.17, 0.27);
   const armL = pivot(body, -0.36, 0.2, 0), armR = pivot(body, 0.36, 0.2, 0);
   tp(armL, color, 0.16, 0.4, 0.18, 0, -0.18, 0); tp(armR, color, 0.16, 0.4, 0.18, 0, -0.18, 0);
@@ -507,7 +517,7 @@ function makeGoblin(color) {
   scene.add(root);
   return {
     root, body, head, legL, legR, armL, armR, shadow, spoon, cannon,
-    setColor(c) { for (const m of tinted) m.material.color.set(c); },
+    setColor(c) { for (const m of tinted) m.material.color.set(c); nose.material.color.set(c).multiplyScalar(0.55); },
     flash(on) { for (const m of tinted) m.material.emissive.setScalar(on ? 0.8 : 0); },
     remove() { scene.remove(root, shadow); shadow.geometry.dispose(); shadow.material.dispose(); root.traverse(o => o.material?.dispose()); }
   };
@@ -1536,65 +1546,162 @@ function cast() {                        // same order on every device
   for (const o of remotes.values()) if (o.visible) list.push({ peer: o.peer, name: o.name, color: o.state.color, o });
   return list.sort((a, b) => a.peer < b.peer ? -1 : 1);
 }
+const SPLIT_END = 3.75;                   // seconds; then the panels fly apart for FIGHT!
+const fx = $('versus'), ctx = fx.getContext('2d');
+const faceCam = new THREE.PerspectiveCamera(36, 1, 0.1, 30);
+const STAGE_Y = 200;                      // close-ups are filmed high above the arena, away from everything
+const backdrop = new THREE.Color();
+const rand = n => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
 function endIntro() {
-  clearStage(); show = null; $('banner').hidden = true; me.shieldT = RULES.spawnShield; updateCamera(0, true);
+  if (started) {                          // everyone starts somewhere different
+    const [i, j] = SPAWNS[(Math.max(0, cast().findIndex(c => c.me)) + G.r) % SPAWNS.length];
+    me.x = toWorld(i); me.z = toWorld(j); me.y = heightAt(me.x, me.z); me.vx = me.vz = 0;
+  }
+  show = null; $('banner').hidden = true; $('banner').classList.remove('mid'); $('plates').replaceChildren(); fx.hidden = true;
+  me.shieldT = RULES.spawnShield; updateCamera(0, true);
 }
 function stepIntro(dt) {
   const key = G.r + '.' + G.m;
   if (started && G.intro > 0 && introSeen !== key) {
     introSeen = key; attackHeld = false; me.open = null; me.attackT = -1;
-    show = { t: (RULES.intro - G.intro) / 1000, turn: -1, landed: -1, fight: false };
+    $('plates').replaceChildren();
+    show = { t: (RULES.intro - G.intro) / 1000, slammed: -1, vs: false, fight: false, plates: new Map() };
   }
   if (!show) return;
   if (!started) return endIntro();
   show.t += dt;
   if (show.t >= RULES.intro / 1000) endIntro();
 }
-const SOLO = 3.3;                        // seconds shared by the close-ups; the rest is the line-up
-function stage(time) {
-  const list = cast(), n = list.length, each = SOLO / n, y = heightAt(0, 0), t = show.t;
-  const turn = t < SOLO ? Math.min(n - 1, t / each | 0) : n;
-  const spot = k => (k - (n - 1) / 2) * 1.7;
-  list.forEach((c, k) => {
-    const g = c.me ? goblin : c.o.goblin, local = t - k * each, x = spot(k), color = COLORS[c.color];
-    const here = local >= 0, fall = here ? Math.max(0, 1 - local / 0.3) : 1;
-    const spin = here && local > 0.35 && local < 0.95 ? (local - 0.35) / 0.6 * Math.PI * 2 : 0;
-    const cheer = t > SOLO || (here && local > 0.95);
-    pose(g, { x, y: y + fall * fall * 7, z: 0, face: spin, walk: 0, w: c.me ? weaponId() : c.o.state.w, look: c.me ? look : c.o.state.look, swingT: -1, roll: 0, flashT: 0 }, time);
-    g.root.visible = g.shadow.visible = here;
-    if (cheer) { g.armR.rotation.x = -2.7 + Math.sin(time * 10 + k) * 0.25; g.armL.rotation.x = -2.5 - Math.sin(time * 10 + k) * 0.25; g.body.position.y = 0.6 + Math.abs(Math.sin(time * 7 + k * 2)) * 0.14; }
-    if (!here) return;
-    if (show.landed < k && local > 0.3) {                       // the big entrance
-      show.landed = k;
-      ring(x, y, 0, color, 3.2, 0.55); ring(x, y, 0, '#ffffff', 1.8, 0.3);
-      emit(x, y + 0.2, 0, [color, '#fff', '#ffd23d'], { n: 34, speed: 6, up: 3, life: 0.7, size: 0.08 });
-      const pillar = beam(color, 14, 1.8); pillar.material.opacity = 0.14; pillar.position.set(x, y + 7, 0); scene.add(pillar);
-      (show.pillars ??= []).push(pillar);
-      shake = 0.3; flash(color); emit(x, y + 2.3, -0.4, [color, '#ffd23d'], { n: 20, speed: 2.5, up: 1.5, life: 0.9, size: 0.07 }); tone(90, 40, 0.3, 'sawtooth', 0.2); tone(330 + k * 110, 660 + k * 220, 0.35, 'square', 0.08, 0.08);
-    }
-    if (Math.random() < 0.5) emit(x + Math.random() - 0.5, y + 0.1, Math.random() - 0.5, [color, '#fff'], { n: 1, speed: 0.3, up: 1.6, g: -2, life: 0.9, size: 0.09 });
-  });
-  const wide = canvas.clientWidth > canvas.clientHeight, far = wide ? 1 : 1.55;
-  if (turn < n) {
-    if (show.turn !== turn) { show.turn = turn; const c = list[turn]; banner(c.name, TITLES[(c.color + turn * 3) % TITLES.length], COLORS[c.color]); }
-    const p = (t - turn * each) / each, a = -0.6 + p * 1.1, d = (3.6 - Math.min(1, p * 2) * 1.1) * far;
-    camera.position.set(spot(turn) + Math.sin(a) * d, y + 1.1 + (1 - p) * 0.5, Math.cos(a) * d);
-    camera.lookAt(spot(turn), y + 0.85, 0);
-  } else {
-    if (show.turn !== n) { show.turn = n; banner(n > 1 ? list.map(c => c.name).join('  vs  ') : list[0].name, MAPS[G.m].name, '#ffc83d'); }
-    if (!show.fight && t > 3.95) {
-      show.fight = true; banner('FIGHT!', '', '#ff5d5d'); SFX.horn(); shake = 0.5; flash('#ffffff');
-      for (let k = 0; k < n; k++) emit(spot(k), y + 1.5, 0, RAINBOW, { n: 50, speed: 7, up: 6, life: 1 });
-    }
-    const p = Math.min(1, (t - SOLO) / 0.5);
-    camera.position.set(Math.sin(time * 0.8) * 0.4, y + 1.7 + p * 0.7, (3.2 + p * (n > 2 ? 2.8 : 1.8)) * far);
-    camera.lookAt(0, y + 0.85, 0);
+function plate(c, k) {
+  let el = show.plates.get(c.peer);
+  if (!el) {
+    el = document.createElement('div'); el.className = 'hud plate';
+    const name = document.createElement('b'), title = document.createElement('span');
+    name.textContent = c.name; name.style.color = COLORS[c.color]; title.textContent = TITLES[(G.r + k * 3) % TITLES.length];
+    el.append(name, title); $('plates').append(el); show.plates.set(c.peer, el);
   }
+  return el;
 }
-function clearStage() {                  // drop the light pillars once the intro is over
-  for (const m of show?.pillars ?? stale.splice(0)) { scene.remove(m); m.material.dispose(); }
+function borderFire(a, b, time, seed) {       // tongues of fire licking along a border
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]), steps = Math.ceil(len / 9);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [color, size] of [['rgba(220,40,10,.75)', 1], ['rgba(255,130,20,.8)', 0.66], ['rgba(255,225,90,.9)', 0.34]]) {
+    ctx.fillStyle = color;
+    for (let k = 0; k <= steps; k++) {
+      const f = k / steps, x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f;
+      const flick = Math.sin(time * 13 + k * 1.7 + seed) * 0.5 + Math.sin(time * 7.3 + k * 0.9) * 0.5;
+      const w = (10 + rand(k + seed) * 7) * (0.55 + size * 0.45), h = (26 + 16 * flick) * size + 4;
+      ctx.beginPath(); ctx.moveTo(x - w, y + 3); ctx.quadraticCurveTo(x - w * 0.5, y - h * 0.35, x + flick * 9, y - h); ctx.quadraticCurveTo(x + w * 0.6, y - h * 0.3, x + w, y + 3); ctx.fill();
+    }
+  }
+  ctx.fillStyle = '#ffd23d';
+  for (let k = 0; k < 26; k++) {          // embers
+    const life = (time * (0.5 + rand(k + seed) * 0.8) + rand(k * 3 + seed)) % 1, f = rand(k * 7 + seed);
+    const x = a[0] + (b[0] - a[0]) * f + Math.sin(time * 4 + k) * 16 * life, y = a[1] + (b[1] - a[1]) * f - life * 80, q = 4 * (1 - life) + 1;
+    ctx.fillRect(x, y, q, q);
+  }
+  ctx.globalCompositeOperation = 'source-over';
 }
-const stale = [];
+function lightning(a, b, time, seed) {    // jagged bolt that re-forks many times a second
+  const tick = Math.floor(time * 16), dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len;
+  const pts = Array.from({ length: 17 }, (_, k) => {
+    const j = k === 0 || k === 16 ? 0 : (rand(tick * 31 + k * 7 + seed) - 0.5) * 34;
+    return [a[0] + dx * k / 16 + nx * j, a[1] + dy * k / 16 + ny * j];
+  });
+  const path = new Path2D(); pts.forEach((q, k) => k ? path.lineTo(...q) : path.moveTo(...q));
+  for (let k = 2; k < 15; k += 4) {       // side forks
+    const side = rand(tick + k + seed) > 0.5 ? 1 : -1, q = pts[k];
+    path.moveTo(...q); path.lineTo(q[0] + nx * side * 22 + dx / len * 10, q[1] + ny * side * 22 + dy / len * 10); path.lineTo(q[0] + nx * side * 38 + dx / len * 34, q[1] + ny * side * 38 + dy / len * 34);
+  }
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'miter';
+  for (const [color, width] of [['rgba(60,140,255,.35)', 13], ['#4fd8ff', 5], ['#ffffff', 2]]) { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(path); }
+  ctx.globalCompositeOperation = 'source-over';
+}
+function versus(time) {                   // slanted close-up panels of everyone, fighting-game style
+  const list = cast(), n = list.length, t = show.t;
+  const k0 = Math.min(1, 480 / Math.min(innerWidth, innerHeight));
+  const W = Math.round(innerWidth * k0), H = Math.round(innerHeight * k0);
+  if (fx.width !== W || fx.height !== H) { fx.width = W; fx.height = H; }
+  fx.hidden = false; ctx.clearRect(0, 0, W, H);
+  const wide = W >= H, L = wide ? W : H, C = wide ? H : W;       // panels split along the long side
+  const pt = (u, v) => wide ? [u, v] : [v, u];
+  const out = Math.min(1, Math.max(0, (t - SPLIT_END) / 0.3));   // 0 until the split screen breaks apart
+  const slant = C * 0.2, pad = n === 1 ? L * 0.16 : 0;
+  const edge = i => pad + (L - pad * 2) * i / n;
+  const lean = (i, v) => (n > 1 && (i === 0 || i === n)) ? (i === 0 ? -slant : slant) : slant * (0.5 - v / C);
+  ctx.save();
+  if (t < 1.6) { const j = Math.max(0, 1 - ((t % 0.3) / 0.12)) * 6 * (t < n * 0.3 ? 1 : 0); ctx.translate((Math.random() - 0.5) * j, (Math.random() - 0.5) * j); }
+  if (!out) { ctx.fillStyle = '#05030a'; ctx.fillRect(-10, -10, W + 20, H + 20); }
+  const glW = renderer.domElement.width, glH = renderer.domElement.height;
+  const panels = [];
+  list.forEach((c, k) => {
+    const local = t - k * 0.28, el = plate(c, k);
+    el.hidden = local < 0.2 || out > 0;
+    if (local < 0) return;
+    const slide = (k % 2 ? 1 : -1) * (Math.pow(1 - Math.min(1, local / 0.3), 3) + out * out) * C * 1.15;
+    const u0 = edge(k), u1 = edge(k + 1), um = (u0 + u1) / 2;
+    const poly = [[u0 + lean(k, 0), 0], [u1 + lean(k + 1, 0), 0], [u1 + lean(k + 1, C), C], [u0 + lean(k, C), C]].map(([u, v]) => pt(u, v + slide));
+    panels.push({ k, slide });
+    // film this goblin's face
+    const g = c.me ? goblin : c.o.goblin, id = c.me ? weaponId() : c.o.state.w, color = COLORS[c.color];
+    const inward = n === 1 ? 0 : k < n / 2 ? 0.3 : -0.3;
+    pose(g, { x: k * 40, y: STAGE_Y, z: 0, face: inward + Math.sin(time * 1.6 + k) * 0.18, walk: 0, w: id, look: c.me ? look : c.o.state.look, swingT: -1, roll: 0, flashT: local > 0.27 && local < 0.36 ? 1 : 0 }, time);
+    g.shadow.visible = false;
+    const flex = Math.min(1, Math.max(0, (local - 0.7) / 0.18));
+    g.armR.rotation.x = -0.25 - flex * 1.5; g.armL.rotation.z = -flex * 0.5; g.body.position.y = 0.6 + Math.sin(time * 5 + k * 2) * 0.025;
+    const pw = (u1 - u0), panelW = wide ? pw : W, panelH = wide ? H : pw;
+    const view = Math.max(1.75 * H / panelH, 1.35 * H / panelW);        // world units visible top to bottom
+    const push = 1.16 - 0.16 * Math.min(1, local / 2.5);
+    const d = view * push / 2 / Math.tan(faceCam.fov * Math.PI / 360);
+    faceCam.aspect = W / H; faceCam.updateProjectionMatrix();
+    faceCam.position.set(k * 40 + Math.sin(k * 2 + 0.6) * 0.5, STAGE_Y + 0.95, d);
+    faceCam.lookAt(k * 40, STAGE_Y + 1.18, 0);
+    scene.background = backdrop.set(color).multiplyScalar(0.32);
+    renderer.render(scene, faceCam);
+    g.armL.rotation.z = 0;
+    const center = pt(um, C / 2 + slide);
+    ctx.save();
+    ctx.beginPath(); poly.forEach((q, i) => i ? ctx.lineTo(...q) : ctx.moveTo(...q)); ctx.closePath(); ctx.clip();
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = `#${backdrop.getHexString()}`; ctx.fill();
+    ctx.drawImage(renderer.domElement, 0, 0, glW, glH, center[0] - W / 2, center[1] - H / 2, W, H);
+    ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = color; ctx.globalAlpha = 0.35;      // speed lines
+    for (let i = 0; i < 22; i++) {
+      const ang = rand(i + k * 50) * 6.283, far = Math.max(panelW, panelH), near = far * (0.38 + rand(i * 3 + Math.floor(time * 14)) * 0.2);
+      ctx.lineWidth = 1 + rand(i * 5) * 4; ctx.beginPath();
+      ctx.moveTo(center[0] + Math.cos(ang) * near, center[1] + Math.sin(ang) * near);
+      ctx.lineTo(center[0] + Math.cos(ang) * far, center[1] + Math.sin(ang) * far); ctx.stroke();
+    }
+    ctx.restore();
+    const at = pt(um + lean(k, C * 0.85) * (wide ? 1 : 0), wide ? C * 0.84 : C / 2);
+    el.style.left = Math.max(innerWidth * (wide ? 0.09 : 0.2), Math.min(innerWidth * 0.91, (wide ? at[0] : W * 0.22) / k0)) + 'px';
+    el.style.top = (wide ? at[1] : um + (pw * 0.3)) / k0 + 'px';
+    el.style.maxWidth = (wide ? pw : W) / k0 * 0.92 + 'px';
+    if (show.slammed < k && local > 0.27) { show.slammed = k; tone(110, 35, 0.3, 'sawtooth', 0.22); tone(300 + k * 130, 700 + k * 200, 0.25, 'square', 0.07, 0.05); }
+  });
+  // borders: a black gutter with fire along it and lightning on top
+  const borders = n === 1 ? [0, 1] : Array.from({ length: n - 1 }, (_, i) => i + 1);
+  for (const i of borders) {
+    const joined = panels.length > Math.min(i, n - 1);
+    if (!joined) continue;
+    const away = (i % 2 ? 1 : -1) * out * out * C * 1.15;
+    const a = pt(edge(i) + lean(i, 0), -12 + away), b = pt(edge(i) + lean(i, C), C + 12 + away);
+    const [lo, hi] = a[1] > b[1] ? [a, b] : [b, a];                  // flames rise from the lower end up
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 12; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+    if (n > 1 || i === 0) borderFire(lo, hi, time, i * 19);
+    if (n > 1 || i === 1) lightning(a, b, time, i * 43);
+  }
+  ctx.restore();
+  if (n > 1 && !show.vs && t > n * 0.28 + 0.9) {
+    show.vs = true; banner('VS', '', '#ffc83d'); $('banner').classList.add('mid'); SFX.boom();
+  }
+  if (!show.fight && t > SPLIT_END) {
+    show.fight = true; banner('FIGHT!', MAPS[G.m].name, '#ff5d5d'); $('banner').classList.add('mid'); SFX.horn(); flash('#ffffff');
+  }
+  g_restore();
+}
+function g_restore() { scene.background = sky; sky.set(theme.sky); }
+const sky = new THREE.Color();
 
 /* ---------- loop ---------- */
 function update(dt) {
@@ -1793,6 +1900,7 @@ function preview(time) {
 function draw(time, dt) {
   const list = scores(), lead = list[0].kos > 0 ? list[0].peer : null;
   worldVisuals(dt, time);
+  if (show && started) versus(time);
   pose(goblin, { ...me, w: weaponId(), look, swingT: me.attackT, roll: me.dodgeT > 0 ? CFG.dodge.time - me.dodgeT : 0, flat: me.flat > 0, bubble: me.bubble > 0, shrunk: me.shrunk > 0, shield: me.shield || me.shieldT > 0, dead: me.dead > 0, crown: lead === myPeer }, time);
   if (camDist <= 0.9) goblin.root.visible = false;
   const now = performance.now();
@@ -1805,7 +1913,6 @@ function draw(time, dt) {
   if (!started) preview(time);
   else {
     if (camera.view) camera.clearViewOffset();
-    if (show) stage(time);
   }
   animateFlames(time); animateEffects(dt, time);
   padMeshes.forEach(({ gem, tp }, i) => { if (tp) { gem.rotation.y = time * 2 + i; gem.position.y = 0.7 + Math.sin(time * 3 + i) * 0.12; } else gem.position.y = 0.2 + Math.abs(Math.sin(time * 5 + i)) * 0.14; });
