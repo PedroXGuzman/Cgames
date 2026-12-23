@@ -1,642 +1,1067 @@
-// Outdoor floors: a journey north through walled areas, with gates, side paths, set pieces and living scenery.
+// Thirty-five strange floors: three open arenas going north, walled in each place's own way, under one huge sight.
+import { SCENES } from './scenes.js';
+
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = v => { const t = clamp(v, 0, 1); return t * t * (3 - 2 * t); };
+const hash = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const toHex = c => '#' + c.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
+const mix = (a, b, k) => { const q = hex(b); return toHex(hex(a).map((v, i) => v + (q[i] - v) * k)); };
+const shade = (c, f) => toHex(hex(c).map(v => v * f));
+
+/* ---------- the floors themselves ---------- */
+const HALF = 13, STEP = 1.2, HERO_Z = -68;          // arena half width in cells, climb per arena, where the sight stands
+const BANDS = [[40, 56], [22, 37], [5, 19]];
+const MOTIF_ROWS = [[43, 53], [25, 34], [8, 16]], NOOK_ROWS = [48, 29, 12];
+const SEA = { lighthouse: '#16426a' };
+
+function realmOf(S) {
+  return {
+    name: S.name, key: S.key, gen: 'realm', open: true, dress: null, scene: S,
+    theme: {
+      sky: S.sky[1], brick: hex(S.tones[0]), floor: S.ground, pattern: S.pattern,
+      flame: [S.air[0], S.air[1] ?? '#ffffff'], light: S.dark ? [.5, .6, .9] : [.7, .6, .35],
+      base: S.dark ? [.88, .88, .97] : S.ground[0] + S.ground[1] + S.ground[2] > 600 ? [.86, .86, .88] : [.96, .94, .93],     // pale floors are held back so they do not glare
+      air: S.air, water: S.sea ? hex(SEA[S.key] ?? '#2a6a9a').map(v => v / 255) : [.3, .6, .95],
+      wallH: .9, noTorch: true, leaf: true, noOuter: S.edge === 'void' || !!S.sea
+    }
+  };
+}
+
+/* ---------- how each kind of boundary is built ----------
+   e: drawing tools. c: one rim cell, facing the floor (c.role 'side'|'north'|'mid'|'south', c.n index along the wall).
+   e.box(c, along, inward, up, widthAlong, height, depth, colour, pattern, roll, tip) draws relative to the wall. */
+const EDGES = {
+  cliff: {
+    rim(e, c) {
+      const key = e.S.key, side = c.role === 'side';
+      const h = e.S.sea ? e.H(c, 1.25, .9, 1.3, .5) + (side ? Math.sin(c.u * .31) * .45 : 0) : e.H(c, 3.2, 1.3, 1.8, .65) + (side ? Math.sin(c.u * .31) * .7 : 0);
+      const base = e.S.sea ? -3.4 : -1.2, layers = Math.max(1, Math.round(h / 1.05));
+      for (let s = 0; s < layers; s++) {
+        const y0 = s ? s * h / layers : base, y1 = (s + 1) * h / layers;
+        e.box(c, 0, Math.sin(c.u * .55 + s * 2.4) * .14 - s * .07 - .08, (y0 + y1) / 2, 1.56, y1 - y0 + .04, 1.5, e.T[(s + 2) % 3], key === 'hourglass' ? 'sand' : 'stone');
+      }
+      e.box(c, 0, -.1, h + .12, 1.62, .28, 1.66, e.CAP, e.capKind);
+      if (side && c.n % 5 === 0) { e.box(c, 0, .35, h / 2 - .1, 1.05, h + 1.2, .9, e.T[2], 'stone'); e.box(c, 0, .35, h + .65, 1.3, .3, 1.15, e.CAP, e.capKind); }
+      if (e.S.sea) e.lamp(c, 0, .72, -1.17, 1.5, .08, .12, '#c8ecff');
+      if (key === 'sleeper') { e.box(c, 0, -.1, h + .42, 1.25, .36, 1.2, c.n % 2 ? '#b8e4c8' : '#e8c8e8', 'cloth'); if (side && c.n % 6 === 3) e.lamp(c, 0, .72, h * .55, .5, .5, .06, '#ffe8f4', .785); }
+      else if (key === 'blades' && c.n % 4 === 2) { const up = h + .9; e.box(c, 0, -.2, up, .3, 1.5, .16, '#9a98ac', 'crack', .2); e.box(c, -.15, -.2, up + .8, 1.1, .18, .3, '#c8a85a', 'metal', .2); e.box(c, -.25, -.2, up + 1.25, .16, .7, .16, '#4a2a2a', 'cloth', .2); }
+      else if (key === 'boneyard' && side && c.n % 4 === 1) { for (let q = 0; q < 3; q++) e.box(c, -.5 + q * .5, .72, h * .45 + (q === 1 ? .3 : 0), .26, h * .8, .22, '#d8d0bc', 'bone', (q - 1) * .25); }
+      else if (key === 'volcano') { if (c.n % 3 === 0) { let a = 0; for (let y = h; y > 0; y -= .6) { a += (hash(c.n, y * 7) - .5) * .4; e.lamp(c, a, .74, y - .3, .18, .68, .08, y > h * .5 ? '#ffb02e' : '#ff5a1f'); } } e.lamp(c, 0, .72, .08, 1.5, .16, .12, '#ff6a1f'); }
+      else if (key === 'titanwalk') { e.box(c, hash(c.n) - .5, -.1, h + .45, .5, .45, .5, c.n % 2 ? '#7ab84a' : '#8ac858', 'leaf', 0, .2); if (side && c.n % 6 === 3) { e.box(c, 0, .78, h * .5, .12, h, .08, '#c8a878', 'cloth'); e.box(c, 0, .8, h * .6, .5, .2, .1, '#8a5a2a', 'wood'); } }
+      else if (key === 'hourglass' && side && c.n % 5 === 2) { e.box(c, 0, .7, h * .52, 1.1, h * .7, .14, '#e8c088', 'rune'); e.lamp(c, 0, .8, h * .52, .3, .3, .05, '#8ae8ff', .785); }
+      else if (key === 'moon') e.box(c, Math.sin(c.n * 2.1) * .3, -.2, h + .36, .8, .34, .8, e.T[c.n % 3], 'stone', 0, .2);
+      else if (key === 'railway') { e.box(c, 0, .05, h + .34, 1.6, .12, .16, '#8a92a0', 'metal'); e.box(c, 0, -.55, h + .34, 1.6, .12, .16, '#8a92a0', 'metal'); if (side && c.n % 6 === 0) { e.box(c, 0, .5, h + 1.4, .14, 2.2, .14, '#1c2430', 'metal'); e.lamp(c, 0, .5, h + 2.6, .34, .42, .34, '#8affd8'); } }
+      else if (key === 'lighthouse' && c.n % 3 === 1) e.box(c, 0, .3, -.7, 1.1, 1.3, 1.3, e.T[1], 'crack', .3, .15);
+    },
+    back(e, c) {
+      const key = e.S.key, h = e.rr(5.5, 9), w = e.rr(3.6, 5);
+      if (e.S.sea) {                                             // lone sea stacks, with open water between
+        if (c.n % 3) return;
+        const x = c.x - c.ix * 5;
+        for (let s = 0; s < 4; s++) e.B(x + e.rr(-.3, .3), -2 + s * h * .14, c.z + e.rr(-.3, .3), w - s * .8, h * .14 + .2, w - s * .8, e.T[(s + 1) % 3], 'stone', e.rr(0, 1.5));
+        e.B(x, -2 + h * .5, c.z, 1.6, .3, 1.6, e.CAP, e.capKind); e.G(x, -1.15, c.z, w + .9, .06, w + .9, '#9ac8e8', .4);
+        return;
+      }
+      if (key === 'blades' && c.n % 2 === 0) {                   // swords taller than towers
+        const lean = e.rr(-.18, .18), x = c.x, z = c.z;
+        e.B(x, c.y + h * .7, z, 1.9, h * 1.5, .45, '#8a889c', 'crack', 0, 0, lean); e.G(x, c.y + h * .7, z + .26, .22, h * 1.3, .05, '#8ac8ff', 0, 0, lean);
+        const top = c.y + h * 1.45; e.B(x - Math.sin(lean) * h * .78, top, z, 4.6, .8, 1, '#c8a85a', 'metal', 0, 0, lean); e.B(x - Math.sin(lean) * h * .95, top + 1.5, z, .7, 2.6, .7, '#4a2a2a', 'cloth', 0, 0, lean);
+        e.B(x - Math.sin(lean) * h * 1.08, top + 3, z, 1.1, .9, 1.1, '#c8a85a', 'metal', .78, 0, lean); return;
+      }
+      if (key === 'sleeper') { for (let q = 0; q < 3; q++) e.B(c.x, c.y + q * h / 4 + h / 8 - 1, c.z, w * (1.1 - q * .24), h / 4 + .5, w * (1.1 - q * .24), ['#8a70b0', '#a888c8', '#d8b8e0'][q], 'cloth', q * .5); if (c.n % 2) e.bob(c.x, c.y + h + 1.5, c.z, c.n, (b, l) => { l.box(0, 0, 0, 1.6, 1.1, 1.1, '#ffd8f0'); l.box(0, 0, 0, 1.1, 1.6, 1.1, '#ffd8f0'); l.box(.35, .45, .6, .4, .4, .2, '#ffffff'); }); return; }
+      for (let s = 0; s < 3; s++) e.B(c.x + e.rr(-.3, .3), c.y - 1 + s * h / 3 + h / 6, c.z + e.rr(-.3, .3), w - s * .7, h / 3 + .1, w - s * .7, e.T[(s + 1) % 3], key === 'hourglass' ? 'sand' : 'stone', e.rr(-.12, .12));
+      const top = c.y + h - 1;
+      e.B(c.x, top + .2, c.z, w - 1.2, .45, w - 1.2, e.CAP, e.capKind);
+      if (key === 'titanwalk') for (let q = 0; q < 2; q++) { const x = c.x + e.rr(-1, 1), z = c.z + e.rr(-1, 1); e.B(x, top + .9, z, .35, 1.3, .35, '#6a4828', 'bark'); for (let t = 0; t < 3; t++) e.B(x, top + 1.7 + t * .65, z, 1.9 - t * .5, .7, 1.9 - t * .5, t % 2 ? '#3a8a44' : '#4aa04c', 'leaf', t * .5); }
+      if (key === 'volcano') { for (let t = 0; t < 4; t++) e.B(c.x, top + .8 + t * 1.1, c.z, 1.8 - t * .42, 1.2, 1.8 - t * .42, '#1c1014', 'crack', t * .3); e.G(c.x, top - h * .35, c.z + w / 2 + .05, .3, h * .6, .1, '#ff6a1f', 0, 0, .12); e.fire(c.x, top + 4.6, c.z, ['#ff5a1f', '#ffb02e'], 1.6); }
+      if (key === 'boneyard' && c.n % 2) for (let t = 0; t < 4; t++) e.B(c.x + t * t * .12 * (c.ix || 1), top + .8 + t * 1.2, c.z, 1.3 - t * .28, 1.4, 1.3 - t * .28, '#e0d8c4', 'bone', 0, 0, -t * .16 * (c.ix || 1));
+      if (key === 'hourglass') { e.B(c.x, top + 1.2, c.z, w * .35, 2, w * .35, e.T[1], 'sand'); e.B(c.x, top + 2.5, c.z, w * .62, 1, w * .62, e.CAP, 'sand', .4); }
+      if (key === 'moon') { for (let q = 0; q < 8; q++) { const a = q / 8 * TAU; e.B(c.x + Math.cos(a) * w * .42, top + .5, c.z + Math.sin(a) * w * .42, 1.1, .8, 1.1, e.T[q % 3], 'stone', a); } }
+      if (key === 'railway' && c.n % 2) { e.B(c.x, top + 2, c.z, .3, 3.6, .3, '#1c2430', 'metal'); e.G(c.x, top + 4, c.z, .5, .5, .5, '#8affd8'); }
+    },
+    far(e, x, z, a, k) {
+      const h = e.rr(5, 13), w = e.rr(7, 12);
+      e.F(x, h / 2 - 2, z, w, h, w * .8, e.T[k % 3], 'stone', a); e.F(x, h - 2 + .4, z, w * 1.05, .9, w * .85, e.CAP, e.capKind, a);
+      if (k % 2) e.F(x, h + 1, z, w * .55, e.rr(2, 5), w * .5, e.T[(k + 1) % 3], 'stone', a + .5);
+    },
+    top(e, x, y, z) { e.B(x, y + .3, z, 3.3, .6, 3.5, e.CAP, e.capKind); e.B(x, y + 1.2, z, 2.1, 1.3, 2.2, e.T[1], 'stone', .2); e.B(x, y + 2.3, z, 1.2, 1, 1.3, e.T[0], 'stone', -.3); e.G(x, y + 3.2, z, .5, .8, .5, e.A[0], .785); },
+    bars: 'iron'
+  },
+
+  forest: {
+    rim(e, c) {
+      const dark = e.S.key === 'eyes', h = e.H(c, 2.1, 1.1, 1.4, .55), greens = dark ? ['#143428', '#1c4432', '#102a22'] : ['#3a8a34', '#4aa03c', '#2e702c'];
+      e.box(c, 0, -.15, h * .3 - .5, 1.6, h * .6 + 1, 1.3, e.T[c.n % 3], 'bark');
+      e.box(c, 0, -.05, h * .66, 1.7, h * .62, 1.55, greens[c.n % 3], 'leaf', 0, .08);
+      e.box(c, Math.sin(c.n * 1.7) * .3, -.3, h * .95, 1.15, h * .42, 1.1, greens[(c.n + 1) % 3], 'leaf', .15);
+      if (c.role === 'side' && c.n % 4 === 0) {                  // a trunk rising out of the hedge
+        e.box(c, 0, -.3, h + 1.6, .75, 4.4, .75, e.T[0], 'bark'); e.box(c, 0, .35, .35, .4, .8, .9, e.T[0], 'bark', 0, -.5);
+        e.box(c, .3, -.3, h + 4, 2.6, 1.2, 2.3, greens[1], 'leaf', .1); e.box(c, -.2, -.3, h + 4.9, 1.7, .9, 1.6, greens[0], 'leaf');
+      }
+      if (dark && c.n % 5 === 2 && c.role !== 'south') { const y = h * .72; for (const s of [-.22, .22]) e.lamp(c, s, .74, y, .24, .14, .06, '#ffe86a'); if (c.n % 2) for (const s of [-.22, .22]) e.lamp(c, s, .78, y, .07, .13, .04, '#ff3a5a'); }
+      if (!dark && c.n % 4 === 1) { const col = ['#ff8ac0', '#fff2a8', '#bfe8ff'][c.n % 3]; e.box(c, .2, .72, h * .75, .34, .34, .14, col, 'cloth', .785); e.lamp(c, .2, .82, h * .75, .12, .12, .05, '#ffe86a'); e.box(c, -.45, .7, h * .5, .24, .24, .14, col, 'cloth', .785); }
+    },
+    back(e, c) {
+      const dark = e.S.key === 'eyes', h = e.rr(9, 13), greens = dark ? ['#122e24', '#1a3c2e', '#0e241e'] : ['#2e7a30', '#43983a', '#5cb048'];
+      e.B(c.x, c.y + h / 2 - 1.5, c.z, 1.7, h, 1.7, e.T[c.n % 3], 'bark', .2); e.B(c.x, c.y + h / 2 - 1.5, c.z, 1.45, h, 1.45, e.T[(c.n + 1) % 3], 'bark', 1);
+      for (let q = 0; q < 4; q++) { const a = q * 1.57 + .4; e.B(c.x + Math.sin(a) * 1.1, c.y + .1, c.z + Math.cos(a) * 1.1, .6, 1.1, 1.5, e.T[0], 'bark', a, .35); }
+      e.B(c.x, c.y + h - 1, c.z, 5.6, 2.2, 5.2, greens[0], 'leaf', e.rr(0, 1.5)); e.B(c.x + e.rr(-1, 1), c.y + h + .6, c.z + e.rr(-1, 1), 3.8, 1.8, 3.8, greens[1], 'leaf', e.rr(0, 1.5)); e.B(c.x, c.y + h + 2, c.z, 2.2, 1.3, 2.2, greens[2], 'leaf', e.rr(0, 1.5));
+      if (dark && c.n % 2) { const x = c.x + (c.ix || 0) * 1.1; for (const s of [-.35, .35]) e.G(x + s, c.y + h * .45, c.z + .95, .4, .26, .06, '#fff0c0'); for (const s of [-.35, .35]) e.G(x + s, c.y + h * .45, c.z + 1, .12, .22, .05, '#ff3a5a'); }
+      if (!dark) e.G(c.x + e.rr(-2, 2), c.y + h - 2.4, c.z + e.rr(-2, 2), .35, .45, .35, '#ffe88a');
+    },
+    far(e, x, z, a, k) {
+      const h = e.rr(10, 18), dark = e.S.key === 'eyes';
+      e.F(x, h / 2 - 2, z, 2.6, h, 2.6, e.T[k % 3], 'bark', a);
+      for (let q = 0; q < 3; q++) e.F(x + e.rr(-2, 2), h - 3 + q * 2, z + e.rr(-2, 2), 10 - q * 2.6, 3, 10 - q * 2.6, dark ? ['#0e2620', '#143428', '#0a1c18'][q] : ['#2a6a30', '#3a8838', '#4a9c40'][q], 'leaf', a + q);
+    },
+    top(e, x, y, z) { for (let q = 0; q < 3; q++) e.B(x, y + .7 + q * 1.1, z, 4 - q * 1.1, 1.3, 4 - q * 1.1, e.S.key === 'eyes' ? ['#143428', '#1c4432', '#102a22'][q] : ['#2e702c', '#3a8a34', '#4aa03c'][q], 'leaf', q * .5); e.G(x, y - .6, z + 1.7, .5, .7, .3, e.A[0]); },
+    bars: 'thorns'
+  },
+
+  rampart: {
+    rim(e, c) {
+      const key = e.S.key, side = c.role === 'side', h = e.H(c, 3.4, 1.25, 1.7, .6), pil = side && c.n % 4 === 0;
+      const wall = key === 'chess' ? (c.n % 2 ? '#d8d0c0' : '#4a4450') : e.T[0], trim = key === 'kites' ? '#c8a85a' : e.CAP;
+      e.box(c, 0, -.15, h / 2 - .6, 1.52, h + 1.2, 1.2, wall, key === 'kitchen' ? 'stone' : 'brick');
+      e.box(c, 0, .5, .22, 1.52, .45, .28, e.T[1], 'stone');
+      if (key === 'kites') { e.box(c, 0, -.1, h + .12, 1.54, .24, 1.7, '#2a2c3c', 'roof'); e.box(c, 0, -.2, h + .36, 1.54, .26, 1.05, '#3a3c50', 'roof'); e.box(c, 0, -.25, h + .6, 1.54, .16, .4, '#c8a85a', 'metal'); }
+      else {
+        e.box(c, 0, -.1, h + .12, 1.54, .26, 1.45, trim, 'stone');
+        if (c.n % 2 === 0 && c.role !== 'south') e.box(c, 0, -.2, h + .55, .85, .62, 1.05, wall, 'brick');
+      }
+      if (pil) {
+        e.box(c, 0, .5, h / 2 - .1, .95, h + .6, .55, e.T[2], 'stone'); e.box(c, 0, .35, h + .55, 1.2, .35, 1.05, trim, 'stone');
+        if (key === 'chess') { e.box(c, 0, .35, h + 1, .6, .55, .6, c.n % 8 ? '#e8e0d0' : '#2a2430', 'stone'); e.box(c, 0, .35, h + 1.55, .75, .6, .75, c.n % 8 ? '#e8e0d0' : '#2a2430', 'stone', .785); }
+        else if (key === 'wedding') { e.box(c, 0, .5, h + .95, .12, .5, .12, '#c8a85a', 'metal'); e.box(c, 0, .5, h + 1.2, .9, .1, .12, '#c8a85a', 'metal'); for (const s of [-.4, 0, .4]) { e.box(c, s, .5, h + 1.42, .12, .36, .12, '#f4ecd8'); e.lamp(c, s, .5, h + 1.74, .14, .22, .14, '#ffb0e0'); } e.fire(c, 0, .5, h + 1.8, ['#ff8ac8', '#ffd27a'], .5); }
+        else if (key === 'cathedral') { for (let t = 0; t < 3; t++) e.box(c, 0, .35, h + .95 + t * .45, .8 - t * .24, .5, .8 - t * .24, '#2a4a58', 'roof'); }
+        else { e.box(c, 0, .5, h + 1, .3, .45, .3, '#3a3040', 'metal'); e.lamp(c, 0, .5, h + 1.4, .34, .38, .34, '#ffd27a'); }
+      }
+      const bay = side && c.n % 4 === 2;
+      if (key === 'cathedral' && bay) { const col = ['#ff5a8a', '#ffd23d', '#5ad8ff', '#8aff8a', '#b88aff'][(c.n >> 2) % 5]; e.lamp(c, 0, .47, h * .5, .7, h * .55, .06, col); e.lamp(c, 0, .47, h * .8, .5, .5, .06, col, .785); e.box(c, 0, .52, h * .5, .1, h * .62, .08, '#1a2a30', 'metal'); e.box(c, 0, .52, h * .52, .74, .1, .08, '#1a2a30', 'metal'); }
+      else if (key === 'kites') { if (side && c.n % 2) { e.lamp(c, 0, .47, h * .55, .6, .9, .05, '#ffd27a'); e.box(c, 0, .5, h * .55, .08, .95, .06, '#5a1c18', 'wood'); e.box(c, 0, .5, h * .55, .66, .08, .06, '#5a1c18', 'wood'); } if (side) e.box(c, 0, .5, h - .28 - Math.abs(Math.sin(c.u * .8)) * .2, .42, .46, .05, ['#ff5a5a', '#ffd23d', '#5ad8ff', '#8aff8a', '#ffffff'][c.n % 5], 'cloth', Math.sin(c.n) * .2); }
+      else if (key === 'kitchen') { e.box(c, 0, .47, h * .7, 1.5, .3, .06, c.n % 2 ? '#c8603a' : '#fff4e0', 'plain'); if (bay) { e.box(c, 0, .65, h * .42, 1.5, .16, .5, '#8a5a3a', 'wood'); for (const s of [-.45, .4]) { const col = ['#d8403a', '#5a9a3a', '#e8b82a', '#8a5ab8'][(c.n + (s > 0)) % 4]; e.box(c, s, .7, h * .42 + .38, .4, .55, .34, col, 'metal'); e.box(c, s, .7, h * .42 + .72, .46, .14, .4, '#c8ccd8', 'metal'); } } }
+      else if (key === 'wedding' && !pil && c.role !== 'south') { e.box(c, 0, .5, h - .15 - Math.abs(Math.sin(c.u * .52)) * .45, 1.4, .26, .2, '#2a5a3a', 'leaf', Math.cos(c.u * .52) * .25); e.box(c, .2, .62, h - .15 - Math.abs(Math.sin(c.u * .52)) * .45, .28, .28, .14, c.n % 2 ? '#c84a7a' : '#f4ecd8', 'cloth', .785); }
+      else if (bay) { const col = key === 'chess' ? '#8a1c2c' : e.A[0]; e.box(c, 0, .5, h * .52, .9, h * .62, .07, col, 'cloth'); e.box(c, 0, .55, h * .58, .36, .36, .06, '#c8a85a', 'metal', .785); e.box(c, 0, .55, h * .85, 1.1, .12, .1, '#c8a85a', 'metal'); }
+    },
+    back(e, c) {
+      const key = e.S.key, h = e.rr(7, 10);
+      if (key === 'kitchen') {                                   // shelves of enormous jars
+        const col = ['#c8603a', '#5a8a9a', '#e8d8c0', '#7a9a4a'][c.n % 4];
+        e.B(c.x, c.y + 1, c.z, 4, 4, 4, '#8a5a3a', 'wood'); e.B(c.x, c.y + 3.2, c.z, 4.5, .5, 4.5, '#a87a4a', 'wood');
+        e.B(c.x, c.y + 3.5 + h * .25, c.z, 3, h * .5, 3, col, 'metal'); e.B(c.x, c.y + 3.5 + h * .25, c.z, 2.7, h * .5 - .1, 2.7, col, 'metal', .785); e.B(c.x, c.y + 3.7 + h * .5, c.z, 3.3, .6, 3.3, '#c8ccd8', 'metal'); e.B(c.x, c.y + 3.5 + h * .25, c.z + 1.55, 1.8, 1.4, .1, '#fff6e0', 'cloth'); return;
+      }
+      if (key === 'chess') {
+        const col = c.ix > 0 ? '#2a2430' : '#e8e0d0';
+        for (const [w, y, t] of [[3.8, .6, 1.2], [3, 1.6, .8], [2.2, h * .5, h * .72], [3, h * .9, .7]]) { e.B(c.x, c.y + y, c.z, w, t, w, col, 'stone'); e.B(c.x, c.y + y, c.z, w * .9, t - .05, w * .9, col, 'stone', .785); }
+        if (c.n % 2) for (let q = 0; q < 4; q++) e.B(c.x + [-1, 1, -1, 1][q], c.y + h * .9 + .8, c.z + [-1, -1, 1, 1][q], .8, 1, .8, col, 'brick');
+        else { e.B(c.x, c.y + h, c.z, 1.9, 1.8, 1.9, col, 'stone'); e.B(c.x, c.y + h + 1.6, c.z, .5, 1.6, .5, '#c8a85a', 'metal'); e.B(c.x, c.y + h + 1.9, c.z, 1.4, .45, .45, '#c8a85a', 'metal'); }
+        return;
+      }
+      if (key === 'kites') {
+        let y = c.y - 1;
+        for (let t = 0; t < 3; t++) { const w = 4.4 - t; e.B(c.x, y + 1.6, c.z, w * .66, 2.6, w * .66, '#c84a3a', 'wood'); e.G(c.x, y + 1.6, c.z + w * .33 + .05, w * .2, 1, .06, '#ffd27a'); e.B(c.x, y + 3.1, c.z, w, .4, w, '#2a2c3c', 'roof'); e.B(c.x, y + 3.45, c.z, w * .72, .3, w * .72, '#3a3c50', 'roof'); y += 3.2; }
+        e.B(c.x, y + 1.1, c.z, .25, 1.8, .25, '#c8a85a', 'metal'); return;
+      }
+      e.B(c.x, c.y + h / 2 - 1, c.z, 3.4, h, 3.4, e.T[c.n % 3], 'brick'); e.B(c.x, c.y + h - .9, c.z, 4, .5, 4, e.CAP, 'stone');
+      const roof = key === 'cathedral' ? '#2a4a58' : key === 'wedding' ? '#2a1c34' : '#6a3440';
+      for (let t = 0; t < 5; t++) e.B(c.x, c.y + h - .3 + t * .8, c.z, 3.4 - t * .66, .9, 3.4 - t * .66, roof, 'roof');
+      const lit = key === 'wedding' ? '#ff8ac8' : key === 'cathedral' ? '#5ad8ff' : '#ffd27a';
+      e.G(c.x, c.y + h * .68, c.z + 1.73, .6, 1.5, .06, lit); e.G(c.x - (c.ix || 0) * -1.73, c.y + h * .68, c.z, .06, 1.5, .6, lit);
+    },
+    far(e, x, z, a, k) {
+      const h = e.rr(8, 17);
+      e.F(x, h / 2 - 2, z, 7, h, 7, e.T[k % 3], 'brick', a); e.F(x, h - 1.8, z, 8, .8, 8, e.CAP, 'stone', a);
+      for (let t = 0; t < 4; t++) e.F(x, h - .8 + t * 1.6, z, 6.4 - t * 1.6, 1.7, 6.4 - t * 1.6, e.S.key === 'cathedral' ? '#2a4a58' : e.S.key === 'kitchen' ? '#a85a3a' : '#4a2a3c', 'roof', a);
+    },
+    top(e, x, y, z) {
+      const roof = e.S.key === 'kites' ? '#2a2c3c' : e.S.key === 'cathedral' ? '#2a4a58' : e.S.key === 'kitchen' ? '#a85a3a' : e.S.key === 'chess' ? '#3a3440' : '#4a2a4a';
+      e.B(x, y + .2, z, 3.4, .5, 3.6, e.CAP, 'stone');
+      for (let t = 0; t < 4; t++) e.B(x, y + .7 + t * .6, z, 2.8 - t * .65, .65, 3 - t * .7, roof, 'roof');
+      e.B(x, y + 3.4, z, .14, 1.2, .14, '#c8a85a', 'metal'); e.G(x, y + 4.1, z, .4, .4, .4, e.A[0], .785, .785);
+    },
+    bars: 'iron'
+  },
+
+  ribs: {
+    rim(e, c) {
+      const h = e.H(c, 2.6, 1.2, 1.6, .65), flesh = ['#8a2c48', '#a03a58', '#7a2440'];
+      e.box(c, 0, -.2, h * .3 - .5, 1.65, h * .6 + 1, 1.4, flesh[c.n % 3], 'scale');
+      e.box(c, Math.sin(c.n * 2.3) * .25, -.05, h * .62, 1.4 + (c.n % 2) * .3, h * .55, 1.25, flesh[(c.n + 1) % 3], 'scale', .12, .1);
+      e.box(c, 0, -.35, h * .95, 1.1, h * .35, 1, flesh[(c.n + 2) % 3], 'scale', -.15);
+      if (c.n % 4 === 1) { e.lamp(c, 0, .62, h * .55, .4, .4, .16, '#c8ff7a', .785); e.box(c, 0, .55, h * .55, .66, .66, .14, '#c86080', 'scale', .785); }
+      if (c.role === 'side' && c.n % 3 === 0) {                  // a rib arching up and over
+        for (let q = 0; q < 8; q++) { const u = q / 7; e.box(c, 0, -.5 + Math.pow(u, 2.2) * 3.4, .6 + Math.sin(u * 1.45) * 6.4, .75 - u * .42, 1.3 - u * .35, .72 - u * .38, q % 3 ? '#e8dcc0' : '#d8c8a8', 'bone', 0, u * u * 1.25); }
+        e.box(c, 0, -.3, .6, 1.2, 1, 1.2, '#d8c8a8', 'bone', .4);
+      }
+    },
+    back(e, c) {
+      const h = e.rr(5, 8);
+      for (let q = 0; q < 3; q++) e.B(c.x + e.rr(-.4, .4), c.y - 1 + q * h / 3 + h / 6, c.z + e.rr(-.4, .4), 5 - q * .9, h / 3 + .5, 4.6 - q * .9, ['#6a1c36', '#7a2440', '#8a2c48'][q], 'scale', e.rr(0, 1.5), e.rr(-.1, .1), e.rr(-.1, .1));
+      if (c.n % 2) { for (let q = 0; q < 3; q++) e.B(c.x, c.y + h - .6 + q * 1.3, c.z, 2.2 - q * .4, .9, 2.2 - q * .4, '#d8c8a8', 'bone', q * .5); }
+      else { e.B(c.x, c.y + h + .6, c.z, .8, 3.4, .8, '#5a3a8a', 'scale', 0, 0, .35); e.G(c.x + (c.ix || 0) * 2.2, c.y + h * .5, c.z, .5, .9, .9, '#ff8a9a', 0, 0, .785); }
+    },
+    far(e, x, z, a, k) {
+      const inx = -Math.sign(x) || 0;
+      for (let q = 0; q < 6; q++) { const u = q / 5; e.F(x + inx * u * u * 9, -2 + Math.sin(u * 1.5) * 20, z, 2.6 - u * 1.4, 5, 2.4 - u * 1.2, '#c8b498', 'bone', 0, 0, -inx * u * u * 1.1); }
+      e.F(x, 1, z, 10, e.rr(6, 10), 9, ['#5a1630', '#6a1c36', '#4a1028'][k % 3], 'scale', a);
+    },
+    top(e, x, y, z, s) { for (let q = 0; q < 5; q++) { const u = q / 4; e.B(x - s * u * u * 2.6, y + Math.sin(u * 1.5) * 3.2, z, 1.5 - u * .9, 1.2, 1.5 - u * .9, '#e8dcc0', 'bone', 0, 0, s * u * 1.2); } e.G(x, y + .5, z + 1.7, .8, .8, .2, '#c8ff7a', 0, 0, .785); },
+    bars: 'teeth'
+  },
+
+  shelves: {
+    rim(e, c) {
+      const h = e.H(c, 4.6, 1.5, 1.8, .7), rows = Math.max(1, Math.round(h / 1.12)), rh = h / rows, book = ['#8a2c34', '#2c4a7a', '#3a6a44', '#a8742a', '#6a3a7a', '#c8b090', '#7a2c3a'];
+      e.box(c, 0, -.45, h / 2 - .5, 1.52, h + 1, .6, e.T[2], 'wood');
+      e.box(c, -.73, .1, h / 2, .14, h, .9, e.T[0], 'wood');
+      for (let s = 0; s < rows; s++) {
+        e.box(c, 0, .1, s * rh + .06, 1.52, .14, .95, e.T[1], 'wood');
+        let a = -.58;
+        for (let q = 0; a < .62; q++) {
+          const w = .2 + hash(c.n * 3 + q, s) * .16, bh = rh * (.6 + hash(q, c.n + s * 5) * .3);
+          e.box(c, a + w / 2, .12, s * rh + .13 + bh / 2, w - .03, bh, .62, book[(hash(c.n + q * 7, s * 11) * 7) | 0], 'cloth', hash(q + s, c.n) > .9 ? .22 : 0);
+          a += w;
+        }
+      }
+      e.box(c, 0, .05, h + .14, 1.56, .28, 1.2, e.T[0], 'wood'); e.box(c, 0, .62, h + .14, 1.56, .1, .1, e.CAP, 'metal');
+      if (c.role === 'side' && c.n % 5 === 0) { e.box(c, 0, .2, h + .5, .12, .45, .12, '#f4ecd8'); e.lamp(c, 0, .2, h + .84, .16, .26, .16, '#ffd27a'); e.fire(c, 0, .2, h + .9, ['#ff8a2a', '#ffd27a'], .5); }
+      if (c.role === 'side' && c.n % 7 === 3) { for (const s of [-.34, .34]) e.box(c, s, .9, h * .5, .1, h + .3, .1, '#a8743c', 'wood', 0, -.1); for (let y = .4; y < h; y += .55) e.box(c, 0, .9 - (y / h - .5) * .46, y, .7, .08, .08, '#a8743c', 'wood'); }
+    },
+    back(e, c) {
+      const h = e.rr(8, 12), book = ['#6a2430', '#24406a', '#2e5a3a', '#8a5e24', '#52306a'];
+      e.B(c.x, c.y + h / 2 - 1, c.z, 3.8, h, 3.8, e.T[2], 'wood'); e.B(c.x, c.y + h - .9, c.z, 4.3, .5, 4.3, e.T[0], 'wood');
+      for (let s = 0; s < h / 1.6 - 1; s++) for (let q = 0; q < 4; q++) { const y = c.y + .6 + s * 1.6, col = book[(hash(c.n + s, q) * 5) | 0]; e.B(c.x + (c.ix || 0) * 1.93, y, c.z - 1.3 + q * .86, .12, 1.1 + hash(q, s) * .25, .72, col, 'cloth'); e.B(c.x - 1.3 + q * .86, y, c.z + 1.93, .72, 1.1 + hash(s, q) * .25, .12, col, 'cloth'); }
+      if (c.n % 2) e.bob(c.x + (c.ix || 0) * 3, c.y + h - 2, c.z + 2.4, c.n, (b) => { b.box(-.6, 0, 0, 1.3, .12, 1.6, '#f4ecd8', 'cloth', 0, 0, .35); b.box(.6, 0, 0, 1.3, .12, 1.6, '#f4ecd8', 'cloth', 0, 0, -.35); b.box(0, -.28, 0, .3, .2, 1.7, '#7a2c3a', 'cloth'); });
+    },
+    far(e, x, z, a, k) { const h = e.rr(10, 20); e.F(x, h / 2 - 2, z, 9, h, 4, e.T[k % 3], 'wood', a); for (let s = 2; s < h - 3; s += 3) e.F(x - Math.sin(a) * 2.1, s, z - Math.cos(a) * 2.1, 8.2, 2, .3, ['#6a2430', '#24406a', '#2e5a3a', '#8a5e24'][(k + s) % 4], 'cloth', a); },
+    top(e, x, y, z) { for (let q = 0; q < 4; q++) e.B(x, y + .3 + q * .52, z, 3.2 - q * .3, .48, 3.2 - q * .4, ['#8a2c34', '#2c4a7a', '#3a6a44', '#a8742a'][q], 'cloth', q * .28 - .4); e.B(x, y + 2.7, z, .5, .7, .5, '#f4ecd8'); e.G(x, y + 3.35, z, .34, .55, .34, '#ffd27a', .785); e.fire(x, y + 3.5, z, ['#ff8a2a', '#ffd27a'], 1); },
+    bars: 'book'
+  },
+
+  blocks: {
+    rim(e, c) {
+      const h = e.H(c, 2.9, 1.3, 1.45, .7), one = 1.45, stack = c.role === 'side' ? 2 + ((c.n % 5) < 2 ? 1 : 0) : 1, size = c.role === 'side' ? one : h;
+      e.box(c, 0, -.3, -.5, 1.55, 1.02, 1.6, '#3aa85a', 'wood');
+      for (let s = 0; s < stack; s++) {
+        const col = e.T[(c.n + s * 2) % 3], y = s * one + size / 2, turn = (hash(c.n, s) - .5) * .22;
+        e.box(c, 0, -.1 - (s % 2) * .12, y, 1.4, size, 1.35, col, 'wood', 0, 0, turn);
+        if (c.role !== 'south' && (c.n + s) % 2 === 0) { e.box(c, 0, .6 - (s % 2) * .12, y, .85, Math.min(.85, size * .7), .06, '#fff6e0', 'rune', 0, 0, turn); }
+        else if (c.role !== 'south') e.box(c, 0, .6 - (s % 2) * .12, y, .55, Math.min(.55, size * .5), .06, e.T[(c.n + s) % 3], 'plain', .785, 0, turn);
+      }
+      if (c.role === 'side' && c.n % 4 === 1) { const top = stack * one; if (c.n % 8 === 1) { e.box(c, 0, -.1, top + .4, .9, .8, .9, '#e8b82a', 'wood'); e.box(c, 0, -.1, top + 1, .6, .4, .6, '#e8b82a', 'wood', .785); } else { e.box(c, 0, -.1, top + .55, 1, 1, 1, '#d8483a', 'plain'); e.box(c, 0, -.1, top + .55, 1.2, .7, .7, '#d8483a', 'plain'); e.box(c, 0, -.1, top + .55, .7, 1.2, .7, '#d8483a', 'plain'); } }
+    },
+    back(e, c) {
+      if (c.n % 2) {                                             // a box of giant crayons
+        for (let q = 0; q < 3; q++) { const col = ['#d8483a', '#3a78d8', '#e8b82a', '#3aa85a', '#8a5ab8'][(c.n + q) % 5], x = c.x + (q - 1) * .5, z = c.z + (q - 1) * 1.5, h = e.rr(7, 11); e.B(x, c.y + h / 2 - 1, z, 1.3, h, 1.3, col, 'cloth'); e.B(x, c.y + h * .7 - 1, z, 1.38, .7, 1.38, '#1a1420', 'plain'); for (let t = 0; t < 3; t++) e.B(x, c.y + h - .8 + t * .45, z, 1.1 - t * .36, .5, 1.1 - t * .36, col, 'plain'); }
+        return;
+      }
+      let y = c.y - 1;
+      for (let s = 0; s < 3; s++) { const w = 3.8 - s * .6, col = e.T[(c.n / 2 + s) % 3 | 0], a = e.rr(-.35, .35); e.B(c.x, y + w / 2, c.z, w, w, w, col, 'wood', a); e.B(c.x + Math.sin(a) * (w / 2 + .03), y + w / 2, c.z + Math.cos(a) * (w / 2 + .03), w * .55, w * .55, .08, '#fff6e0', 'rune', a); y += w; }
+    },
+    far(e, x, z, a, k) { let y = -2; for (let s = 0; s < 2 + k % 3; s++) { const w = 7 - s * 1.2; e.F(x, y + w / 2, z, w, w, w, e.T[(k + s) % 3], 'wood', a + s * .4); y += w; } },
+    top(e, x, y, z, s) { e.B(x, y + 1.2, z, 2.4, 2.4, 2.4, s > 0 ? '#e8b82a' : '#3a78d8', 'wood', .5); e.B(x, y + 1.2, z + 1.3, 1.3, 1.3, .1, '#fff6e0', 'rune', 0); for (let t = 0; t < 3; t++) e.B(x, y + 2.8 + t * .5, z, 1.8 - t * .55, .55, 1.8 - t * .55, '#d8483a', 'wood'); },
+    bars: 'blocks'
+  },
+
+  crystal: {
+    rim(e, c) {
+      const mirror = e.S.key === 'mirror', h = e.H(c, 1.9, .9, 1.2, .5) + Math.sin(c.u * .7) * .25;
+      e.box(c, 0, -.15, h / 2 - .6, 1.6, h + 1.2, 1.4, e.T[c.n % 3], 'crack');
+      e.box(c, 0, -.2, h + .1, 1.62, .22, 1.3, mirror ? '#8a92d8' : e.T[(c.n + 1) % 3], 'stone');
+      const hues = mirror ? ['#a8c8ff', '#e0e8ff', '#b8a8ff'] : ['#3affea', '#ff5ad8', '#b88aff'];
+      if (c.n % 2 === 0) {
+        const hue = hues[(c.n >> 1) % 3], size = e.H(c, 1.9, .9, 1.1, .45) * (.7 + hash(c.n, 3) * .7);
+        e.lamp(c, 0, -.15, h + size / 2, size * .26, size, size * .26, hue, (hash(c.n) - .5) * .5); e.lamp(c, 0, -.15, h + size * 1.05, size * .16, size * .2, size * .16, '#ffffff', .785);
+        for (const s of [-1, 1]) e.lamp(c, s * .4, .1, h + size * .27, size * .16, size * .6, size * .16, hue, -s * .55);
+      }
+      if (c.n % 3 === 1) e.lamp(c, 0, .57, h * .5, .14, h * .7, .06, hues[c.n % 3], .5);
+      if (!mirror && c.role === 'side' && c.n % 6 === 3) {       // a speaker stack
+        e.box(c, 0, .35, h + 1.1, 1.3, 1.9, .9, '#1c1030', 'metal'); e.lamp(c, 0, .82, h + .75, .7, .7, .06, '#ff5ad8', .785); e.box(c, 0, .86, h + .75, .34, .34, .06, '#14081c', 'metal', .785); e.lamp(c, 0, .82, h + 1.6, .36, .36, .06, '#5affea', .785);
+      }
+    },
+    back(e, c) {
+      const mirror = e.S.key === 'mirror', h = e.rr(6, 11), hues = mirror ? ['#8aa8e8', '#c8d0ff', '#9a8ae8'] : ['#2ac8c8', '#c83ab8', '#7a5ae8'];
+      e.B(c.x, c.y, c.z, 4.6, 3, 4.6, e.T[c.n % 3], 'crack', e.rr(0, 1.5));
+      for (let q = 0; q < 3; q++) { const x = c.x + [0, 1.5, -1.3][q], z = c.z + [0, .9, 1.2][q], t = h * [1, .55, .4][q], lean = [0, -.3, .35][q] + e.rr(-.1, .1), hue = hues[(c.n + q) % 3]; e.G(x, c.y + 1 + t / 2, z, t * .17, t, t * .17, hue, .78, 0, lean); e.G(x - Math.sin(lean) * t * .53, c.y + 1 + t * 1.03, z, t * .1, t * .14, t * .1, '#ffffff', .78, 0, lean); }
+    },
+    far(e, x, z, a, k) { const h = e.rr(8, 22), hues = e.S.key === 'mirror' ? ['#5a5a9a', '#6a6ab0'] : ['#4a2a7a', '#2a4a7a']; e.F(x, 0, z, 9, 6, 9, e.T[k % 3], 'crack', a); e.F(x, h / 2, z, h * .18, h, h * .18, hues[k % 2], 'plain', a + .78, 0, (k % 3 - 1) * .2); if (k % 3 === 0) e.FG(x - Math.sin((k % 3 - 1) * .2) * h * .5, h, z, h * .09, h * .12, h * .09, e.A[k % e.A.length], a + .78); },
+    top(e, x, y, z) { for (let q = 0; q < 3; q++) { const t = [3.4, 2.1, 1.7][q], px = x + [0, .9, -.9][q], lean = [0, -.35, .35][q]; e.G(px, y + t / 2, z, t * .24, t, t * .24, e.A[q % e.A.length], .78, 0, lean); e.G(px - Math.sin(lean) * t * .52, y + t * 1.03, z, t * .13, t * .15, t * .13, '#ffffff', .78, 0, lean); } },
+    bars: 'lattice'
+  },
+
+  candy: {
+    rim(e, c) {
+      const key = e.S.key, side = c.role === 'side', h = e.H(c, 2.9, 1.2, 1.55, .6), post = side && c.n % 4 === 0;
+      if (key === 'carnival') {                                  // striped canvas with a string of bulbs
+        const col = c.n % 2 ? '#a8243a' : '#f0e8d8';
+        e.box(c, 0, -.2, h / 2 - .5, 1.52, h + 1, .9, col, 'cloth'); e.box(c, 0, .32, h - .1, 1.1, .5, .1, c.n % 2 ? '#f0e8d8' : '#2a3a8a', 'cloth', .785);
+        e.box(c, 0, -.2, h + .18, 1.54, .26, 1.1, '#2a3a8a', 'cloth');
+        for (const s of [-.4, .35]) e.lamp(c, s, .36, h + .2 - Math.abs(Math.sin((c.u + s) * .9)) * .16, .17, .2, .14, ['#ff5a5a', '#ffd23d', '#5ad8ff', '#8aff8a'][(c.n * 2 + (s > 0)) % 4]);
+        if (post) { e.box(c, 0, .3, h + .9, .18, 2.4, .18, '#c8a85a', 'metal'); e.lamp(c, 0, .3, h + 2.25, .36, .36, .36, '#ffd23d', .785); e.box(c, .42, .3, h + 1.75, .66, .4, .05, c.n % 8 ? '#a8243a' : '#2a3a8a', 'cloth'); }
+        return;
+      }
+      const sponge = key === 'choco' ? ['#5a3018', '#6a3a22', '#4a2612'] : ['#c87a4a', '#f0c890', '#ff8ab0'], frost = key === 'choco' ? '#fff0e0' : '#fff6f8';
+      const layers = Math.max(1, Math.round(h / .95));
+      for (let s = 0; s < layers; s++) {
+        const y0 = s ? s * h / layers : -1, y1 = (s + 1) * h / layers;
+        e.box(c, 0, -.18, (y0 + y1) / 2, 1.53, y1 - y0, 1.25, sponge[s % 3], key === 'choco' ? 'plain' : 'fur');
+        if (key === 'choco') for (const q of [-.37, .37]) e.box(c, q, .48, (Math.max(0, y0) + y1) / 2, .6, y1 - Math.max(0, y0) - .2, .1, '#7a4428', 'plain');
+        else if (s < layers - 1) e.box(c, 0, .48, y1, 1.53, .16, .1, frost, 'snow');
+      }
+      e.box(c, 0, -.14, h + .14, 1.56, .34, 1.4, frost, 'snow');
+      for (let q = 0; q < 3; q++) { const d = .2 + hash(c.n, q) * .65; e.box(c, -.5 + q * .5, .55, h - d / 2 + .1, .3, d, .14, frost, 'snow'); }
+      if (c.n % 2 === 0 && c.role !== 'south') { const col = ['#ff3a6a', '#5ad8ff', '#ffd23d', '#8aff8a', '#b88aff'][(c.n >> 1) % 5]; e.box(c, 0, -.1, h + .5, .55, .42, .55, col, 'scale'); e.box(c, 0, -.1, h + .77, .34, .18, .34, col, 'scale'); }
+      if (post) { for (let q = 0; q < 8; q++) e.box(c, 0, .55, q * .52 + .2, .46, .54, .46, q % 2 ? '#ffffff' : '#e8304a', 'plain'); for (let q = 0; q < 3; q++) e.box(c, q * .3, .55, 4.4 + Math.sin(q * 1.2) * .28, .42, .46, .44, q % 2 ? '#e8304a' : '#ffffff', 'plain', -q * .55); }
+    },
+    back(e, c) {
+      const key = e.S.key, h = e.rr(6, 9);
+      if (key === 'carnival') { const col = c.n % 2 ? '#a8243a' : '#2a3a8a'; e.B(c.x, c.y + 1.5, c.z, 4, 5, 4, '#f0e8d8', 'cloth'); for (let t = 0; t < 5; t++) e.B(c.x, c.y + 4.3 + t * .8, c.z, 4.8 - t * 1, .85, 4.8 - t * 1, t % 2 ? '#f0e8d8' : col, 'cloth', t * .15); e.B(c.x, c.y + 9, c.z, .16, 1.8, .16, '#c8a85a', 'metal'); e.B(c.x + .6, c.y + 9.5, c.z, 1, .6, .08, '#ffd23d', 'cloth'); for (let q = -2; q <= 2; q++) e.G(c.x + q * .9, c.y + 3.9 - (q % 2 ? .3 : 0), c.z + 2.15, .26, .3, .1, ['#ff5a5a', '#ffd23d', '#5ad8ff'][(q + 2) % 3]); return; }
+      if (key === 'birthday' && c.n % 2 === 0) {                 // a cupcake as big as a house
+        for (let q = 0; q < 8; q++) { const a = q / 8 * TAU; e.B(c.x + Math.cos(a) * 1.6, c.y + 1.4, c.z + Math.sin(a) * 1.6, 1.3, 4, .5, q % 2 ? '#5ad8ff' : '#3aa8c8', 'cloth', -a + 1.57); }
+        for (let t = 0; t < 4; t++) e.B(c.x, c.y + 3.8 + t * .85, c.z, 4.4 - t * 1, .95, 4.4 - t * 1, t % 2 ? '#fff6f8' : '#ff8ab8', 'snow', t * .4);
+        e.B(c.x, c.y + 7.5, c.z, 1, .9, 1, '#e8304a', 'scale'); e.B(c.x, c.y + 8.2, c.z, .14, .7, .14, '#3a8a3a', 'leaf', 0, 0, .3); return;
+      }
+      const col = ['#ff5a8a', '#5ad8ff', '#ffd23d', '#8aff8a'][c.n % 4];
+      e.B(c.x, c.y + h / 2 - 1, c.z, .7, h, .7, '#fff6f0', 'plain');
+      const face = c.ix ? 1.571 * c.ix : 0;
+      for (let q = 0; q < 26; q++) { const a = q * .62, r = .2 + q * .105; e.B(c.x + Math.cos(a) * r * Math.cos(face), c.y + h + Math.sin(a) * r, c.z - Math.cos(a) * r * Math.sin(face), 1, 1, .85 - q * .01, q % 2 ? col : '#fff6f0', 'cloth', face, 0, a); }
+    },
+    far(e, x, z, a, k) {
+      const h = e.rr(8, 16), col = ['#ff8ab0', '#7ad8e8', '#ffd86a'][k % 3];
+      if (e.S.key === 'carnival') { e.F(x, 1, z, 9, 7, 9, '#4a2a4a', 'cloth', a); for (let t = 0; t < 4; t++) e.F(x, 5 + t * 1.6, z, 10 - t * 2.4, 1.7, 10 - t * 2.4, t % 2 ? '#c8b8c8' : '#7a1c34', 'cloth', a); if (k % 2) e.FG(x, 12, z, .9, .9, .9, '#ffd23d', a); return; }
+      e.F(x, h / 2 - 2, z, 1.4, h, 1.4, '#fff0e8', 'plain', a);
+      for (let q = 0; q < 3; q++) e.F(x, h - 1, z, 7 - q * 2.2, 7 - q * 2.2, 1.4 + q * .4, q % 2 ? '#fff6f0' : col, 'cloth', a, 0, q * .39);
+    },
+    top(e, x, y, z, s) { e.B(x, y + .3, z, 3.3, .6, 3.4, '#fff6f0', 'snow'); for (let t = 0; t < 4; t++) e.B(x, y + 1 + t * .75, z, 2.8 - t * .6, .8, 2.8 - t * .6, t % 2 ? '#fff6f0' : e.T[s > 0 ? 1 : 2], e.S.key === 'carnival' ? 'cloth' : 'snow', t * .4); e.B(x, y + 4.3, z, .7, .7, .7, '#e8304a', 'scale', .5); e.G(x, y + 4.9, z, .26, .4, .26, '#ffd27a'); },
+    bars: 'candy'
+  },
+
+  gears: {
+    rim(e, c) {
+      const key = e.S.key, side = c.role === 'side', h = e.H(c, 3.1, 1.2, 1.6, .65), pipe = key === 'anvil' ? '#8a4a2a' : key === 'pinball' ? '#c8ccd8' : '#b87a3a';
+      e.box(c, 0, -.2, h / 2 - .6, 1.52, h + 1.2, 1.1, e.T[c.n % 2], 'metal');
+      e.box(c, -.74, .38, h / 2, .16, h, .12, e.T[2], 'metal');
+      for (let y = .3; y < h; y += .9) e.box(c, -.74, .47, y, .1, .1, .06, '#e8d8a8', 'metal');
+      e.box(c, 0, -.15, h + .12, 1.54, .26, 1.3, pipe, 'metal');
+      e.box(c, 0, .52, h * .66, 1.54, .26, .26, pipe, 'metal'); if (c.n % 3 === 0) e.box(c, 0, .52, h * .66, .2, .42, .42, '#e8d8a8', 'metal');
+      if (key === 'pinball') {
+        e.lamp(c, 0, .4, h + .34, 1.54, .12, .14, c.n % 2 ? '#ff3ad8' : '#3affea'); e.lamp(c, 0, .42, .34, 1.54, .1, .08, '#ffe83a');
+        if (side && c.n % 4 === 2) { for (const roll of [0, .785]) e.lamp(c, 0, .44, h * .36, .66, .66, .06, c.n % 8 === 2 ? '#ffe83a' : '#ff3ad8', roll); e.lamp(c, 0, .5, h * .36, .3, .3, .05, '#ffffff', .785); }
+      } else if (side && c.n % 4 === 2) {
+        const r = key === 'anvil' ? 0 : .82;
+        if (r) { for (let q = 0; q < 8; q++) { const roll = q * .785; e.box(c, Math.sin(roll) * r, .44, h * .42 + Math.cos(roll) * r, .34, .34, .2, '#c8a060', 'metal', -roll); } for (let q = 0; q < 4; q++) e.box(c, 0, .44, h * .42, .3, r * 1.8, .14, '#a8844a', 'metal', q * .785); e.box(c, 0, .55, h * .42, .42, .42, .2, '#4a3426', 'metal', .785); }
+        else { e.lamp(c, 0, .38, h * .34, 1.1, .9, .06, '#ff8a2a'); for (const s of [-.36, 0, .36]) e.box(c, s, .45, h * .34, .12, 1, .1, '#2a2430', 'metal'); }
+      }
+      if (side && c.n % 6 === 0) { e.box(c, 0, -.2, h + 1, .6, 1.6, .6, e.T[2], 'metal'); e.box(c, 0, -.2, h + 1.85, .8, .2, .8, pipe, 'metal'); if (key !== 'pinball') e.smoke(c, 0, -.2, h + 2.1, key === 'anvil' ? ['#3a3038', '#5a4a50'] : ['#d8d0d8', '#a8a0ac'], 1.6); else e.lamp(c, 0, -.2, h + 2.15, .42, .42, .42, '#3affea', .785); }
+    },
+    back(e, c) {
+      const key = e.S.key, h = e.rr(6, 10);
+      if (key === 'pinball') {                                   // bumpers the size of silos
+        const col = ['#ff3ad8', '#3affea', '#ffe83a'][c.n % 3];
+        for (let q = 0; q < 3; q++) { e.B(c.x, c.y + 1.2 + q * h / 3, c.z, 3 - q * .5, h / 3 - .5, 3 - q * .5, '#2a2a6a', 'metal', .785); e.G(c.x, c.y + 1.2 + q * h / 3 + h / 6 - .1, c.z, 3.7 - q * .5, .35, 3.7 - q * .5, col, .785); }
+        e.G(c.x, c.y + h + 1.4, c.z, 1, 1, 1, '#ffffff', .785, .785); return;
+      }
+      if (c.n % 2) {                                             // chimneys
+        e.B(c.x, c.y + h / 2 - 1, c.z, 2.6, h, 2.6, e.T[0], key === 'anvil' ? 'brick' : 'metal'); for (let y = 1; y < h - 1; y += 2.4) e.B(c.x, c.y + y, c.z, 2.9, .34, 2.9, e.T[2], 'metal'); e.B(c.x, c.y + h - .8, c.z, 3.2, .7, 3.2, key === 'anvil' ? '#8a4a2a' : '#c8a060', 'metal');
+        if (key === 'anvil') { e.G(c.x, c.y + h - .38, c.z, 2.2, .14, 2.2, '#ff8a2a'); e.fire(c.x, c.y + h, c.z, ['#ff5a1f', '#ffb02e'], 1.8); }
+        e.smoke(c.x, c.y + h + .6, c.z, key === 'anvil' ? ['#3a3038', '#5a4a50'] : ['#d8d0d8', '#b8b0bc'], 2); return;
+      }
+      e.B(c.x, c.y + h / 2 - 1.4, c.z, 2, h - .8, 2, e.T[1], 'metal');
+      e.wheel(c.x + (c.ix || 0) * 1.2, c.y + h - .6, c.z, c.ix, 3, key === 'anvil' ? '#6a5060' : c.n % 4 ? '#a8844a' : '#8a6a3a', c.n % 4 ? .35 : -.45);
+    },
+    far(e, x, z, a, k) {
+      const h = e.rr(8, 18);
+      e.F(x, h / 2 - 2, z, 5, h, 5, e.T[k % 3], 'metal', a); e.F(x, h - 1.6, z, 6, 1, 6, e.T[(k + 1) % 3], 'metal', a);
+      if (e.S.key === 'pinball') e.FG(x, h - .7, z, 6.4, .5, 6.4, e.A[k % e.A.length], a);
+      else if (k % 2) for (let q = 0; q < 12; q++) { const t = q / 12 * TAU; e.F(x + Math.cos(a) * Math.cos(t) * 5, h + 2 + Math.sin(t) * 5, z - Math.sin(a) * Math.cos(t) * 5, 2, 2, 1.4, e.T[0], 'metal', a, 0, t); }
+    },
+    top(e, x, y, z, s) { e.B(x, y + .5, z, 2.8, 1, 3, e.T[2], 'metal'); e.wheel(x, y + 2.5, z + .3, 0, 1.7, e.S.key === 'pinball' ? '#3ab8c8' : '#c8a060', s * .9); e.G(x, y + 4.6, z, .5, .5, .5, e.A[0], .785, .785); },
+    bars: 'cog'
+  },
+
+  coral: {
+    rim(e, c) {
+      const h = e.H(c, 1.8, .85, 1.1, .5) + Math.sin(c.u * .8) * .2;
+      e.box(c, 0, -.2, h / 2 - .6, 1.62, h + 1.2, 1.4, e.T[c.n % 3], 'stone', 0, .06);
+      e.box(c, Math.sin(c.n) * .3, -.3, h + .15, 1.1, .4, 1, e.T[(c.n + 1) % 3], 'crack', .1);
+      const col = ['#ff6a9a', '#ff9a4a', '#8a6aff', '#3ad8c8'][c.n % 4], tall = e.H(c, 1.7, .8, 1, .45) * (.7 + hash(c.n, 2) * .7);
+      if (c.n % 2 === 0) {                                       // branching coral
+        e.box(c, 0, -.2, h + tall * .5, .34, tall, .34, col, 'scale');
+        for (const s of [-1, 1]) { e.box(c, s * .33, -.15, h + tall * .45, .66, .24, .26, col, 'scale', s * .4); e.box(c, s * .6, -.15, h + tall * .45 + .4, .24, .75, .24, col, 'scale'); e.lamp(c, s * .6, -.15, h + tall * .45 + .83, .22, .16, .22, '#ffd8ec'); }
+        e.lamp(c, 0, -.2, h + tall + .08, .3, .2, .3, '#ffd8ec');
+      } else for (let q = -1; q <= 1; q++) { e.box(c, q * .36, .25, h + .42, .18, .55, .18, col, 'scale', -q * .35); e.lamp(c, q * .46, .25, h + .76, .18, .18, .18, '#8affff'); }
+    },
+    back(e, c) {
+      const h = e.rr(7, 11);
+      for (let q = 0; q < 3; q++) { const x = c.x + e.rr(-1.6, 1.6), z = c.z + e.rr(-1.6, 1.6), t = h * e.rr(.6, 1); e.sway(x, c.y - .5, z, c.n + q, b => { for (let s = 0; s < t / 1.1; s++) { b.box(Math.sin(s * .8) * .3, s * 1.1 + .5, 0, .45, 1.2, .45, '#2a8a5a', 'leaf'); b.box(Math.sin(s * .8) * .3 + (s % 2 ? .6 : -.6), s * 1.1 + .7, 0, 1, .34, .6, '#3aaa6a', 'leaf', 0, 0, s % 2 ? .4 : -.4); } }); }
+      const col = c.n % 2 ? '#c84a8a' : '#6a4ab8';
+      e.B(c.x, c.y + .6, c.z, 4.4, 2.6, 4, col, 'scale', e.rr(0, 1.5)); e.B(c.x, c.y + 2.2, c.z, 3, 1.2, 2.8, col, 'crack', e.rr(0, 1.5)); e.G(c.x, c.y + 3, c.z, .5, .5, .5, e.A[c.n % e.A.length], .785, .785);
+    },
+    far(e, x, z, a, k) { const h = e.rr(8, 18); e.F(x, 0, z, 10, 8, 9, e.T[k % 3], 'stone', a); for (let q = 0; q < 2; q++) e.F(x + e.rr(-3, 3), h / 2, z + e.rr(-3, 3), 1.1, h, 1.1, '#1c5a50', 'leaf', a, 0, (q - .5) * .2); if (k % 3 === 0) e.FG(x, 5.6, z, 1.2, 1.2, 1.2, e.A[k % e.A.length], a); },
+    top(e, x, y, z) { e.B(x, y + .4, z, 3, .9, 3, '#245a74', 'stone'); for (let q = 0; q < 5; q++) { const a = q * 1.256, col = q % 2 ? '#ff6a9a' : '#ff9a4a'; e.B(x + Math.cos(a) * .7, y + 1.9, z + Math.sin(a) * .7, .42, 2.2, .42, col, 'scale', 0, Math.sin(a) * .35, -Math.cos(a) * .35); e.G(x + Math.cos(a) * 1.1, y + 3.1, z + Math.sin(a) * 1.1, .34, .34, .34, '#ffd8ec', .785); } e.G(x, y + 1.6, z, .9, .9, .9, '#8affff', .785, .785); },
+    bars: 'lattice'
+  },
+
+  bamboo: {
+    rim(e, c) {
+      const side = c.role === 'side', h = e.H(c, 4.2, 1.4, 1.9, .6);
+      e.box(c, 0, .28, .16, 1.54, .56, .7, c.n % 2 ? '#8a8a92' : '#7a7a84', 'stone');
+      e.box(c, 0, -.35, -.4, 1.56, .95, 1.1, '#2a5a3a', 'leaf');
+      for (let q = 0; q < 3; q++) {
+        const a = -.5 + q * .5 + (hash(c.n, q) - .5) * .2, n = -.2 - hash(q, c.n) * .55, t = h * (.7 + hash(c.n + q, 5) * .5), col = e.T[(c.n + q) % 3];
+        e.box(c, a, n, t / 2, .26, t, .26, col, 'wood');
+        for (let y = 1; y < t; y += 1.25) e.box(c, a, n, y + hash(q, 2) * .3, .34, .1, .34, '#8ab860', 'wood');
+        if (side && (c.n + q) % 2 === 0) for (const s of [-1, 1]) e.box(c, a + s * .42, n + .1, t - .2 - (s > 0 ? .4 : 0), .85, .09, .34, s > 0 ? e.CAP : '#4a9a48', 'leaf', s * .45);
+      }
+      if (side && c.n % 5 === 2) { e.box(c, 0, .5, 2.55, 1.2, .1, .1, '#3a2a1a', 'wood'); e.lamp(c, 0, .55, 2.12, .5, .62, .5, c.n % 2 ? '#ffd27a' : '#ff9a6a'); e.box(c, 0, .55, 2.48, .34, .12, .34, '#2a1c14', 'wood'); e.box(c, 0, .55, 1.76, .34, .12, .34, '#2a1c14', 'wood'); }
+    },
+    back(e, c) {
+      for (let q = 0; q < 6; q++) { const x = c.x + e.rr(-2, 2), z = c.z + e.rr(-2, 2), h = e.rr(7, 12), col = e.T[q % 3]; e.B(x, c.y + h / 2 - 1, z, .42, h, .42, col, 'wood'); for (let y = 1.5; y < h - 1; y += 2) e.B(x, c.y + y, z, .54, .16, .54, '#8ab860', 'wood'); for (let t = 0; t < 2; t++) e.B(x + e.rr(-.7, .7), c.y + h - 1.4 - t, z + e.rr(-.7, .7), 1.7, .14, .65, t ? e.CAP : '#4a9a48', 'leaf', e.rr(0, 3), 0, e.rr(-.5, .5)); }
+    },
+    far(e, x, z, a, k) { for (let q = 0; q < 6; q++) { const h = e.rr(9, 20), px = x + e.rr(-4, 4), pz = z + e.rr(-4, 4); e.F(px, h / 2 - 2, pz, .8, h, .8, e.T[q % 3], 'wood'); e.F(px, h - 3, pz, 3.6, 1.2, 2.4, '#3a7a48', 'leaf', q + a, 0, .3); } e.F(x, 0, z, 9, 5, 9, '#2a4a3a', 'leaf', a); },
+    top(e, x, y, z) { e.B(x, y + .5, z, 4, .5, 3.6, '#2a2c3c', 'roof'); e.B(x, y + 1, z, 2.8, .5, 2.6, '#3a3c50', 'roof'); e.B(x, y + 1.5, z, 1.2, .5, 1.2, '#2a2c3c', 'roof', .785); for (const s of [-1, 1]) e.B(x + s * 1.9, y + .75, z, .7, .3, 3.6, '#2a2c3c', 'roof', 0, 0, s * .45); e.G(x, y - .7, z + 1.8, .7, .9, .4, '#ffd27a'); },
+    bars: 'bamboo'
+  },
+
+  paper: {
+    rim(e, c) {
+      const h = e.H(c, 2.8, 1.15, 1.45, .6), accent = [e.T[1], e.T[2], '#e8b82a'][(c.n >> 2) % 3];
+      for (const s of [-1, 1]) {                                 // accordion folds
+        const tall = h + (c.n % 2 ? .35 : 0), col = s > 0 ? e.T[0] : c.n % 4 === 2 ? accent : '#e4d8c0';
+        e.box(c, s * .36, -.1, tall / 2 - .5, .86, tall + 1, .16, col, 'cloth', 0, 0, s * .55);
+        e.box(c, s * .36, -.08, tall + .02, .62, .62, .14, c.n % 4 === 0 ? accent : col, 'cloth', .785, 0, s * .55);
+      }
+      e.box(c, 0, .33, .12, 1.5, .24, .14, accent, 'cloth');
+      if (c.role === 'side' && c.n % 4 === 1) { for (let q = 0; q < 4; q++) { const roll = q * 1.571; e.box(c, Math.sin(roll) * .36 + Math.cos(roll) * .14, .34, h * .55 + Math.cos(roll) * .36 - Math.sin(roll) * .14, .3, .7, .06, q % 2 ? '#ffffff' : accent, 'cloth', -roll); } e.box(c, 0, .42, h * .55, .16, .16, .08, '#c8a85a', 'metal'); }
+    },
+    back(e, c) {
+      const h = e.rr(5, 9), col = [e.T[0], e.T[1], e.T[2], '#f0d8a0'][c.n % 4];
+      for (let s = 0; s < 6; s++) { const w = 5.4 * (1 - s / 6.4); e.B(c.x, c.y - .5 + s * h / 6 + h / 12, c.z, w, h / 6 + .04, w, s > 3 ? '#fffaf0' : s % 2 ? mix(col, '#ffffff', .25) : col, 'cloth', .785); }
+      if (c.n % 2) e.bob(c.x + (c.ix || 0) * 2, c.y + h + 2, c.z, c.n, b => { b.box(0, 0, 0, .7, .5, 1.6, '#f4ecd8', 'cloth'); b.box(0, .5, 1, .24, .9, .24, '#f4ecd8', 'cloth', .5); b.box(0, .5, -1, .24, .9, .24, '#f4ecd8', 'cloth', -.5); for (const s of [-1, 1]) { b.box(s * 1, .15, 0, 1.6, .08, 1.2, col === e.T[0] ? e.T[1] : col, 'cloth', 0, 0, s * .35); b.box(s * 2, .5, -.2, .8, .08, .7, '#fffaf0', 'cloth', 0, 0, s * .5); } });
+    },
+    far(e, x, z, a, k) { const h = e.rr(8, 17), col = ['#f0d8b0', '#e89a8a', '#a8c8d8'][k % 3]; for (let s = 0; s < 5; s++) { const w = 13 * (1 - s / 5.4); e.F(x, -2 + s * h / 5 + h / 10, z, w, h / 5 + .1, w * .6, s > 3 ? '#fffaf0' : col, 'cloth', a); } },
+    top(e, x, y, z, s) { const col = s > 0 ? e.T[1] : e.T[2]; for (let q = 0; q < 5; q++) { const w = 3.2 - q * .62; e.B(x, y + .25 + q * .55, z, w, .58, w, q % 2 ? '#f4ecd8' : col, 'cloth', .785); } e.B(x, y + 3.2, z, .9, .9, .12, '#e8b82a', 'cloth', 0, 0, .785); },
+    bars: 'screen'
+  },
+
+  hex: {
+    rim(e, c) {
+      const h = e.H(c, 3.2, 1.3, 1.6, .65), rows = Math.max(1, Math.round(h / .95));
+      e.box(c, 0, -.45, h / 2 - .6, 1.52, h + 1.2, .9, e.T[2], 'scale');
+      for (let s = 0; s < rows; s++) {
+        const a = s % 2 ? .38 : -.38, y = s * .95 + .5, full = hash(c.n, s + 9) > .72;
+        for (let q = 0; q < 3; q++) e.box(c, a, .02, y, 1.04, .6, .8, e.T[(s + c.n) % 2], 'scale', q * 1.047);
+        for (let q = 0; q < 3; q++) e[full ? 'lamp' : 'box'](c, a, .45, y, .6, .35, .08, full ? '#ffc21f' : '#6a3c00', full ? q * 1.047 : 'plain', full ? 0 : q * 1.047);
+      }
+      e.box(c, 0, -.2, rows * .95 + .15, 1.56, .3, 1.3, e.CAP, 'scale');
+      if (c.n % 4 === 1) { const t = .5 + hash(c.n) * .9; e.lamp(c, 0, .56, rows * .95 - t / 2 + .2, .22, t, .12, '#ffb000'); e.lamp(c, 0, .58, rows * .95 - t + .12, .34, .3, .2, '#ffc83d', .785); }
+    },
+    back(e, c) {
+      const h = e.rr(7, 11), face = c.ix ? 1.571 : 0, out = c.ix || 0;
+      e.B(c.x, c.y + h / 2 - 1, c.z, 3, h, 3, e.T[2], 'scale', .3);
+      for (let s = 0; s < h / 2.1 - 1; s++) for (let q = -1; q <= 1; q += 2) {
+        const y = c.y + .8 + s * 2.1 + (q > 0 ? 1.05 : 0);
+        for (let t = 0; t < 3; t++) e.B(c.x + out * 1.7, y, c.z + q * 1.05, 2.3, 1.3, 1, e.T[(s + q + 1) % 2], 'scale', face, 0, t * 1.047);
+        e.G(c.x + out * 2.25, y, c.z + q * 1.05, .14, .9, .9, hash(c.n + s, q) > .6 ? '#ffb000' : '#5a2e00', 0, .785);
+      }
+      e.drip(c.x + out * 2.3, c.y + h - 2, c.z, '#ffb000');
+    },
+    far(e, x, z, a, k) { const h = e.rr(9, 19); for (let q = 0; q < 3; q++) e.F(x, h / 2 - 2, z, 8, h, 4.5, e.T[k % 3], 'scale', a + q * 1.047); e.F(x, h - 1.6, z, 7, 1.4, 7, e.CAP, 'scale', a); },
+    top(e, x, y, z) { for (let q = 0; q < 3; q++) e.B(x, y + 1.3, z, 3.2, 1.8, 2.6, e.T[1], 'scale', 0, 0, q * 1.047); e.G(x, y + 1.3, z + 1.35, 1, 1, .12, '#ffb000', 0, 0, .785); for (let t = -1; t <= 1; t++) e.B(x + t * .8, y + 2.9 - Math.abs(t) * .2, z, .55, .9 - Math.abs(t) * .3, .55, '#ffd84a', 'metal', .785); },
+    bars: 'wax'
+  },
+
+  ice: {
+    rim(e, c) {
+      const side = c.role === 'side', h = e.H(c, 2.6, 1.15, 1.5, .6) + Math.sin(c.u * .5) * .3;
+      e.box(c, 0, -.15, h / 2 - .6, 1.56, h + 1.2, 1.35, mix(e.T[c.n % 3], '#2a90ff', .38), c.n % 4 === 1 ? 'crack' : 'snow', 0, 0, (hash(c.n) - .5) * .08);
+      e.box(c, hash(c.n, 8) - .5, .54, h * .5, .12, h * .7, .06, '#e8faff', 'plain', .35);
+      e.box(c, 0, -.2, h + .13, 1.64, .3, 1.55, '#ffffff', 'snow');
+      e.box(c, 0, .55, .14, 1.56, .34, .34, '#f0f8ff', 'snow');
+      if (c.n % 2 === 0 && c.role !== 'south') { const t = e.H(c, 1.9, .7, .9, .4) * (.5 + hash(c.n, 4)); e.box(c, hash(c.n, 1) * .5 - .25, -.35, h + t * .45, .62, t, .62, '#a8e0ff', 'snow', (hash(c.n, 2) - .5) * .4); e.lamp(c, hash(c.n, 1) * .5 - .25, -.35, h + t * .96, .26, .26, .26, '#f4fcff', .785); }
+      for (let q = 0; q < 3; q++) if (hash(c.n, q + 7) > .45) { const t = .25 + hash(q, c.n) * .75; e.box(c, -.5 + q * .5, .56, h - t / 2, .16, t, .16, '#e8faff', 'snow'); }
+      if (side && c.n % 5 === 2) e.lamp(c, 0, .54, h * .45, .5, .5, .05, '#8ae8ff', .785);
+    },
+    back(e, c) {
+      const h = e.rr(6, 11);
+      for (let q = 0; q < 3; q++) { const t = h * [1, .65, .45][q], x = c.x + [0, 1.6, -1.5][q], z = c.z + [0, 1, 1.2][q]; for (let s = 0; s < 4; s++) e.B(x, c.y - 1 + s * t / 4 + t / 8, z, 3 - s * .65, t / 4 + .1, 3 - s * .65, s === 3 ? '#ffffff' : mix(e.T[(q + s) % 3], '#2a90ff', .34), 'snow', q * .5 + s * .2); }
+      e.B(c.x, c.y, c.z, 5.6, 2, 5.6, '#e8f4ff', 'snow', .3);
+    },
+    far(e, x, z, a, k) { const h = e.rr(9, 19); for (let s = 0; s < 4; s++) e.F(x, -2 + s * h / 4 + h / 8, z, 12 - s * 2.7, h / 4 + .1, 10 - s * 2.2, s === 3 ? '#ffffff' : mix(e.T[k % 3], '#2a90ff', .3), 'snow', a + s * .2); },
+    top(e, x, y, z) { e.B(x, y + .3, z, 3.3, .6, 3.4, '#ffffff', 'snow'); for (let q = 0; q < 3; q++) { const t = [3.2, 2, 1.7][q], px = x + [0, 1, -1][q]; e.B(px, y + .4 + t / 2, z, .9, t, .9, '#cfeeff', 'crack', .5, 0, [0, -.3, .3][q]); e.G(px - Math.sin([0, -.3, .3][q]) * t * .5, y + .5 + t, z, .4, .4, .4, '#f4fcff', .785, .785); } },
+    bars: 'icewall'
+  },
+
+  gold: {
+    rim(e, c) {
+      const side = c.role === 'side', h = e.H(c, 2, 1, 1.35, .55);
+      e.box(c, 0, -.2, h / 2 - .6, 1.53, h + 1.2, 1.2, e.T[1], 'brick');
+      e.box(c, 0, -.1, h + .1, 1.56, .22, 1.45, '#ffd84a', 'metal');
+      for (let s = 0; s < 3; s++) e.box(c, Math.sin(c.n * 2.7) * .3, -.3, h + .28 + s * .2, 1.4 - s * .42, .24, 1.2 - s * .36, e.T[(s + c.n) % 3], 'sand', (hash(c.n, s) - .5) * .5);
+      for (let q = 0; q < 3; q++) e.box(c, hash(c.n, q) * 1.2 - .6, .15 + hash(q, c.n) * .3, h + .28, .32, .08, .32, '#fff0a0', 'metal', (hash(q, q + c.n) - .5) * .7);
+      if (c.n % 3 === 0) e.lamp(c, hash(c.n) - .5, -.25, h + .95, .3, .34, .3, ['#ff3a6a', '#3ad8ff', '#8aff8a', '#b88aff'][(c.n / 3) % 4], .785);
+      if (side && c.n % 5 === 1) { e.box(c, 0, .35, h / 2 + .6, .8, h + 1.6, .6, '#c8a060', 'brick'); e.box(c, 0, .35, h + 1.55, 1.1, .3, .95, '#ffd84a', 'metal'); e.box(c, 0, .35, h + 1.9, .5, .4, .5, '#8a5a1a', 'metal'); e.fire(c, 0, .35, h + 2.2, ['#ff8a1f', '#ffd23d'], .9); }
+      if (c.n % 4 === 2 && c.role !== 'south') { e.box(c, 0, .5, h * .5, .7, .7, .1, '#ffd84a', 'metal', .785); e.lamp(c, 0, .57, h * .5, .24, .24, .05, '#ff3a6a', .785); }
+    },
+    back(e, c) {
+      const h = e.rr(4, 7);
+      for (let s = 0; s < 5; s++) e.B(c.x, c.y - .5 + s * h / 5, c.z, 6 - s * 1.1, h / 5 + .25, 6 - s * 1.1, e.T[(s + c.n) % 3], 'sand', s * .35 + c.n);
+      const top = c.y + h - .6;
+      if (c.n % 2) { e.B(c.x, top + .5, c.z, .7, 1.4, .7, '#ffd84a', 'metal'); e.B(c.x, top + 1.7, c.z, 2.2, 1.3, 2.2, '#ffd84a', 'metal'); e.B(c.x, top + 2.45, c.z, 2.6, .3, 2.6, '#c8902a', 'metal'); e.G(c.x, top + 2.9, c.z, .9, .9, .9, '#ff3a6a', .785, .785); }
+      else { e.B(c.x, top + .5, c.z, 2.4, 1.4, 1.6, '#8a5a2a', 'wood', .4); e.B(c.x, top + 1.4, c.z - .5, 2.4, .5, 1.4, '#a87a3a', 'wood', .4, -.6); e.G(c.x, top + 1.25, c.z, 2, .14, 1.2, '#fff0a0', .4); for (const s of [-1, 1]) e.B(c.x + s * 1.2 * Math.cos(.4), top + .5, c.z - s * 1.2 * Math.sin(.4), .2, 1.5, 1.7, '#ffd84a', 'metal', .4); }
+    },
+    far(e, x, z, a, k) { const h = e.rr(5, 13); for (let s = 0; s < 4; s++) e.F(x, -2 + s * h / 4 + h / 8, z, 14 - s * 3, h / 4 + .2, 12 - s * 2.6, ['#a8781a', '#c88a1a', '#d8a02a', '#e8b83a'][s], 'sand', a + s * .2); if (k % 3 === 0) e.FG(x, h - .8, z, 1.3, 1.3, 1.3, '#fff0a0', a); },
+    top(e, x, y, z, s) { e.B(x, y + .3, z, 3.3, .6, 3.4, '#ffd84a', 'metal'); for (let t = 0; t < 3; t++) e.B(x, y + 1 + t * .7, z, 2.6 - t * .7, .75, 2.6 - t * .7, '#e8b83a', 'metal', t * .5); e.G(x, y + 3.6, z, .9, 1.2, .9, s > 0 ? '#ff3a6a' : '#3ad8ff', .785, .2); },
+    bars: 'iron'
+  },
+
+  void: {
+    rim(e, c) {
+      const t = 1.4 + hash(c.n, c.i) * 2.6;
+      e.box(c, 0, -.1, -.55, 1.55, 1.3, 1.45, e.T[c.n % 3], 'brick');
+      e.box(c, 0, -.2, -1.2 - t / 2, 1.1, t, 1, e.T[2], 'brick');
+      e.box(c, 0, -.2, -1.3 - t, .55, .6, .5, e.T[2], 'brick', .785);
+      e.box(c, 0, -.05, .16, 1.55, .14, 1.35, '#e8d8ff', 'stone');
+      if (c.n % 3 === 0) { const h = e.H(c, 1.5, .8, 1, .4); e.box(c, 0, -.15, h / 2 + .2, .24, h, .24, '#e8d8ff', 'stone'); e.lamp(c, 0, -.15, h + .5, .32, .36, .32, c.n % 2 ? '#ffb0e0' : '#c8d8ff', .785); }
+      else if (c.role !== 'south') e.box(c, 0, -.15, .62, 1.5, .1, .1, '#c8b0f0', 'stone');
+    },
+    back(e, c) {
+      const y = c.y + e.rr(-5, 5);
+      e.bob(c.x + (c.ix ? -c.ix * e.rr(2, 6) : 0), y, c.z, c.n, (b, l) => {
+        b.box(0, 0, 0, 3.6, .7, 3.6, '#d8c8f0', 'brick'); b.box(0, -.9, 0, 2.6, 1.2, 2.6, '#8a70c0', 'brick', 0, .4); b.box(0, -2, 0, 1.2, 1.2, 1.2, '#8a70c0', 'brick', 0, .8);
+        if (c.n % 3 === 0) for (let q = 0; q < 6; q++) b.box(-1.4 + q * .7, .5 + q * .55, 0, .75, .4, 1.6, '#e8d8ff', 'brick');
+        else if (c.n % 3 === 1) { for (const s of [-.8, .8]) b.box(s, 1.9, 0, .4, 3.2, .4, '#ffd27a', 'wood'); b.box(0, 3.6, 0, 2.2, .4, .5, '#ffd27a', 'wood'); l.box(0, 1.9, 0, 1.2, 3, .1, '#fff0d8'); }
+        else { b.box(0, 1.4, 0, 1.6, 1.6, 1.6, '#b8a0e0', 'brick', 0, .7, .7); l.box(0, 1.4, .9, .4, .4, .1, '#ffb0e0'); }
+      });
+    },
+    far(e, x, z, a, k) { const y = e.rr(-14, 22), w = e.rr(4, 9); e.F(x, y, z, w, 1.2, w, '#c8b0e8', 'brick', a); e.F(x, y - 2, z, w * .65, 3, w * .65, '#7a60b0', 'brick', a); e.F(x, y - 4.6, z, w * .3, 2.6, w * .3, '#5a4090', 'brick', a); if (k % 3 === 0) e.FG(x, y + 2.4, z, 1.4, 2.6, .2, '#fff0d8', a); },
+    top(e, x, y, z) { for (let q = 0; q < 4; q++) e.B(x, y + .3 + q * .55, z, 2.8 - q * .55, .5, 2.8 - q * .55, q % 2 ? '#b8a0e0' : '#e8d8ff', 'brick', q * .4); e.bob(x, y + 3.6, z, x, (b, l) => l.box(0, 0, 0, .9, .9, .9, '#ffb0e0', 'plain', .785, 0, .785)); },
+    bars: 'veil'
+  }
+};
+
 export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
+  const REALMS = SCENES.map(realmOf);
+  let root = null, T = 0, ground = () => 0, L = null, S = null;
+  const animated = [], emitters = [], gates = [], beacons = [], sockets = [];
+  let vaultLid = null, vaultAt = null, exitLight = null, camp = null;
+  const shared = new Set(Object.values(kit.MATS));
+  const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const clone = (mat, o) => { const m = mat.clone(); m.onBeforeCompile = mat.onBeforeCompile; m.customProgramCacheKey = mat.customProgramCacheKey; Object.assign(m, o); return m; };
+  const one = list => Array.isArray(list) ? list[Math.random() * list.length | 0] : list;
   const rand = (a, b) => a + Math.random() * (b - a);
-  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const smooth = v => { const t = clamp(v, 0, 1); return t * t * (3 - 2 * t); };
-
-  /* ---------- six lands ---------- */
-  const theme = o => ({ wallH: .9, noTorch: true, leaf: true, flame: ['#ffcf4a', '#fff6c8'], ...o });
-  const REALMS = [
-    { name: 'Skyreach Meadows', style: 'meadow', gen: 'realm', open: true, dress: 'meadow', river: true,
-      theme: theme({ water: [.35, .75, 1], sky: '#bfe4ff', brick: [96, 112, 84], floor: [104, 162, 74], light: [.7, .6, .3], base: [1, .97, .88], air: ['#fff7a8', '#ffffff', '#ffd1f0'] }),
-      skyTop: '#2f74d8', sun: '#fff2b8', rock: ['#8d8a92', '#7c7a84', '#9c98a0'], cap: ['#5aa83e', '#6cbc48'], capKind: 'leaf', leaves: ['#3f8f3a', '#55a844', '#74c050', '#2f7a40'], trunk: '#6a4830', roof: ['#b8423a', '#3c5ea8', '#3a8a5c', '#c8862c'], wall: '#e6d6ae', path: '#c8b48c', mountains: ['#8fb4dc', '#6a94c4'],
-      names: ['Hearthwick Village', 'The River Crossing', 'Miller’s Rise', 'Skyreach Gate'], sets: [['house', 'house', 'house', 'well', 'wagon', 'crates', 'tree'], ['tree', 'tree', 'ruin', 'tower', 'rock', 'tree'], ['windmill', 'house', 'hay', 'hay', 'tree', 'crates'], ['statue', 'statue', 'tower', 'tower', 'pillar', 'pillar']] },
-    { name: 'The Elderwood', style: 'forest', gen: 'realm', open: true, dress: 'meadow',
-      theme: theme({ sky: '#a8d4c0', brick: [74, 92, 66], floor: [76, 122, 64], light: [.6, .7, .4], base: [.8, .92, .76], air: ['#d8ff8a', '#fff7a8'] }),
-      skyTop: '#3f7aa0', sun: '#e8ffc0', rock: ['#6f7a68', '#5f6a5c', '#7d8874'], cap: ['#3f8a3a', '#4f9a40'], capKind: 'leaf', leaves: ['#2a6a38', '#3a8442', '#54a04a', '#23583a'], trunk: '#5c3f2a', roof: ['#5a7a3a', '#7a4a2a'], wall: '#c8b890', path: '#a89070', mountains: ['#5a8a80', '#3f6a68'],
-      names: ['The Mossgate', 'Lantern Glade', 'The Sleeping Stones', 'Heart of the Elderwood'], sets: [['bigtree', 'tree', 'tree', 'rock', 'ruin', 'mushroom'], ['tent', 'tree', 'bigtree', 'lamp', 'lamp', 'mushroom'], ['henge', 'rock', 'bigtree', 'ruin', 'mushroom'], ['bigtree', 'bigtree', 'statue', 'statue', 'mushroom', 'mushroom']] },
-    { name: 'The Fallen Kingdom', style: 'kingdom', gen: 'realm', open: true, dress: 'meadow', river: true,
-      theme: theme({ water: [.2, .4, .7], sky: '#e8b4a8', brick: [104, 100, 108], floor: [124, 132, 100], light: [.6, .45, .3], base: [.95, .84, .8], air: ['#ffd9a0'] }),
-      skyTop: '#4a4488', sun: '#ffb070', rock: ['#8c8694', '#7c7684', '#9a94a2'], cap: ['#a29cac', '#8c8696'], capKind: 'brick', leaves: ['#8a6a30', '#a87c34', '#6a7a38'], trunk: '#4a3426', roof: ['#6a3440', '#3a4478'], wall: '#cfc0b0', path: '#948c94', mountains: ['#8a6088', '#66486e'],
-      names: ['The Outer Ward', 'The Broken Moat', 'Courtyard of Kings', 'The Throne Approach'], sets: [['house', 'ruin', 'ruin', 'wagon', 'crates', 'banner'], ['tower', 'ruin', 'banner', 'banner', 'rock'], ['fountain', 'statue', 'statue', 'house', 'ruin', 'banner'], ['tower', 'tower', 'statue', 'statue', 'banner', 'banner']] },
-    { name: 'Crystal Wilds', style: 'crystal', gen: 'realm', open: true, dress: 'shroom', river: true,
-      theme: theme({ water: [.45, .2, 1], sky: '#2a1c5a', brick: [80, 66, 130], floor: [62, 78, 128], flame: ['#3dffd0', '#d0fff0'], light: [.3, .9, .8], base: [.7, .66, 1], air: ['#3dffd0', '#ff6adf', '#8fe4ff'] }),
-      skyTop: '#080620', sun: '#c8b8ff', stars: true, rock: ['#4a3f78', '#3a3064', '#5a4c90'], cap: ['#6a5ab0', '#5a4a9a'], capKind: 'crack', leaves: ['#3dd8c0', '#8a6aff', '#ff6adf', '#5ab0ff'], trunk: '#2c2450', roof: ['#5a3a9a', '#2a6a9a'], wall: '#8a7ac0', path: '#8c80c8', mountains: ['#3a2a72', '#291d54'], crystals: ['#3dffd0', '#8a6aff', '#ff6adf', '#5ac8ff'],
-      names: ['The Glimmer Shelf', 'The Void Rift', 'The Singing Geodes', 'The Prism Crown'], sets: [['crystal', 'crystal', 'rock', 'mushroom', 'mushroom', 'obelisk'], ['crystal', 'crystal', 'obelisk', 'rock'], ['henge', 'crystal', 'crystal', 'mushroom', 'crystal'], ['obelisk', 'obelisk', 'crystal', 'crystal', 'statue', 'statue']] },
-    { name: 'Sunset Dunes', style: 'dunes', gen: 'realm', open: true, dress: 'desert',
-      theme: theme({ sky: '#ffc08a', brick: [176, 116, 76], floor: [220, 168, 104], flame: ['#ff8a1e', '#fff0a0'], light: [.6, .4, .2], base: [1, .86, .72], air: ['#ffd9a0'] }),
-      skyTop: '#7a4a8a', sun: '#ffe0a0', rock: ['#c88e62', '#b47a52', '#d8a476'], cap: ['#e8c088', '#d8ac74'], capKind: 'sand', leaves: ['#5a8a3a', '#6e9c40'], trunk: '#8a6240', roof: ['#a8503a', '#d09040'], wall: '#e0bc88', path: '#c89c68', mountains: ['#b86a70', '#8a4a66'],
-      names: ['The Caravan Rest', 'The Ribcage Road', 'The Sunken Court', 'Steps of the Sun King'], sets: [['tent', 'tent', 'wagon', 'crates', 'palm', 'palm', 'well'], ['ribs', 'ribs', 'ribs', 'ribs', 'rock'], ['ruin', 'ruin', 'pillar', 'pillar', 'fountain', 'palm'], ['obelisk', 'obelisk', 'statue', 'statue', 'pillar', 'pillar']] },
-    { name: 'Frostfall Pass', style: 'tundra', gen: 'realm', open: true, dress: 2,
-      theme: theme({ sky: '#c8e0f4', brick: [130, 158, 190], floor: [198, 214, 232], flame: ['#3db8ff', '#e8fbff'], light: [.4, .6, .9], base: [.86, .9, 1], air: ['#ffffff'] }),
-      skyTop: '#3c5c9c', sun: '#ffffff', rock: ['#7c8ca8', '#6a7a98', '#90a0bc'], cap: ['#f4f8ff', '#e4eefc'], capKind: 'snow', leaves: ['#2c5c58', '#387068', '#24484c'], trunk: '#4a3a34', roof: ['#3a5a8a', '#8a3a44'], wall: '#cfd8e4', path: '#a8b8d0', mountains: ['#9ab4d8', '#7490bc'], crystals: ['#bfe9ff', '#7ad8ff'],
-      names: ['The Lumber Camp', 'The Frozen Ford', 'Vigil of the Fallen', 'The Winter Gate'], sets: [['house', 'house', 'pine', 'pine', 'crates', 'wagon'], ['pine', 'pine', 'rock', 'crystal', 'ruin'], ['statue', 'statue', 'statue', 'ruin', 'crystal', 'pine'], ['tower', 'tower', 'crystal', 'crystal', 'pillar', 'pillar']] }
-  ];
-
-  // footprint in cells; `edge` pieces hug the walls, the rest give cover
-  const SIZE = { house: [4, 4, 1], windmill: [3, 3, 1], tower: [3, 3, 1], bigtree: [3, 3, 1], tree: [2, 2, 1], pine: [2, 2, 1], palm: [1, 1, 1], rock: [2, 2, 0], ruin: [4, 1, 0], well: [2, 2, 0], wagon: [3, 2, 1], crates: [2, 1, 1], hay: [2, 2, 1], statue: [2, 2, 1], pillar: [1, 1, 0], tent: [3, 3, 1], crystal: [2, 2, 1], obelisk: [1, 1, 0], henge: [1, 1, 0], mushroom: [2, 2, 1], lamp: [1, 1, 0], banner: [1, 1, 1], fountain: [3, 3, 0], ribs: [1, 1, 1] };
-  const BANDS = [[46, 57], [31, 43], [16, 28], [3, 13]];
-  const STEP = 1.6;                                  // each area stands this much higher than the one before
 
   /* ---------- planning the ground ---------- */
   function plan(realm, R, N) {
+    const scn = realm.scene, void_ = scn.edge === 'void';
     const g = Array.from({ length: N }, () => Array(N).fill(1));
-    const land = { pits: new Set(), bridges: new Set(), props: new Map(), sets: [] };
     const key = (i, j) => i * N + j, inside = (i, j) => i > 1 && j > 1 && i < N - 2 && j < N - 2;
     const open = (i, j) => { if (inside(i, j)) g[i][j] = 0; };
-    const side = R() < .5 ? 1 : -1;
-    const centres = [0, 1, 2, 3].map(k => ({ i: 30 + [0, -4, 4, 0][k] * side + (R() * 3 - 1 | 0), j: (BANDS[k][0] + BANDS[k][1]) / 2 }));
-    const halves = [12, 13, 13, 11];
-    centres.forEach((c, k) => {
-      const hh = (BANDS[k][1] - BANDS[k][0]) / 2 + .4, hw = halves[k], wob = R() * 6;
-      for (let i = Math.floor(c.i - hw - 2); i <= c.i + hw + 2; i++) for (let j = BANDS[k][0]; j <= BANDS[k][1]; j++) {
-        const dx = (i - c.i) / (hw * (1 + Math.sin(j * .9 + wob) * .07)), dz = (j - c.j) / hh;
-        if (dx ** 4 + dz ** 4 <= 1.12) open(i, j);
-      }
+    const mid = (N - 1) / 2, lean = (R() < .5 ? -1 : 1) * 2, first = R() < .5 ? -1 : 1;
+    const centres = [mid, mid + lean, mid];
+    centres.forEach((ci, k) => {
+      const [j0, j1] = BANDS[k];
+      for (let i = ci - HALF; i <= ci + HALF; i++) for (let j = j0; j <= j1; j++) if (Math.min(i - ci + HALF, ci + HALF - i) + Math.min(j - j0, j1 - j) >= 3) open(i, j);
     });
-    // passes between areas, each with a gate across it
-    const gates = [0, 1, 2].map(k => {
-      const gi = Math.round((centres[k].i + centres[k + 1].i) / 2), top = BANDS[k + 1][1], bottom = BANDS[k][0];
-      for (let i = gi - 2; i <= gi + 2; i++) for (let j = top - 1; j <= bottom + 1; j++) open(i, j);
-      const b = bottom - 2;                          // the two rows that shut
-      for (let j = b; j <= b + 1; j++) for (const i of [gi - 4, gi - 3, gi + 3, gi + 4]) if (inside(i, j)) g[i][j] = 1;
-      const cells = [];
-      for (let i = gi - 2; i <= gi + 2; i++) for (let j = b; j <= b + 1; j++) cells.push([i, j]);
-      return { k, i: gi, j: b, cells, x: toWorld(gi), z: toWorld(b) + .75 };
+    // the two passes, each with a barrier across it
+    const gateList = [0, 1].map(k => {
+      const i = Math.round((centres[k] + centres[k + 1]) / 2), j = BANDS[k + 1][1] + 1, cells = [];
+      for (let a = i - 2; a <= i + 2; a++) for (let b = j - 1; b <= j + 2; b++) { open(a, b); if (b === j || b === j + 1) cells.push([a, b]); }
+      return { k, i, j, cells, x: toWorld(i), z: toWorld(j) + .75 };
     });
-    // a hidden side path off each of the first three areas
+    // one side path off each arena, to a round clearing
     const nooks = [0, 1, 2].map(k => {
-      const c = centres[k], s = k === 0 ? -side : c.i < 30 ? 1 : -1;
-      const ni = clamp(c.i + s * (halves[k] + 7), 7, N - 8), nj = Math.round(c.j + (k === 1 ? -1 : 1));
-      for (let i = Math.min(c.i + s * (halves[k] - 3), ni); i <= Math.max(c.i + s * (halves[k] - 3), ni); i++) for (let j = nj - 1; j <= nj + 1; j++) open(i, j);
-      for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) if (a * a + b * b <= 19) open(ni + a, nj + b);
-      return { k, i: ni, j: nj, side: s };
+      const side = k === 1 ? -first : first, ci = centres[k], i = clamp(ci + side * 21, 6, N - 7), j = NOOK_ROWS[k];
+      for (let a = Math.min(ci + side * 12, i); a <= Math.max(ci + side * 12, i); a++) for (let b = j - 1; b <= j + 1; b++) open(a, b);
+      for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) if (a * a + b * b <= 19) open(i + a, j + b);
+      return { k, i, j, side };
     });
-    const start = [centres[0].i, 55], exit = [centres[3].i, 6];
-    // the route through, and the clear lane nothing is ever built on
-    const route = [start];
-    gates.forEach((gate, k) => route.push([Math.round((route.at(-1)[0] + gate.i) / 2), Math.round(centres[k].j)], [gate.i, gate.j + 3], [gate.i, gate.j - 2]));
-    route.push([centres[3].i, Math.round(centres[3].j)], exit);
-    const lane = new Set();
-    for (let s = 0; s < route.length - 1; s++) {
-      const [a, b] = route[s], [c, d] = route[s + 1], steps = Math.max(Math.abs(c - a), Math.abs(d - b)) * 2 + 1;
-      for (let t = 0; t <= steps; t++) { const i = Math.round(a + (c - a) * t / steps), j = Math.round(b + (d - b) * t / steps); for (let x = -2; x <= 2; x++) for (let y = -2; y <= 2; y++) lane.add(key(i + x, j + y)); }
-    }
-    // water or a rift cutting across the second area, crossed by bridges
-    if (realm.river) {
-      const c = centres[1], at = i => Math.round(c.j + Math.sin(i * .35) * 1.2);
-      const spans = [];
-      for (let i = 2; i < N - 2; i++) for (let w = -1; w <= 1; w++) { const j = at(i) + w; if (g[i][j] === 0 && Math.abs(i - c.i) <= halves[1] + 1) { if (lane.has(key(i, j))) spans.push([i, j]); else { g[i][j] = 1; land.pits.add(key(i, j)); } } }
-      for (const [i, j] of spans) land.bridges.add(key(i, j));
-      const s = R() < .5 ? -1 : 1;                   // a second, narrower crossing off the main road
-      for (let i = c.i + s * 9; i <= c.i + s * 9 + 1; i++) for (let w = -2; w <= 2; w++) { const k2 = key(i, at(i) + w); if (land.pits.delete(k2)) { g[i][at(i) + w] = 0; land.bridges.add(k2); } }
-    }
-    // set pieces
-    const taken = new Set();
-    const gateZone = (i, j) => gates.some(q => Math.abs(i - q.i) <= 5 && j >= q.j - 3 && j <= q.j + 4);
-    centres.forEach((c, k) => {
-      for (const kind of realm.sets[k]) {
-        const [w, h, edge] = SIZE[kind];
-        for (let tries = 0; tries < 260; tries++) {
-          const i = Math.round(c.i + (R() * 2 - 1) * halves[k]), j = Math.round(BANDS[k][0] + R() * (BANDS[k][1] - BANDS[k][0]));
-          let fits = inside(i, j) && inside(i + w - 1, j + h - 1), walls = 0;
-          for (let a = -1; a <= w && fits; a++) for (let b = -1; b <= h && fits; b++) {
-            const x = i + a, y = j + b, k2 = key(x, y), core = a >= 0 && b >= 0 && a < w && b < h;
-            if (core && (g[x]?.[y] !== 0 || lane.has(k2) || taken.has(k2) || land.bridges.has(k2) || gateZone(x, y))) fits = false;
-            else if (!core && (taken.has(k2) || land.bridges.has(k2))) fits = false;
-            else if (!core && g[x]?.[y] === 1) walls++;
-          }
-          if (!fits || (edge && tries < 200 && !walls)) continue;
-          for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) { g[i + a][j + b] = 1; taken.add(key(i + a, j + b)); }
-          land.sets.push({ kind, i, j, w, h, k });
-          break;
-        }
+    const start = [centres[0], 53], exit = [centres[2], 9];
+    // alcoves in the side walls, mirrored, where the motifs stand
+    const bay = new Set(), alcoves = [];
+    centres.forEach((ci, k) => MOTIF_ROWS[k].forEach((j, m) => {
+      for (const side of [-1, 1]) {
+        for (let d = -3; d <= 4; d++) for (let b = j - 2; b <= j + 2; b++) { const a = ci + side * (HALF + d); if (inside(a, b) && g[a][b]) bay.add(key(a, b)); }
+        alcoves.push({ k, i: ci + side * HALF, j, side, index: k * 2 + m });
       }
-    });
-    // everything you cannot walk on is drawn here, not by the engine
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (g[i][j] && !land.pits.has(key(i, j))) land.props.set(key(i, j), 3);
-    const zb = gates.map(q => q.z);
-    const terrain = (x, z) => {
-      let h = .2 + Math.sin(x * .31 + z * .13) * .1 + Math.cos(z * .27 - x * .11) * .1;
-      for (const b of zb) h += STEP * smooth((b + 4.5 - z) / 9);
-      return h;
-    };
-    // where each area's monsters stand and its objective sits
-    const kinds = ['hunt', 'nests', 'seal', 'cages'];
-    for (let a = 3; a > 0; a--) { const b = R() * (a + 1) | 0; [kinds[a], kinds[b]] = [kinds[b], kinds[a]]; }
-    const areas = centres.map((c, k) => {
-      const cells = [];
-      for (let i = 2; i < N - 2; i++) for (let j = BANDS[k][0]; j <= BANDS[k][1]; j++) if (!g[i][j] && !land.bridges.has(key(i, j)) && Math.abs(i - c.i) <= halves[k] + 1 && !gateZone(i, j) && Math.hypot(i - start[0], j - start[1]) > 7) cells.push([i, j]);
+    }));
+    // the goblins' stew cart, just off the start
+    camp = null;
+    const campCells = [];
+    for (let a = start[0] - 8; a <= start[0] - 6; a++) for (let b = 48; b <= 49; b++) { g[a][b] = 1; campCells.push([a, b]); }
+    const zb = gateList.map(q => q.z);
+    const terrain = (x, z) => STEP * (smooth((zb[0] + 3 - z) / 6) + smooth((zb[1] + 3 - z) / 6));
+    const walk = (i, j) => i >= 0 && j >= 0 && i < N && j < N && !g[i][j];
+    const solidGround = (i, j) => walk(i, j) || bay.has(key(i, j));
+    const nearGround = (i, j, d) => { for (let a = -d; a <= d; a++) for (let b = -d; b <= d; b++) if (solidGround(i + a, j + b)) return true; return false; };
+    const land = { pits: new Set(), bridges: new Set(), props: new Map() };
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      if (!g[i][j]) continue;
+      const rim = bay.has(key(i, j)) || nearGround(i, j, 1);
+      if (rim) land.props.set(key(i, j), .3);                   // kept low so the camera never dives to clear scenery
+      else if (scn.sea) land.pits.add(key(i, j));
+      else if (!void_) land.props.set(key(i, j), .3);
+    }
+    const gateZone = (i, j) => gateList.some(q => Math.abs(i - q.i) <= 4 && j >= q.j - 3 && j <= q.j + 4);
+    const roomy = ([i, j]) => [-1, 0, 1].every(a => [-1, 0, 1].every(b => !g[i + a][j + b]));
+    const areas = centres.map((ci, k) => {
+      const [j0, j1] = BANDS[k], cj = Math.round((j0 + j1) / 2), cells = [];
+      for (let i = ci - HALF; i <= ci + HALF; i++) for (let j = j0; j <= j1; j++) {
+        if (g[i][j] || gateZone(i, j) || Math.hypot(i - start[0], j - start[1]) <= 7 || Math.hypot(i - exit[0], j - exit[1]) <= 4 || Math.hypot(i - start[0] + 7, j - 48.5) <= 3) continue;
+        cells.push([i, j]);
+      }
       for (let a = cells.length - 1; a > 0; a--) { const b = R() * (a + 1) | 0; [cells[a], cells[b]] = [cells[b], cells[a]]; }
-      const points = [];
-      for (const p of cells) { if (points.length === 3) break; if (points.every(q => Math.hypot(q[0] - p[0], q[1] - p[1]) > 7) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => !g[p[0] + x][p[1] + y])) points.push(p); }
-      while (points.length < 3) points.push(cells[points.length] ?? [c.i, Math.round(c.j)]);
-      const middle = cells.reduce((best, p) => Math.hypot(p[0] - c.i, p[1] - c.j) < Math.hypot(best[0] - c.i, best[1] - c.j) ? p : best, cells[0]);
-      return { k, name: realm.names[k], kind: k === 3 ? 'champion' : kinds[k], cells, points, middle, ci: c.i, cj: c.j };
+      const clear = cells.filter(roomy), spaced = (count, gap, from = clear) => { const list = []; for (const p of from) { if (list.length >= count) break; if (list.every(q => Math.hypot(q[0] - p[0], q[1] - p[1]) >= gap)) list.push(p); } return list; };
+      let points = spaced(3, 8);
+      if (points.length < 3) points = spaced(3, 5);
+      return { k, cells, points, slots: spaced(18, 3.2), middle: [ci, cj], box: { i0: ci - HALF, i1: ci + HALF, j0, j1 }, ci, cj };
     });
     const spots = areas.flatMap(a => a.cells.slice(8, 20));
-    return { g, start, exit, hazards: [], spots, land, terrain, areas, gates, nooks, route, lane, N };
+    return { g, start, exit, hazards: [], spots, land, terrain, N, areas, gates: gateList, nooks, alcoves, bay, camp: campCells };
   }
 
-  /* ---------- building it ---------- */
-  let root = null, t = 0, ground = () => 0, wind = { value: 0 };
-  const animated = [], gateViews = [], beacons = [], sockets = [];
-  let vaultDoor = null;
-  const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-  const smoke = (x, y, z, c = ['#d8d0d8', '#a8a0ac'], rate = 2.4) => animated.push(dt => { if (Math.random() < dt * rate) emit(x + rand(-.2, .2), y, z + rand(-.2, .2), c, { n: 1, speed: .25, up: 1, g: -.5, life: 2.6, size: .3 }); });
-  const flame = (x, y, z, c = ['#ff5a1f', '#ffb02e', '#ffe08a'], big = 1) => animated.push(dt => { if (Math.random() < dt * 14 * big) emit(x + rand(-.15, .15) * big, y, z + rand(-.15, .15) * big, c, { n: 1, speed: .2, up: 1.6, g: -1.4, life: .55, size: .15 * big }); });
+  /* ---------- emitters (fire, smoke, sparks): only the ones in view spend particles ---------- */
+  const emitter = (x, y, z, rate, life, fn) => emitters.push({ x, y, z, rate, life, fn });
+  const fire = (x, y, z, colors, big = 1) => emitter(x, y, z, 9 * Math.min(2.5, .4 + big * .6), .6, () => emit(x + rand(-.14, .14) * big, y, z + rand(-.14, .14) * big, one(colors), { n: 1, speed: .2 * big, up: 1.3 + big * .25, g: -1.4, life: .5 + big * .05, size: .1 + .07 * Math.min(8, big) }));
+  const smoke = (x, y, z, colors, rate = 2) => emitter(x, y, z, rate, 2.6, () => emit(x + rand(-.25, .25), y, z + rand(-.25, .25), one(colors), { n: 1, speed: .25, up: 1.1, g: -.5, life: 2.6, size: .22 + rate * .07 }));
+  const sparkle = (x, y, z, spread, colors, rate, up = .4) => emitter(x, y, z, Math.min(30, rate), 1.3, () => emit(x + rand(-spread, spread), y + rand(-spread, spread) * .4, z + rand(-spread, spread) * .4, one(colors), { n: 1, speed: .2, up, g: 0, life: up < -3 ? .9 : 1.4, size: .11 + Math.min(.12, spread * .012) }));
+  const drip = (x, y, z, color) => emitter(x, y, z, .9, .9, () => emit(x, y, z, color, { n: 1, speed: 0, up: 0, g: 9, life: .8, size: .2 }));
+  const burst = (x, y, z, colors, count, speed = 5, up = 3) => emit(x, y, z, colors, { n: count, speed, up, life: 1, size: count > 1 ? .26 : .5 });
 
+  /* ---------- building ---------- */
   function build(layout, realm, R) {
     clear();
+    S = realm.scene; L = layout; T = 0;
     root = new THREE.Group(); scene.add(root);
-    const N = layout.N, { g: cells, land, gates, areas, nooks } = layout;
     ground = layout.terrain;
-    const key = (i, j) => i * N + j;
-    const pick = a => a[R() * a.length | 0], rr = (a, b) => a + R() * (b - a);
-    // a few big meshes: one per stretch of the map so the hidden ones are skipped
-    const chunks = Array.from({ length: 5 }, () => kit.builder(1)), lamps = kit.builder(1), far = kit.builder(.25);
-    const at = z => chunks[clamp(Math.floor((z + 46) / 18.5), 0, 4)];
-    const B = (x, y, z, w, h, d, c, k = 'plain', ry = 0, rx = 0, rz = 0) => at(z).box(x, y, z, w, h, d, c, k, rx, ry, rz, 0);
-    const L = (x, y, z, w, h, d, c, ry = 0, rx = 0, rz = 0) => lamps.box(x, y, z, w, h, d, c, 'plain', rx, ry, rz);
-    const walkable = (i, j) => i >= 0 && j >= 0 && i < N && j < N && (!cells[i][j] || land.bridges.has(key(i, j)));
-    const built = new Set();
-    for (const s of land.sets) for (let a = 0; a < s.w; a++) for (let b = 0; b < s.h; b++) built.add(key(s.i + a, s.j + b));
-    const style = realm.style;
+    const N = layout.N, { g: cells, land, bay, nooks, areas } = layout, key = (i, j) => i * N + j;
+    const rr = (a, b) => a + R() * (b - a), pick = a => a[R() * a.length | 0];
+    const walk = (i, j) => i >= 0 && j >= 0 && i < N && j < N && !cells[i][j];
+    const floorish = (i, j) => walk(i, j) || bay.has(key(i, j));
 
-    /* cliffs, ramparts and forests that hem the route in */
-    const cliff = (x, z, base, top, snug) => {
-      const tall = top - base, n = Math.max(1, Math.round(tall / 1.7));
-      let y = base;
-      for (let s = 0; s < n; s++) {
-        const h = tall / n, w = 1.62 + rr(-.08, .34) - (snug ? .1 : 0) - s * .07;
-        B(x + rr(-.14, .14), y + h / 2, z + rr(-.14, .14), w, h + .06, w, pick(realm.rock), style === 'kingdom' ? 'brick' : style === 'crystal' ? 'crack' : 'stone', rr(-.14, .14));
-        y += h;
-      }
-      B(x, y + .14, z, 1.66, .3, 1.66, pick(realm.cap), realm.capKind, rr(-.08, .08));
-      if (style === 'kingdom') { if (R() < .55) B(x, y + .65, z, .8, .75, .8, pick(realm.rock), 'brick'); return y; }
-      if (R() < .3) B(x + rr(-.4, .4), y + .5, z + rr(-.4, .4), .5, .42, .5, pick(realm.rock), 'stone', rr(0, 1.5), rr(-.2, .2));
-      if ((style === 'meadow' || style === 'forest') && R() < .4) for (let v = 0; v < 3; v++) { const len = rr(.4, 1.3); B(x + rr(-.7, .7), y - len / 2, z + .86, .14, len, .05, pick(realm.leaves), 'leaf'); }
-      if (style === 'tundra' && R() < .4) for (let v = 0; v < 3; v++) { const len = rr(.3, .9); B(x + rr(-.7, .7), y - len / 2, z + .86, .13, len, .13, '#d8f0ff', 'snow'); }
-      if (style === 'crystal' && R() < .22) crystal(x + rr(-.3, .3), y + .2, z + rr(-.3, .3), rr(.5, 1.6));
-      return y;
-    };
-    function crystal(x, y, z, size, hue = pick(realm.crystals ?? ['#8ad8ff'])) {
-      L(x, y + size * .5, z, size * .26, size, size * .26, hue, rr(0, 1.5), rr(-.14, .14), rr(-.14, .14));
-      L(x, y + size * 1.06, z, size * .14, size * .2, size * .14, '#ffffff', .78);
-      for (let k = 0; k < 2; k++) { const a = rr(0, 6.28); L(x + Math.sin(a) * size * .25, y + size * .26, z + Math.cos(a) * size * .25, size * .14, size * .55, size * .14, hue, a, Math.cos(a) * .5, -Math.sin(a) * .5); }
-    }
-    const tree = (x, y, z, size = 1) => {
-      const h = 3.4 * size;
-      B(x, y + h * .35, z, .72 * size, h * .72, .72 * size, realm.trunk, 'bark', rr(0, 1.5), rr(-.05, .05), rr(-.05, .05));
-      B(x, y + h * .82, z, .46 * size, h * .42, .46 * size, realm.trunk, 'bark', rr(0, 1.5), rr(-.12, .12), rr(-.12, .12));
-      for (let k = 0; k < 4; k++) { const a = k * 1.57 + rr(-.3, .3); B(x + Math.sin(a) * .5 * size, y + .16, z + Math.cos(a) * .5 * size, .24 * size, .32 * size, .66 * size, realm.trunk, 'bark', a, .25); }
-      for (let k = 0; k < 2; k++) { const a = rr(0, 6.28); B(x + Math.sin(a) * .7 * size, y + h * .74, z + Math.cos(a) * .7 * size, .2 * size, .2 * size, 1.3 * size, realm.trunk, 'bark', a, -.45); }
-      B(x, y + h * 1.1, z, 2.5 * size, 1.15 * size, 2.5 * size, realm.leaves[0], 'leaf', rr(0, 1.5));
-      for (let k = 0; k < 7; k++) { const a = k * .9 + rr(0, .5), d = rr(.6, 1.45) * size, w = rr(.9, 1.6) * size; B(x + Math.sin(a) * d, y + h * rr(.92, 1.34), z + Math.cos(a) * d, w, w * .72, w, pick(realm.leaves), 'leaf', rr(0, 1.5), rr(-.15, .15), rr(-.15, .15)); }
-      B(x, y + h * 1.46, z, 1.25 * size, .7 * size, 1.25 * size, realm.leaves[2] ?? realm.leaves[0], 'leaf', rr(0, 1.5));
-    };
-    const pine = (x, y, z, size = 1) => {
-      B(x, y + .7 * size, z, .46 * size, 1.5 * size, .46 * size, realm.trunk, 'bark');
-      for (let k = 0; k < 5; k++) { const w = (2.3 - k * .42) * size, ry = k * .5 + rr(0, .4); B(x, y + (1.3 + k * .62) * size, z, w, .5 * size, w, pick(realm.leaves), 'leaf', ry); B(x, y + (1.6 + k * .62) * size, z, w * .66, .12 * size, w * .66, '#eef6ff', 'snow', ry); }
-      B(x, y + 4.5 * size, z, .26 * size, .55 * size, .26 * size, '#eef6ff', 'snow', .78);
-    };
-    const colossal = (x, y, z, h) => {
-      B(x, y + h / 2 - 1, z, 2.3, h, 2.3, realm.trunk, 'bark', rr(0, 1.5));
-      B(x, y + h / 2 - 1, z, 2.0, h, 2.0, realm.trunk, 'bark', rr(0, 1.5) + .78);
-      for (let k = 0; k < 5; k++) { const a = k * 1.26 + rr(0, .5); B(x + Math.sin(a) * 1.5, y + .4, z + Math.cos(a) * 1.5, .7, 1.1, 2, realm.trunk, 'bark', a, .3); B(x + Math.sin(a) * 1.05, y + 2, z + Math.cos(a) * 1.05, .45, 2.8, .45, realm.trunk, 'bark', a, -Math.cos(a) * 0); }
-      for (let k = 0; k < 7; k++) { const a = rr(0, 6.28), d = rr(0, 3.8), w = rr(3, 5.6); B(x + Math.sin(a) * d, y + h - 2 + rr(-1, 3), z + Math.cos(a) * d, w, rr(1.4, 2.6), w, pick(realm.leaves), 'leaf', rr(0, 1.5)); }
-      if (R() < .5) { const a = rr(0, 6.28), len = rr(2, 5); B(x + Math.sin(a) * 2.6, y + h - 3 - len / 2, z + Math.cos(a) * 2.6, .1, len, .1, '#4a8a3a', 'leaf'); L(x + Math.sin(a) * 2.6, y + h - 3 - len, z + Math.cos(a) * 2.6, .28, .34, .28, '#ffe88a'); }
-    };
+    const chunks = Array.from({ length: 4 }, () => ({ lit: kit.builder(1), glow: kit.builder(1) }));
+    const at = z => chunks[clamp(Math.floor((z + 45) / 22.5), 0, 3)];
+    const far = kit.builder(.3), farGlow = kit.builder(.3);
+    const B = (x, y, z, w, h, d, c, kind = 'plain', ry = 0, rx = 0, rz = 0) => at(z).lit.box(x, y, z, w, h, d, c, kind, rx, ry, rz);
+    const G = (x, y, z, w, h, d, c, ry = 0, rx = 0, rz = 0) => at(z).glow.box(x, y, z, w, h, d, c, 'plain', rx, ry, rz);
 
-    const near = (i, j, d) => { for (let a = -d; a <= d; a++) for (let b = -d; b <= d; b++) if (walkable(i + a, j + b)) return true; return false; };
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-      const k2 = key(i, j);
-      if (!cells[i][j] || land.pits.has(k2) || built.has(k2)) continue;
-      const x = toWorld(i), z = toWorld(j), y = ground(x, z);
-      if (near(i, j, 1)) {
-        const northWall = walkable(i, j + 1) || walkable(i - 1, j + 1) || walkable(i + 1, j + 1), southWall = walkable(i, j - 1);
-        if (gates.some(q => Math.abs(i - q.i) === 3 && (j === q.j || j === q.j + 1))) continue;           // the gatehouse stands here
-        const h = southWall && !northWall ? rr(.7, 1.3) : northWall ? rr(3.4, 5) : rr(2.2, 3.8);
-        cliff(x, z, -1.5, y + h, false);
-      } else if (near(i, j, 3)) {
-        const south = walkable(i, j - 2) || walkable(i, j - 3);
-        if (south || (i + j * 3) % 4) { if (R() < (south ? .35 : .5)) cliff(x, z, -1.5, y + (south ? rr(.5, 1.4) : rr(3.5, 7)), true); continue; }
-        cliff(x, z, -1.5, y + rr(1.5, 3), true);
-        if (style === 'forest') colossal(x, y + 1.5, z, rr(10, 16));
-        else if (style === 'meadow') tree(x, y + 2, z, rr(1, 1.7));
-        else if (style === 'tundra') pine(x, y + 2, z, rr(1, 1.7));
-        else if (style === 'crystal') crystal(x, y + 2, z, rr(3, 8));
-        else if (style === 'kingdom' && R() < .3) { const h = rr(6, 9); B(x, y + h / 2, z, 2.6, h, 2.6, pick(realm.rock), 'brick'); for (let s = 0; s < 4; s++) B(x, y + h + .4 + s * .7, z, 3.2 - s * .8, .75, 3.2 - s * .8, pick(realm.roof), 'roof'); L(x, y + h * .65, z + 1.33, .4, .8, .06, '#ffcf6a'); }
-        else if (style === 'dunes') cliff(x, z, -1.5, y + rr(3, 9), true);
-      } else if ((i * 7 + j * 13) % 11 === 0) {       // thinning scenery further out
-        const h = rr(2, 6);
-        if (style === 'forest') colossal(x, y - .5, z, rr(9, 15));
-        else if (style === 'meadow' || style === 'kingdom') { B(x, y + .2, z, 3.4, 1.4, 3.4, pick(realm.cap), 'leaf'); tree(x, y + .8, z, rr(1.1, 1.8)); }
-        else if (style === 'tundra') pine(x, y, z, rr(1.2, 2.2));
-        else if (style === 'crystal') crystal(x, y, z, h * 1.3);
-        else { B(x, y + h / 2 - .5, z, rr(2.5, 4), h, rr(2.5, 4), pick(realm.rock), 'stone', rr(0, 1.5)); B(x, y + h - .3, z, 2, .5, 2, pick(realm.cap), realm.capKind); }
-      }
-    }
-    // the world carries on beyond the grid, standing on solid ground
-    for (let k = 0; k < 130; k++) {
-      const a = k / 130 * 6.283 + rr(-.02, .02), d = rr(52, 70), x = Math.sin(a) * d, z = Math.cos(a) * d, h = rr(3, 9) * (Math.cos(a) > .5 ? .4 : 1), w = rr(4, 8);
-      far.box(x, h / 2 - 2, z, w, h + 2, w, pick(realm.rock), 'stone', 0, a);
-      far.box(x, h + .3, z, w * 1.04, .8, w * 1.04, pick(realm.cap), realm.capKind, 0, a);
-      if (style === 'forest' || style === 'meadow' || style === 'tundra') far.box(x, h + 2.2, z, w * .6, rr(2, 4.5), w * .6, pick(realm.leaves), 'leaf', 0, a + .7);
-    }
-
-    /* ---------- set pieces ---------- */
-    const windows = (x, y, z, face, c = '#ffd27a') => {      // a framed, lit window on a wall facing +z (0), -z (2), ±x (1, 3)
-      const ry = face * 1.5708, dx = Math.sin(ry), dz = Math.cos(ry), sx = Math.cos(ry), sz = -Math.sin(ry);
-      L(x, y, z, .62, .7, .08, c, ry);
-      B(x + dx * .05, y, z + dz * .05, .07, .74, .04, '#5a3a22', 'wood', ry); B(x + dx * .05, y, z + dz * .05, .66, .07, .04, '#5a3a22', 'wood', ry);
-      for (const s of [-1, 1]) B(x + sx * s * .5, y, z + sz * s * .5, .24, .78, .08, '#7a4a2a', 'wood', ry);
-      B(x + dx * .08, y - .45, z + dz * .08, .9, .14, .22, '#6a4228', 'wood', ry);
-      for (let f = -1; f <= 1; f++) B(x + sx * f * .24 + dx * .12, y - .33, z + sz * f * .24 + dz * .12, .13, .13, .13, ['#ff5a7a', '#ffd23d', '#b88aff'][(f + 1) % 3], 'leaf');
-    };
-    const PIECES = {
-      house(x, y, z, s) {
-        const wall = realm.wall, roof = pick(realm.roof), w = 4.6, d = 4;
-        B(x, y + .2, z, w + .5, .9, d + .5, pick(realm.rock), 'stone');
-        B(x, y + 1.75, z, w, 2.3, d, wall, 'cloth');
-        for (const [px, pz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B(x + px * w / 2, y + 1.75, z + pz * d / 2, .26, 2.4, .26, '#6a4228', 'wood');
-        for (const pz of [-1, 1]) { B(x, y + 2.9, z + pz * d / 2, w + .2, .22, .22, '#6a4228', 'wood'); B(x, y + .75, z + pz * d / 2, w + .2, .16, .2, '#6a4228', 'wood'); for (const px of [-1, 1]) B(x + px * w * .36, y + 1.8, z + pz * (d / 2 + .02), .14, 2.3, .08, '#6a4228', 'wood', 0, 0, px * .62); }
-        B(x - .2, y + 1.55, z + d / 2 + .03, 1, 1.8, .14, '#5a3420', 'wood'); B(x - .2, y + 2.55, z + d / 2 + .06, 1.24, .2, .18, '#6a4228', 'wood'); L(x + .12, y + 1.5, z + d / 2 + .13, .09, .09, .06, '#ffd23d');
-        B(x - .2, y + .5, z + d / 2 + .45, 1.3, .24, .6, pick(realm.rock), 'stone');
-        windows(x + 1.45, y + 1.8, z + d / 2 + .05, 0); windows(x + w / 2 + .05, y + 1.8, z, 1); windows(x - w / 2 - .05, y + 1.8, z, 3);
-        const steps = 6;
-        for (let k = 0; k < steps; k++) { const run = (d + 1.1) * (1 - k / steps); B(x, y + 3.12 + k * .36, z, w + .7, .4, run, k % 2 ? roof : new THREE.Color(roof).multiplyScalar(.84).getStyle(), 'roof'); for (const px of [-1, 1]) if (run > .8) B(x + px * w / 2, y + 3.12 + k * .36, z, .12, .36, run - .7, wall, 'cloth'); }
-        B(x, y + 3.12 + steps * .36, z, w + .9, .2, .3, '#4a2c1a', 'wood');
-        if (style === 'tundra') B(x, y + 3.4 + steps * .36, z, w + .4, .16, .9, '#f4f8ff', 'snow');
-        B(x + 1.3, y + 4.6, z - .8, .6, 1.9, .6, '#8a6a60', 'brick'); B(x + 1.3, y + 5.6, z - .8, .76, .2, .76, pick(realm.rock), 'stone'); smoke(x + 1.3, y + 5.9, z - .8);
-        for (const [bx, bz] of [[-2.7, 1.5], [-2.8, .6]]) { B(x + bx, y + .55, z + bz, .66, .9, .66, '#8a5a2b', 'wood', .5); B(x + bx, y + .8, z + bz, .72, .1, .72, '#5a5a66', 'metal', .5); }
-        B(x + 2.7, y + .8, z + 1.3, .14, 1.6, .14, '#4a3426', 'wood'); L(x + 2.7, y + 1.75, z + 1.3, .3, .36, .3, '#ffd27a');
-      },
-      windmill(x, y, z) {
-        for (let k = 0; k < 7; k++) { const w = 3.8 - k * .26; B(x, y + .6 + k * 1.05, z, w, 1.1, w, k % 2 ? '#d8cdb0' : '#cabf9e', 'brick'); }
-        for (let k = 0; k < 5; k++) { const w = 2.9 - k * .56; B(x, y + 8 + k * .42, z, w, .46, w, pick(realm.roof), 'roof'); }
-        B(x, y + 1.1, z + 1.95, 1, 2, .14, '#5a3420', 'wood'); windows(x, y + 4, z + 1.55, 0);
-        const sails = new THREE.Group(), s = kit.builder(1);
-        for (let k = 0; k < 4; k++) { const a = k * 1.5708, c = Math.cos(a), n = Math.sin(a); s.box(c * 2.5, n * 2.5, 0, 5, .2, .16, '#6a4228', 'wood', 0, 0, a); s.box(c * 3 - n * .5, n * 3 + c * .5, 0, 3.6, .95, .05, '#f4f0e0', 'cloth', 0, 0, a); for (let q = 0; q < 4; q++) s.box(c * (1.6 + q) - n * .5, n * (1.6 + q) + c * .5, .05, .07, .95, .07, '#6a4228', 'wood', 0, 0, a); }
-        s.box(0, 0, .15, .6, .6, .5, '#4a3426', 'wood'); s.mesh(sails, kit.MATS.world); sails.position.set(x, y + 7.2, z + 2.2); root.add(sails); animated.push(dt => sails.rotation.z += dt * .6);
-      },
-      tower(x, y, z, s) {
-        const stone = pick(realm.rock), h = rr(7, 9.5);
-        B(x, y + .3, z, 4.2, 1, 4.2, stone, 'stone');
-        B(x, y + h / 2, z, 3.2, h, 3.2, stone, 'brick'); B(x, y + h / 2, z, 2.9, h - .1, 2.9, stone, 'brick', .785);
-        B(x, y + h + .2, z, 4, .5, 4, realm.cap.at(-1), 'stone');
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (a || b) B(x + a * 1.65, y + h + .8, z + b * 1.65, .62, .75, .62, stone, 'brick');
-        const roof = pick(realm.roof);
-        for (let k = 0; k < 5; k++) { const w = 3 - k * .56; B(x, y + h + 1 + k * .55, z, w, .6, w, roof, 'roof', k * .12); }
-        B(x, y + h + 4.3, z, .12, 1.6, .12, '#4a3426', 'wood'); L(x + .55, y + h + 4.7, z, 1, .6, .05, '#ffd23d');
-        for (const hy of [h * .4, h * .72]) { windows(x, y + hy, z + 1.66, 0); L(x - 1.66, y + hy, z, .06, .8, .36, '#ffcf6a'); L(x + 1.66, y + hy, z, .06, .8, .36, '#ffcf6a'); }
-        B(x, y + 1, z + 1.66, 1.1, 1.9, .14, '#4a2c1a', 'wood');
-      },
-      tree(x, y, z) { tree(x, y - .2, z, rr(1.15, 1.45)); },
-      pine(x, y, z) { pine(x, y - .2, z, rr(1.1, 1.5)); },
-      bigtree(x, y, z) { colossal(x, y, z, rr(11, 15)); for (let k = 0; k < 6; k++) { const a = rr(0, 6.28); B(x + Math.sin(a) * 1.9, y + .3, z + Math.cos(a) * 1.9, .7, .5, .7, pick(realm.leaves), 'leaf', a); } },
-      palm(x, y, z) {
-        let px = x, pz = z; const lean = rr(0, 6.28);
-        for (let k = 0; k < 6; k++) { px += Math.sin(lean) * .09 * k / 2; pz += Math.cos(lean) * .09 * k / 2; B(px, y + .35 + k * .62, pz, .44 - k * .03, .68, .44 - k * .03, realm.trunk, 'bark', k * .4); }
-        for (let k = 0; k < 7; k++) { const a = k / 7 * 6.283; B(px + Math.sin(a) * .8, y + 4.15, pz + Math.cos(a) * .8, .42, .1, 1.5, pick(realm.leaves), 'leaf', a, .28); B(px + Math.sin(a) * 1.8, y + 3.75, pz + Math.cos(a) * 1.8, .3, .08, 1, pick(realm.leaves), 'leaf', a, .65); }
-        for (let k = 0; k < 3; k++) B(px + Math.sin(k * 2.1) * .28, y + 3.85, pz + Math.cos(k * 2.1) * .28, .28, .3, .28, '#8a5a2b', 'wood');
-      },
-      rock(x, y, z) {
-        B(x, y + .65, z, 2.3, 1.6, 2.1, pick(realm.rock), 'stone', rr(-.4, .4), rr(-.08, .08), rr(-.08, .08));
-        B(x + rr(-.5, .5), y + 1.6, z + rr(-.5, .5), 1.3, .9, 1.3, pick(realm.rock), 'stone', rr(0, 1.5), rr(-.15, .15));
-        B(x + rr(-1, 1), y + .25, z + 1.1, .7, .6, .6, pick(realm.rock), 'stone', rr(0, 1.5));
-        B(x, y + 1.5, z, 1.9, .2, 1.7, pick(realm.cap), realm.capKind, rr(-.3, .3));
-        if (style === 'crystal') crystal(x + rr(-.4, .4), y + 1.8, z, 1.1);
-      },
-      ruin(x, y, z, s) {
-        for (let k = 0; k < s.w; k++) {
-          const px = x - (s.w - 1) * .75 + k * 1.5, h = [3.4, 1.4, 2.6, .9][(k + s.i) % 4];
-          B(px, y + h / 2 - .1, z, 1.52, h, .85, pick(realm.rock), 'brick', rr(-.03, .03));
-          B(px + rr(-.3, .3), y + h + .1, z, .7, .4, .9, pick(realm.rock), 'brick', rr(-.1, .1), 0, rr(-.15, .15));
-          if (h > 2) L(px, y + 1.7, z + .44, .4, .9, .03, '#1a1020');
-          B(px + rr(-.5, .5), y + .2, z + rr(.6, 1.1), .5, .34, .5, pick(realm.rock), 'stone', rr(0, 1.5));
-          if (R() < .5 && style !== 'dunes') B(px, y + h * .6, z + .46, .5, h * .7, .05, pick(realm.leaves), 'leaf');
-        }
-      },
-      well(x, y, z) {
-        for (let k = 0; k < 10; k++) { const a = k / 10 * 6.283; B(x + Math.sin(a) * 1.05, y + .45, z + Math.cos(a) * 1.05, .7, .95, .45, pick(realm.rock), 'brick', a); }
-        L(x, y + .55, z, 1.6, .06, 1.6, '#3ab0e8');
-        for (const s of [-1, 1]) B(x + s * 1.1, y + 1.6, z, .18, 2.4, .18, '#6a4228', 'wood');
-        for (let k = 0; k < 3; k++) B(x, y + 2.9 + k * .24, z, 2.7 - k * .2, .24, 1.6 - k * .5, pick(realm.roof), 'roof');
-        B(x, y + 2.3, z, 2.2, .12, .12, '#6a4228', 'wood'); B(x, y + 1.7, z, .05, 1.1, .05, '#d8c8a0', 'cloth'); B(x, y + 1.15, z, .42, .36, .42, '#8a5a2b', 'wood');
-      },
-      wagon(x, y, z) {
-        B(x, y + 1, z, 3.4, .24, 1.9, '#8a5a2b', 'wood');
-        for (const s of [-1, 1]) { B(x, y + 1.4, z + s * .95, 3.4, .6, .14, '#7a4a2a', 'wood'); for (const px of [-1.1, 1.1]) { B(x + px, y + .6, z + s * 1.1, 1.1, 1.1, .2, '#4a3426', 'wood'); B(x + px, y + .6, z + s * 1.1, 1.1, 1.1, .18, '#4a3426', 'wood', 0, 0, .785); B(x + px, y + .6, z + s * 1.22, .26, .26, .08, '#8a8a96', 'metal'); } }
-        for (let k = 0; k < 4; k++) B(x - 1.1 + k * .75, y + 1.55, z + rr(-.3, .3), .68, .66, .68, k % 2 ? '#d8c088' : '#a06a34', k % 2 ? 'cloth' : 'wood', rr(0, .6));
-        B(x + 2.5, y + .7, z, 1.8, .14, .14, '#6a4228', 'wood', 0, 0, -.3);
-      },
-      crates(x, y, z) {
-        for (const [px, py, pz, s] of [[-.7, .55, 0, 1.1], [.6, .5, .1, 1], [-.1, 1.45, 0, .8]]) { B(x + px, y + py, z + pz, s, s, s, '#a06a34', 'wood', rr(-.3, .3)); B(x + px, y + py, z + pz, s + .04, .12, s + .04, '#5a5a66', 'metal', 0); }
-        B(x + 1.4, y + .5, z - .2, .7, 1, .7, '#8a5a2b', 'wood', .5);
-      },
-      hay(x, y, z) { B(x, y + .7, z, 2.3, 1.4, 2, '#d8b848', 'fur', rr(-.2, .2)); B(x, y + 1.7, z, 1.6, .7, 1.4, '#e8c858', 'fur', rr(-.3, .3)); for (const s of [-1, 1]) B(x + s * .7, y + .72, z, .12, 1.46, 2.04, '#8a5a2b', 'wood'); },
-      statue(x, y, z) {
-        const stone = style === 'dunes' ? '#d8b080' : style === 'crystal' ? '#8a7ac8' : '#a8a4b0';
-        B(x, y + .5, z, 2.8, 1.2, 2.8, pick(realm.rock), 'stone'); B(x, y + 1.3, z, 2.2, .5, 2.2, stone, 'brick');
-        for (const s of [-1, 1]) B(x + s * .4, y + 2.2, z, .55, 1.5, .65, stone, 'stone');
-        B(x, y + 3.4, z, 1.6, 1.4, 1, stone, 'stone'); B(x, y + 2.8, z, 1.75, .25, 1.1, '#c8a85a', 'metal'); B(x, y + 4.5, z, .95, .9, .9, stone, 'stone'); B(x, y + 5.05, z, 1.1, .28, 1.05, '#c8a85a', 'metal');
-        for (const s of [-1, 1]) { B(x + s * 1.05, y + 3.75, z, .6, .55, .75, stone, 'stone'); B(x + s * 1.05, y + 3.05, z + .25, .42, 1, .42, stone, 'stone', 0, -.55); }
-        B(x, y + 3, z + .85, .26, 3.4, .14, '#cfd4e4', 'metal'); B(x, y + 4.3, z + .85, 1, .22, .24, '#c8a85a', 'metal'); B(x, y + 4.8, z + .85, .2, .6, .2, '#5a3a22', 'wood');
-        B(x, y + 2.8, z - .65, 1.6, 2.8, .18, style === 'kingdom' ? '#7a2c3a' : stone, 'cloth', 0, -.09);
-        L(x - .2, y + 4.55, z + .47, .18, .1, .03, '#8ae8ff'); L(x + .2, y + 4.55, z + .47, .18, .1, .03, '#8ae8ff');
-      },
-      pillar(x, y, z) {
-        B(x, y + .25, z, 1.5, .6, 1.5, pick(realm.rock), 'stone');
-        const h = rr(3, 5);
-        B(x, y + h / 2 + .5, z, .95, h, .95, pick(realm.rock), 'brick'); B(x, y + h / 2 + .5, z, .85, h - .05, .85, pick(realm.rock), 'brick', .785);
-        B(x, y + h + .65, z, 1.4, .36, 1.4, realm.cap.at(-1), 'stone', rr(-.1, .1));
-        L(x, y + h + 1.15, z, .36, .5, .36, realm.theme.flame[1]); flame(x, y + h + 1.2, z, realm.theme.flame);
-      },
-      tent(x, y, z) {
-        const c = pick(realm.roof);
-        for (let k = 0; k < 7; k++) B(x, y + .24 + k * .42, z - .2, 4.2 - k * .58, .44, 3.6, k % 2 ? c : '#e8d8b8', 'cloth');
-        B(x, y + .9, z + 1.62, 1, 1.8, .14, '#2a1a20', 'cloth'); B(x, y + 1.7, z - .2, .16, 3.4, .16, '#6a4228', 'wood');
-        for (const s of [-1, 1]) B(x + s * 1.9, y + .2, z + 1.9, .14, .5, .14, '#6a4228', 'wood');
-        for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; B(x + 1.4 + Math.sin(a) * .5, y + .1, z + 2.2 + Math.cos(a) * .5, .24, .2, .24, pick(realm.rock), 'stone', a); }
-        flame(x + 1.4, y + .2, z + 2.2); smoke(x + 1.4, y + 1.4, z + 2.2);
-      },
-      crystal(x, y, z) { B(x, y + .3, z, 2.4, .8, 2.4, pick(realm.rock), 'crack', rr(0, 1)); const hue = pick(realm.crystals ?? ['#8ad8ff']); crystal(x, y + .5, z, rr(3, 4.6), hue); crystal(x + .8, y + .4, z + .5, rr(1.2, 2), hue); animated.push(dt => { if (Math.random() < dt * 3) emit(x + rand(-1, 1), y + rand(1, 4), z + rand(-1, 1), [hue, '#ffffff'], { n: 1, speed: .15, up: .6, g: -.2, life: 1.4, size: .11 }); }); },
-      obelisk(x, y, z) {
-        B(x, y + .2, z, 1.6, .5, 1.6, pick(realm.rock), 'stone');
-        for (let k = 0; k < 5; k++) { const w = .95 - k * .11; B(x, y + .9 + k * .95, z, w, 1, w, pick(realm.rock), 'stone'); L(x, y + .9 + k * .95, z + w / 2 + .02, .2, .34, .03, style === 'dunes' ? '#ffd23d' : '#8ae8ff'); }
-        L(x, y + 5.7, z, .42, .5, .42, style === 'dunes' ? '#ffe08a' : '#bff2ff', .785);
-      },
-      henge(x, y, z) {
-        const h = rr(2.8, 4.2), a = rr(0, 1.5);
-        B(x, y + h / 2 - .2, z, 1.15, h, .7, pick(realm.rock), 'stone', a, rr(-.07, .07), rr(-.07, .07));
-        B(x, y + h - .1, z, 1.5, .5, .9, pick(realm.rock), 'stone', a);
-        L(x + Math.sin(a) * .37, y + h * .55, z + Math.cos(a) * .37, .22, .7, .04, '#6ac8ff', a);
-      },
-      mushroom(x, y, z) {
-        const glowing = style === 'crystal';
-        for (const [px, pz, s] of [[0, 0, 1], [.85, .6, .55], [-.75, .7, .4]]) {
-          const c = glowing ? pick(realm.crystals) : pick(['#c8483a', '#d88a3a', '#8a5ab8']);
-          B(x + px, y + 1.1 * s, z + pz, .55 * s, 2.3 * s, .55 * s, '#e8dcc0', 'cloth');
-          if (glowing) { L(x + px, y + 2.5 * s, z + pz, 2 * s, .34 * s, 2 * s, c); L(x + px, y + 2.8 * s, z + pz, 1.3 * s, .34 * s, 1.3 * s, c); }
-          else { B(x + px, y + 2.45 * s, z + pz, 2.2 * s, .4 * s, 2.2 * s, c, 'cloth'); B(x + px, y + 2.8 * s, z + pz, 1.5 * s, .4 * s, 1.5 * s, c, 'cloth'); for (let k = 0; k < 4; k++) B(x + px + Math.sin(k * 1.7) * .7 * s, y + 2.7 * s, z + pz + Math.cos(k * 1.7) * .7 * s, .24 * s, .2 * s, .24 * s, '#fff6e0', 'plain'); }
-        }
-      },
-      lamp(x, y, z) { B(x, y + .15, z, .7, .35, .7, pick(realm.rock), 'stone'); B(x, y + 1.5, z, .18, 2.8, .18, '#3a3040', 'metal'); B(x + .35, y + 2.85, z, .8, .1, .1, '#3a3040', 'metal'); L(x + .66, y + 2.45, z, .34, .46, .34, '#ffd27a'); B(x + .66, y + 2.74, z, .46, .12, .46, '#3a3040', 'metal'); flame(x + .66, y + 2.4, z, ['#ffd27a', '#fff6c8'], .4); },
-      banner(x, y, z) {
-        B(x, y + .2, z, .9, .5, .9, pick(realm.rock), 'stone'); B(x, y + 2.3, z, .16, 4.4, .16, '#4a3426', 'wood');
-        const cloth = new THREE.Group(), c = kit.builder(1), hue = pick(['#8a2c3a', '#2c4a8a', '#6a3a8a']);
-        for (let k = 0; k < 5; k++) c.box(.55, -k * .38, 0, .95 - (k === 4 ? .4 : 0), .4, .08, hue, 'cloth');
-        c.box(.55, -.6, .06, .3, .3, .03, '#ffd23d', 'metal', 0, 0, .785); c.mesh(cloth, kit.MATS.world); cloth.position.set(x, y + 4.3, z); root.add(cloth);
-        animated.push(() => { cloth.rotation.y = Math.sin(t * 1.7 + x) * .35; cloth.rotation.z = Math.sin(t * 2.9 + z) * .03; });
-        B(x + .5, y + 4.45, z, 1.2, .1, .1, '#4a3426', 'wood');
-      },
-      fountain(x, y, z) {
-        for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283; B(x + Math.sin(a) * 1.9, y + .4, z + Math.cos(a) * 1.9, .9, .85, .5, pick(realm.rock), 'brick', a); }
-        L(x, y + .55, z, 3.4, .08, 3.4, '#4ab8f0'); B(x, y + 1.2, z, .6, 1.8, .6, pick(realm.rock), 'stone'); B(x, y + 2.1, z, 1.7, .25, 1.7, pick(realm.rock), 'stone', .4); B(x, y + 2.7, z, .34, 1, .34, pick(realm.rock), 'stone'); L(x, y + 3.35, z, .3, .3, .3, '#bfe8ff', .785);
-        animated.push(dt => { if (Math.random() < dt * 30) { const a = rand(0, 6.28); emit(x + Math.sin(a) * .2, y + 3.3, z + Math.cos(a) * .2, ['#bfe8ff', '#ffffff'], { n: 1, speed: 1.3, up: 1.6, g: 7, life: .7, size: .11 }); } });
-      },
-      ribs(x, y, z) {
-        const bone = '#e8dcc0', toward = x > 0 ? -1 : 1;
-        B(x, y + 2.2, z, 1, 4.8, .9, bone, 'bone', 0, 0, -toward * .12);
-        for (let k = 1; k <= 6; k++) { const u = k / 6; B(x + toward * (.3 + u * u * 4.4), y + 4.4 + Math.sin(u * 1.57) * 2.4, z, 1.3 - u * .5, .8 - u * .35, .8 - u * .3, bone, 'bone', 0, 0, toward * (1 - u) * .75); }
-        B(x, y + .25, z, 1.7, .6, 1.5, '#d8c8a8', 'bone', .4);
-      }
-    };
-    for (const s of land.sets) {
-      const x = toWorld(s.i + (s.w - 1) / 2), z = toWorld(s.j + (s.h - 1) / 2);
-      let y = Infinity;                              // sit on the lowest corner so nothing ever hangs in the air
-      for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1], [.5, .5]]) y = Math.min(y, ground(toWorld(s.i + a * (s.w - 1)), toWorld(s.j + b * (s.h - 1))));
-      PIECES[s.kind]?.(x, y - .12, z, s);
-    }
-
-    /* ---------- the road, its lanterns and the bridges ---------- */
-    const onRoad = (x, z) => walkable(Math.round(x / 1.5 + (N - 1) / 2), Math.round(z / 1.5 + (N - 1) / 2));
-    let since = 0, lantern = 1;
-    for (let s = 0; s < layout.route.length - 1; s++) {
-      const a = layout.route[s], b = layout.route[s + 1], ax = toWorld(a[0]), az = toWorld(a[1]), bx = toWorld(b[0]), bz = toWorld(b[1]), len = Math.hypot(bx - ax, bz - az);
-      for (let d = 0; d < len; d += .78) {
-        const u = d / len, x = ax + (bx - ax) * u + Math.sin(d * .5) * .3, z = az + (bz - az) * u;
-        for (const off of [-.62, .02, .66]) { if (R() < .14) continue; const px = x + off + rr(-.12, .12), pz = z + rr(-.16, .16); if (onRoad(px, pz) && !land.bridges.has(key(Math.round(px / 1.5 + (N - 1) / 2), Math.round(pz / 1.5 + (N - 1) / 2)))) B(px, ground(px, pz) + .02, pz, rr(.46, .66), .09, rr(.46, .66), realm.path, 'stone', rr(-.3, .3)); }
-        since += .78;
-        if (since > 8) {
-          since = 0; lantern = -lantern;
-          const px = x + lantern * 2.2, pz = z, i = Math.round(px / 1.5 + (N - 1) / 2), j = Math.round(pz / 1.5 + (N - 1) / 2);
-          if (walkable(i, j) && !land.bridges.has(key(i, j))) { const y = ground(px, pz); B(px, y + .55, pz, .13, 1.2, .13, '#4a3426', 'wood'); L(px, y + 1.3, pz, .26, .32, .26, realm.theme.flame[1]); B(px, y + 1.52, pz, .38, .1, .38, '#3a3040', 'metal'); }
-        }
-      }
-    }
-    for (const k of land.bridges) {
-      const i = Math.floor(k / N), j = k % N, x = toWorld(i), z = toWorld(j), y = ground(x, z);
-      for (let p = -2; p <= 2; p++) B(x, y + .05, z + p * .3, 1.5, .08, .26, p % 2 ? '#9a6a38' : '#8a5a2b', 'wood');
-      for (const [a, b] of [[1, 0], [-1, 0]]) if (land.pits.has(key(i + a, j + b))) {
-        B(x + a * .72, y + .55, z, .12, .12, 1.52, '#6a4228', 'wood'); B(x + a * .72, y + .32, z, .2, .72, .2, '#6a4228', 'wood');
-        if (j % 3 === 0) { B(x + a * .72, y + .95, z, .14, .6, .14, '#4a3426', 'wood'); L(x + a * .72, y + 1.35, z, .24, .28, .24, '#ffd27a'); }
-      }
-      if ((i + j) % 2 === 0) B(x, y - 2.4, z, .5, 4.6, .5, '#5a4a40', 'wood');
-    }
-
-    /* ---------- gatehouses ---------- */
-    gates.forEach((gate, k) => {
-      const low = ground(gate.x, gate.z + 1.5) - .6, gy = ground(gate.x, gate.z), stone = realm.rock[0];
-      for (const s of [-1, 1]) {
-        const x = gate.x + s * 5.2;
-        B(x, low + 3.1, gate.z, 2.7, 6.6, 3.2, stone, 'brick'); B(x, low + 6.6, gate.z, 3.1, .5, 3.6, realm.cap.at(-1), 'stone');
-        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B(x + a * 1.2, low + 7.25, gate.z + b * 1.45, .62, .85, .62, stone, 'brick');
-        for (let q = 0; q < 4; q++) B(x, low + 7.4 + q * .55, gate.z, 2.2 - q * .52, .6, 2.6 - q * .62, pick(realm.roof), 'roof');
-        L(x, low + 4.2, gate.z + 1.65, .5, 1, .06, '#ffcf6a'); B(x - s * 1.5, gy + 3, gate.z + 1.7, .5, .5, .4, '#5a5a66', 'metal'); L(x - s * 1.5, gy + 3.45, gate.z + 1.7, .24, .4, .24, realm.theme.flame[1]); flame(x - s * 1.5, gy + 3.5, gate.z + 1.7, realm.theme.flame);
-      }
-      B(gate.x, gy + 5.4, gate.z, 8, 1, 1.4, stone, 'brick'); B(gate.x, gy + 6.15, gate.z, 8.2, .5, 1.6, realm.cap.at(-1), 'stone');
-      for (let q = -3; q <= 3; q++) B(gate.x + q * 1.1, gy + 6.75, gate.z, .6, .7, 1.5, stone, 'brick');
-      B(gate.x, gy + 5.4, gate.z + .75, 1.1, 1.1, .2, '#c8a85a', 'metal', 0, 0, .785); L(gate.x, gy + 5.4, gate.z + .9, .4, .4, .05, '#ff5a6e', 0, 0, .785);
-      // the sealed bars, which sink when the area is beaten
-      const bars = new THREE.Group(), glow = kit.builder(1), iron = kit.builder(1);
-      for (let q = -5; q <= 5; q++) { iron.box(q * .68, 2.3, 0, .2, 4.8, .2, '#3a3646', 'metal'); iron.box(q * .68, 4.85, 0, .34, .34, .34, '#8a8496', 'metal', 0, 0, .785); }
-      for (const y of [1, 2.7, 4.2]) iron.box(0, y, 0, 7.5, .22, .3, '#4a4456', 'metal');
-      for (let q = 0; q < 8; q++) { const a = q / 8 * 6.283; glow.box(Math.sin(a) * 1.15, 2.7 + Math.cos(a) * 1.15, .22, .24, .24, .06, '#ff5a6e', 'plain', 0, 0, a); }
-      glow.box(0, 2.7, .22, .7, .7, .08, '#ff8a96', 'plain', 0, 0, .785);
-      iron.mesh(bars, kit.MATS.world); glow.mesh(bars, kit.MATS.worldGlow);
-      const veil = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 4.8), additive('#ff3b5c', .16)); veil.position.y = 2.4; bars.add(veil);
-      bars.position.set(gate.x, gy - .1, gate.z); root.add(bars);
-      gateViews[k] = { bars, veil, open: false, k: 0, x: gate.x, y: gy, z: gate.z };
-    });
-
-    /* ---------- side paths: a beam of light, so you know something is there ---------- */
-    nooks.forEach(n => {
-      const x = toWorld(n.i), z = toWorld(n.j), y = ground(x, z);
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 26, 10, 1, true), additive('#ffe08a', .15)); beam.position.set(x, y + 13, z); root.add(beam);
-      const core = new THREE.Mesh(new THREE.CylinderGeometry(.14, .14, 26, 6, 1, true), additive('#ffffff', .24)); core.position.copy(beam.position); root.add(core);
-      for (let q = 0; q < 14; q++) { const a = q / 14 * 6.283; B(x + Math.sin(a) * 2.6, y + .03, z + Math.cos(a) * 2.6, .8, .1, .45, realm.path, 'rune', a); }
-      // a broken arch over the mouth of the path
-      const mx = toWorld(n.i - n.side * 6), mz = z, my = ground(mx, mz);
-      for (const s of [-1, 1]) { B(mx, my + 1.6, mz + s * 2.2, .9, 3.4, .9, realm.rock[1], 'brick'); L(mx, my + 3.55, mz + s * 2.2, .3, .4, .3, '#ffe08a'); flame(mx, my + 3.6, mz + s * 2.2, ['#ffe08a', '#ffffff'], .6); }
-      B(mx, my + 3.45, mz - 1.3, .8, .55, 2, realm.rock[1], 'brick', 0, .12);
-      beacons[n.k] = { beam, core, x, z };
-    });
-
-    /* ---------- the sealed vault beside the portal ---------- */
-    {
-      const gate = gates[2], x = toWorld(layout.exit[0]), z = toWorld(layout.exit[1]) - 1, y = ground(x, z);
-      const vx = x + (x > 0 ? -5.5 : 5.5);
-      vaultDoor = new THREE.Group(); const d = kit.builder(1);
-      for (let q = 0; q < 8; q++) { const a = q / 8 * 6.283; d.box(Math.sin(a) * 1.5, .4, Math.cos(a) * 1.5, 1.2, .9, .4, '#6a6478', 'brick', 0, a); }
-      d.box(0, 1, 0, 2.2, .3, 2.2, '#c8a85a', 'metal', 0, .785); d.box(0, 1.2, 0, 1.3, .2, 1.3, '#4a3426', 'wood'); d.mesh(vaultDoor, kit.MATS.world); vaultDoor.position.set(vx, y, z + 1); root.add(vaultDoor);
-      for (let q = 0; q < 3; q++) { const s = new THREE.Mesh(new THREE.OctahedronGeometry(.28), new THREE.MeshBasicMaterial({ color: '#3a3050' })); s.position.set(vx - 1 + q, y + 2.2, z + 1); root.add(s); sockets[q] = s; }
-      vaultDoor.userData = { x: vx, y, z: z + 1 };
-    }
-
-    /* ---------- the far landmark you are walking toward ---------- */
-    const lz = -66;
-    far.box(0, 1, lz - 4, 56, 12, 20, realm.rock[1], 'stone'); far.box(0, 7.4, lz - 4, 58, 1, 22, realm.cap[0], realm.capKind);
-    for (let k = 0; k < 16; k++) far.box(rr(-30, 30), rr(0, 4), lz + 6.5 + rr(-1, 1), rr(4, 9), rr(4, 10), 3, pick(realm.rock), 'stone', 0, rr(-.4, .4));
-    const F = (x, y, z, w, h, d, c, k = 'stone', ry = 0, rz = 0) => far.box(x, y, z, w, h, d, c, k, 0, ry, rz);
-    const lamp = (x, y, z, w, h, d, c, ry = 0, rz = 0) => lamps.box(x, y, z, w, h, d, c, 'plain', 0, ry, rz);
-    const spire = (x, y, z, w, h, roof) => { F(x, y + h / 2, z, w, h, w, realm.rock[2], 'brick'); F(x, y + h + .5, z, w * 1.3, 1, w * 1.3, realm.cap.at(-1)); for (let k = 0; k < 5; k++) F(x, y + h + 1.6 + k * w * .3, z, w * (1.2 - k * .23), w * .34, w * (1.2 - k * .23), roof, 'roof'); for (let k = 1; k < 4; k++) lamp(x, y + h * k / 4, z + w / 2 + .1, w * .22, w * .4, .1, '#ffe08a'); };
-    if (style === 'meadow' || style === 'kingdom' || style === 'tundra') {
-      const roof = style === 'tundra' ? '#bfe8ff' : realm.roof[style === 'meadow' ? 1 : 0];
-      F(0, 14, lz, 20, 14, 9, realm.rock[0], 'brick'); spire(0, 8, lz - 3, 7, 30, roof); spire(-11, 8, lz, 5, 20, roof); spire(11, 8, lz, 5, 20, roof); spire(-18, 8, lz + 2, 3.6, 13, roof); spire(18, 8, lz + 2, 3.6, 13, roof);
-      lamp(0, 11, lz + 4.6, 4, 6, .2, '#ffb85a'); for (let k = -4; k <= 4; k++) F(k * 2.4, 22, lz + 4, 1.2, 1.8, 1.2, realm.rock[0], 'brick');
-    } else if (style === 'forest') {
-      F(0, 26, lz - 4, 11, 40, 11, realm.trunk, 'bark'); F(0, 26, lz - 4, 9.5, 40, 9.5, realm.trunk, 'bark', .78);
-      for (let k = 0; k < 8; k++) { const a = k * .79; F(Math.sin(a) * 8, 10, lz - 4 + Math.cos(a) * 8, 3, 6, 9, realm.trunk, 'bark', a); }
-      for (let k = 0; k < 46; k++) F(rr(-26, 26), rr(36, 54), lz - 4 + rr(-12, 8), rr(7, 14), rr(4, 8), rr(7, 14), pick(realm.leaves), 'leaf', rr(0, 1.5));
-      for (let k = 0; k < 40; k++) lamp(rr(-20, 20), rr(24, 40), lz + rr(-2, 6), .5, .7, .5, '#ffe88a');
-      lamp(0, 14, lz + 2, 3, 7, .2, '#bfff8a');
-    } else if (style === 'crystal') {
-      for (let k = 0; k < 14; k++) { const h = rr(12, 44) * (k ? 1 : 1.2), x = k ? rr(-22, 22) : 0, hue = pick(realm.crystals), lean = k ? rr(-.3, .3) : 0; lamp(x, 7 + h / 2, lz - 4 + rr(-4, 4), h * .13, h, h * .13, hue, .78, lean); lamp(x - Math.sin(lean) * h * .54, 7 + h * 1.05, lz - 4, h * .07, h * .1, h * .07, '#ffffff', .78, lean); }
-    } else {
-      for (let k = 0; k < 12; k++) F(0, 8 + k * 2.2, lz - 6, 40 - k * 3.2, 2.3, 30 - k * 2.4, k % 2 ? realm.rock[0] : realm.rock[2], 'brick');
-      lamp(0, 35.5, lz - 6, 2.4, 3, 2.4, '#ffe08a', .78); lamp(0, 12, lz + 9.2, 4, 8, .2, '#ff9a3a');
-      for (const s of [-1, 1]) spire(s * 24, 8, lz + 4, 3, 16, '#ffd23d');
-    }
-
-    /* ---------- sky ---------- */
-    const dome = new THREE.SphereGeometry(230, 24, 16), sc = [], top = new THREE.Color(realm.skyTop), low = new THREE.Color(realm.theme.sky), p = dome.attributes.position, mix = new THREE.Color();
-    for (let k = 0; k < p.count; k++) { mix.copy(low).lerp(top, smooth(p.getY(k) / 110)); sc.push(mix.r, mix.g, mix.b); }
-    dome.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
-    root.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
-    const sunAt = new THREE.Vector3(-70, 62, -170);
-    for (const [rad, op] of [[9, 1], [15, .28], [27, .12]]) { const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 24), additive(realm.sun, op)); m.position.copy(sunAt); m.lookAt(0, 0, 0); m.material.fog = false; root.add(m); }
-    const hills = kit.builder(.08);
-    for (let k = 0; k < 44; k++) {
-      const a = k / 44 * 6.283 + rr(-.05, .05), ring2 = k % 2, d = ring2 ? 165 : 130, h = rr(16, 34) * (ring2 ? 1.45 : 1), x = Math.sin(a) * d, z = Math.cos(a) * d;
-      for (let s = 0; s < 5; s++) { const w = (46 - s * 9) * (ring2 ? 1.2 : 1); hills.box(x, s * h / 5 + h / 10 - 4, z, w, h / 5 + .2, w * .7, realm.mountains[ring2], 'plain', 0, a); }
-      if (style === 'tundra' || k % 5 === 0) hills.box(x, h - 3, z, 10, 3, 7, '#f4f8ff', 'plain', 0, a);
-    }
-    const hm = hills.mesh(root, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); if (hm) { hm.material.transparent = true; hm.material.opacity = .82; }
-    const clouds = new THREE.Group(), c = kit.builder(.1);
-    for (let k = 0; k < 16; k++) { const a = rr(0, 6.28), d = rr(80, 150), y = rr(38, 70), x = Math.sin(a) * d, z = Math.cos(a) * d; for (let q = 0; q < 4; q++) c.box(x + q * 6 - 9 + rr(-2, 2), y + rr(-1, 2), z + rr(-3, 3), rr(8, 15), rr(2, 4), rr(6, 10), '#ffffff'); }
-    const cm = c.mesh(clouds, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: style === 'crystal' ? .12 : .6, fog: false, depthWrite: false }));
-    root.add(clouds); animated.push(dt => clouds.rotation.y += dt * .004);
-    if (realm.stars) { const stars = kit.builder(.1); for (let k = 0; k < 420; k++) { const a = rr(0, 6.28), up = rr(.08, 1.45), d = 200; stars.box(Math.sin(a) * Math.cos(up) * d, Math.sin(up) * d, Math.cos(a) * Math.cos(up) * d, .8, .8, .8, k % 4 ? '#ffffff' : '#bfd8ff'); } stars.mesh(root, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })); }
-
-    for (const chunk of chunks) { const m = chunk.mesh(root, kit.MATS.world); if (m) { m.castShadow = true; m.receiveShadow = true; } }
-    lamps.mesh(root, kit.MATS.worldGlow);
-    far.mesh(root, kit.MATS.body);
-    scene.fog.near = 40; scene.fog.far = 150;
-    livingThings(layout, realm, R);
-  }
-
-  /* ---------- grass, petals, birds and small animals ---------- */
-  const tuft = (() => {
-    const geo = new THREE.BufferGeometry(), pos = [];
-    for (const [ox, oz, h] of [[0, 0, .44], [.17, .09, .28], [-.15, -.06, .34], [.05, -.16, .25], [-.05, .15, .3]]) pos.push(ox - .05, 0, oz, ox + .05, 0, oz, ox + .03, h, oz, ox, 0, oz - .05, ox, 0, oz + .05, ox, h, oz + .03);
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return geo;
-  })();
-  function meadow(spots, colors, count, scale) {
-    if (!spots.length) return;
-    const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-    mat.onBeforeCompile = shader => {
-      shader.uniforms.wind = wind;
-      shader.vertexShader = 'uniform float wind;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vec3 at = instanceMatrix[3].xyz;\n  float bend = sin(wind * 1.9 + at.x * .35 + at.z * .27) * .5 + sin(wind * 4.3 + at.x * 1.3) * .18;\n  transformed.x += bend * transformed.y * .55;\n  transformed.z += bend * transformed.y * .2;');
-    };
-    const m = new THREE.InstancedMesh(tuft, mat, count), d = new THREE.Object3D(), c = new THREE.Color();
-    for (let k = 0; k < count; k++) {
-      const [i, j] = spots[Math.random() * spots.length | 0], x = toWorld(i) + rand(-.75, .75), z = toWorld(j) + rand(-.75, .75);
-      d.position.set(x, ground(x, z), z); d.rotation.y = rand(0, 3.14); d.scale.setScalar(rand(.65, 1.4) * scale); d.updateMatrix();
-      m.setMatrixAt(k, d.matrix); m.setColorAt(k, c.set(colors[Math.random() * colors.length | 0]));
-    }
-    m.frustumCulled = false; root.add(m);
-  }
-  const creatures = [];
-  function livingThings(layout, realm, R) {
-    const N = layout.N, style = realm.style;
-    const open = [], edges = [], water = [...layout.land.pits].map(k => [Math.floor(k / N), k % N]);
-    for (let i = 2; i < N - 2; i++) for (let j = 2; j < N - 2; j++) if (!layout.g[i][j] && !layout.land.bridges.has(i * N + j)) { open.push([i, j]); if (layout.g[i + 1][j] || layout.g[i - 1][j] || layout.g[i][j + 1] || layout.g[i][j - 1]) edges.push([i, j]); }
-    const grass = { meadow: ['#7ac84a', '#5aa83a', '#9ad85a', '#4a9438'], forest: ['#4a9a3a', '#3a8434', '#6ab848', '#2e6c30'], kingdom: ['#98a048', '#b0a050', '#788a3c'], crystal: ['#3dd8c0', '#8a6aff', '#5ab0ff'], dunes: ['#c89a58', '#b08446', '#d8b070'], tundra: ['#d8e8f8', '#a8c0d8', '#8aa890'] }[style];
-    const bloom = { meadow: ['#ff6a9a', '#ffd23d', '#ffffff', '#b88aff'], forest: ['#fff2a8', '#ff8ac0', '#bfe8ff'], kingdom: ['#ffb84a', '#e8e0d0'], crystal: ['#ff6adf', '#8affea'], dunes: ['#e8c890'], tundra: ['#ffffff'] }[style];
-    meadow(edges, grass, 2400, 1.15); meadow(open, grass, style === 'dunes' || style === 'tundra' ? 500 : 1500, .65); meadow(edges, bloom, 420, .6);
-    // wings: butterflies (or fireflies) over the path
-    for (let k = 0; k < 26 && open.length; k++) {
-      const [i, j] = open[Math.random() * open.length | 0], cx = toWorld(i), cz = toWorld(j), hue = bloom[k % bloom.length];
-      const g = new THREE.Group(), wings = [-1, 1].map(s => { const w = new THREE.Group(); kit.builder(1).box(s * .09, 0, 0, .18, .02, .2, hue).mesh(w, kit.MATS.glow); g.add(w); return w; });
-      root.add(g);
-      creatures.push(() => { const x = cx + Math.sin(t * .6 + k) * 2.2, z = cz + Math.cos(t * .47 + k * 2) * 2.2; g.position.set(x, ground(x, z) + 1 + Math.sin(t * 2.3 + k) * .45, z); g.rotation.y = t * .6 + k; const f = Math.sin(t * 19 + k) * 1.1; wings[0].rotation.z = -f; wings[1].rotation.z = f; });
-    }
-    for (let k = 0; k < 12; k++) {                  // birds circling high
-      const g = new THREE.Group(), hue = style === 'crystal' ? '#8fe4ff' : style === 'kingdom' ? '#241824' : '#f4f4ff';
-      const wings = [-1, 1].map(s => { const w = new THREE.Group(); kit.builder(1).box(s * .5, 0, 0, 1, .07, .36, hue).box(s * 1.15, 0, -.06, .5, .05, .22, hue).mesh(w, kit.MATS.body); g.add(w); return w; });
-      kit.builder(1).box(0, 0, .05, .24, .22, .8, hue).mesh(g, kit.MATS.body); root.add(g);
-      const r = rand(10, 34), a0 = rand(0, 6.28), sp = rand(.07, .15), h = rand(15, 22);
-      creatures.push(() => { const a = a0 + t * sp; g.position.set(Math.sin(a) * r, h + Math.sin(t * .9 + k) * 1.2, Math.cos(a) * r - 6); g.rotation.y = a + 1.571; const f = Math.sin(t * 6 + k * 2) * .55; wings[0].rotation.z = -f; wings[1].rotation.z = f; });
-    }
-    if (style !== 'crystal') for (let k = 0; k < 14 && edges.length; k++) {   // little animals that bolt when you come close
-      const [i, j] = edges[Math.random() * edges.length | 0];
-      let x = toWorld(i), z = toWorld(j), a = rand(0, 6.28), hop = 0, rest = rand(1, 4);
-      const fur = (style === 'tundra' ? ['#f4f8ff', '#d8e0ec'] : ['#e8e0d8', '#b8946a', '#8a7a6a'])[k % 2];
-      const g = new THREE.Group();
-      kit.builder(3).box(0, .2, 0, .3, .26, .42, fur, 'fur').box(0, .38, .2, .22, .2, .2, fur, 'fur').box(-.06, .58, .18, .06, .24, .05, fur, 'fur').box(.06, .58, .18, .06, .24, .05, fur, 'fur').box(0, .24, -.24, .14, .14, .1, '#ffffff').box(-.07, .42, .31, .04, .04, .02, '#111111').box(.07, .42, .31, .04, .04, .02, '#111111').mesh(g, kit.MATS.body);
-      root.add(g);
-      creatures.push((dt, me, solidAt) => {
-        const near = Math.hypot(me.x - x, me.z - z);
-        if (near < 4) { a = Math.atan2(x - me.x, z - me.z); rest = 0; }
-        if ((rest -= dt) <= 0) { hop += dt * (near < 5 ? 9 : 5); const step = (near < 5 ? 4.5 : 1.4) * dt, nx = x + Math.sin(a) * step, nz = z + Math.cos(a) * step; if (solidAt(nx, nz)) a += 2.2; else { x = nx; z = nz; } if (hop > 12) { hop = 0; rest = rand(1, 4); a += rand(-1.5, 1.5); } }
-        g.position.set(x, ground(x, z) + Math.abs(Math.sin(hop * 1.05)) * .34, z); g.rotation.y = a;
+    /* the drawing context the scenes use */
+    function context(layer) {
+      const make = (lit, lamp) => ({
+        box: (x, y, z, w, h, d, c, kind = 'plain', ry = 0, rx = 0, rz = 0) => lit(z).box(x, y, z, w, h, d, layer.tint ? layer.tint(c) : c, kind, rx, ry, rz),
+        glow: (x, y, z, w, h, d, c, ry = 0, rx = 0, rz = 0) => lamp(z).box(x, y, z, w, h, d, c, 'plain', rx, ry, rz)
       });
+      const extra = {
+        R, rr, pick, fire, smoke, sparkle, drip, burst,
+        anim: fn => animated.push(dt => fn(dt, T)),
+        into: (b, l) => Object.assign(make(() => b, () => l), extra),
+        part(x, y, z, fn) {
+          const group = new THREE.Group(), lit = kit.builder(1), lamp = kit.builder(1);
+          group.position.set(x, y, z); fn(lit, lamp);
+          lit.mesh(group, layer.lit); lamp.mesh(group, layer.lamp);
+          group.fade = opacity => { group.traverse(o => { if (o.isMesh) o.material = clone(o.material, { transparent: true, opacity, depthWrite: false }); }); return group; };
+          root.add(group);
+          return group;
+        }
+      };
+      return Object.assign(make(layer.litAt, layer.lampAt), extra);
     }
-    const drift = { meadow: ['#8ac84a', '#ffb0d0', '#ffffff'], forest: ['#d8ff8a', '#8ac84a', '#ffe88a'], kingdom: ['#d88a3a', '#c8a048'], crystal: ['#8affea', '#c8a8ff'], dunes: ['#e8c890', '#d8a868'], tundra: ['#ffffff', '#e8f4ff'] }[style];
-    animated.push((dt, me) => { const many = style === 'tundra' ? 60 : 16; if (Math.random() < dt * many) emit(me.x + rand(-14, 14), me.y + rand(3, 8), me.z + rand(-16, 10), drift, { n: 1, speed: style === 'dunes' ? 3 : .9, up: 0, g: .55, life: 4, size: .1 }); });
-    if (water.length) animated.push(dt => {
-      if (Math.random() < dt * 10) { const [i, j] = water[Math.random() * water.length | 0]; emit(toWorld(i) + rand(-.6, .6), -1.2, toWorld(j) + rand(-.6, .6), ['#ffffff', '#bfe8ff'], { n: 1, speed: .1, up: .3, g: 0, life: .5, size: .12 }); }
-      if (Math.random() < dt * .7) { const [i, j] = water[Math.random() * water.length | 0]; fx.sparks(toWorld(i), -1.1, toWorld(j), ['#bfe8ff', '#ffffff', '#ff9a5a'], 16, 4, 6, .6, .08); }
+
+    /* ---------- the tools each boundary style draws with ---------- */
+    const F = (x, y, z, w, h, d, c, kind = 'plain', ry = 0, rx = 0, rz = 0) => far.box(x, y, z, w, h, d, c, kind, rx, ry, rz);
+    const FG = (x, y, z, w, h, d, c, ry = 0) => farGlow.box(x, y, z, w, h, d, c, 'plain', 0, ry, 0);
+    const rimBox = (b, c, a, n, y, wa, h, wn, col, kind, roll, tip, turn) => {
+      const side = c.ix !== 0, x = c.x + (side ? c.ix * n : a), z = c.z + (side ? a : c.iz * n);
+      b(x, c.y + y, z, side ? wn : wa, h, side ? wa : wn, col, kind, turn, (side ? roll : 0) + (side ? 0 : c.iz * tip), (side ? 0 : roll) - (side ? c.ix * tip : 0));
+    };
+    const point = (c, a, n, y) => [c.x + (c.ix ? c.ix * n : a), c.y + y, c.z + (c.ix ? a : c.iz * n)];
+    const floating = (x, y, z, seed, fn, amp, spin) => {
+      const group = new THREE.Group(), lit = kit.builder(1), lamp = kit.builder(1);
+      fn(lit, lamp); lit.mesh(group, kit.MATS.world); lamp.mesh(group, kit.MATS.worldGlow); group.position.set(x, y, z); root.add(group);
+      animated.push(() => { if (spin) group.rotation.z = Math.sin(T * 1.1 + seed) * .05; else { group.position.y = y + Math.sin(T * .7 + seed * 1.7) * amp; group.rotation.y = Math.sin(T * .23 + seed) * .4; } });
+      return group;
+    };
+    const e = {
+      S, T: S.tones.map(c => mix(shade(c, S.dark ? 1.55 : 1.22), '#ffffff', .04)), CAP: shade(S.cap, 1.08), A: S.air, rr, pick, B, G, F, FG,
+      capKind: S.snow ? 'snow' : ['sleeper', 'titanwalk', 'lighthouse'].includes(S.key) || S.key === 'railway' ? 'leaf' : S.key === 'hourglass' ? 'sand' : 'stone',
+      H: (c, side, north, mid_, south) => c.role === 'side' ? side : c.role === 'north' ? north : c.role === 'mid' ? mid_ : south,
+      box: (c, a, n, y, wa, h, wn, col, kind = 'plain', roll = 0, tip = 0, turn = 0) => rimBox(B, c, a, n, y, wa, h, wn, col, kind, roll, tip, turn),
+      lamp: (c, a, n, y, wa, h, wn, col, roll = 0, tip = 0) => rimBox((x, yy, z, w, hh, d, cc, kind, ry, rx, rz) => G(x, yy, z, w, hh, d, cc, ry, rx, rz), c, a, n, y, wa, h, wn, col, 'plain', typeof roll === 'number' ? roll : 0, tip, 0),
+      fire: (c, ...q) => { if (typeof c === 'number') return fire(c, ...q); const [a, n, y, colors, big] = q; fire(...point(c, a, n, y), colors, big); },
+      smoke: (c, ...q) => { if (typeof c === 'number') return smoke(c, ...q); const [a, n, y, colors, rate] = q; smoke(...point(c, a, n, y), colors, rate); },
+      drip,
+      bob: (x, y, z, seed, fn) => floating(x, y, z, seed, fn, .6, false),
+      sway: (x, y, z, seed, fn) => floating(x, y, z, seed, fn, 0, true),
+      wheel(x, y, z, ix, r, col, speed) {                        // a turning cog facing the floor
+        const group = new THREE.Group(), lit = kit.builder(1);
+        for (let q = 0; q < 12; q++) { const a = q / 12 * TAU; lit.box(Math.cos(a) * r, Math.sin(a) * r, 0, r * .3, r * .3, .6, col, 'metal', 0, 0, a); lit.box(Math.cos(a) * r * .74, Math.sin(a) * r * .74, 0, r * .3, r * .42, .5, col, 'metal', 0, 0, a + 1.571); }
+        for (let q = 0; q < 4; q++) lit.box(0, 0, 0, r * 1.5, r * .15, .36, col, 'metal', 0, 0, q * .785);
+        lit.box(0, 0, .2, r * .4, r * .4, .4, '#e8d8a8', 'metal', 0, 0, .785); lit.mesh(group, kit.MATS.world);
+        group.position.set(x, y, z); group.rotation.order = 'YXZ'; group.rotation.y = (ix || 0) * 1.571; root.add(group);
+        animated.push(() => group.rotation.z = T * speed);
+      }
+    };
+    const style = EDGES[S.edge] ?? EDGES.cliff;
+
+    /* ---------- walls, hugging every open cell ---------- */
+    const gateTower = (i, j) => layout.gates.some(q => Math.abs(i - q.i) >= 3 && Math.abs(i - q.i) <= 4 && (j === q.j || j === q.j + 1));
+    const campSet = new Set(layout.camp.map(([i, j]) => key(i, j)));
+    const curb = mix(S.cap, '#ffffff', .18);
+    for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) {
+      if (!cells[i][j] || bay.has(key(i, j)) || campSet.has(key(i, j)) || gateTower(i, j)) continue;
+      const south = floorish(i, j + 1), north = floorish(i, j - 1), east = floorish(i + 1, j), west = floorish(i - 1, j);
+      const diag = [[1, 1], [-1, 1], [1, -1], [-1, -1]].filter(([a, b]) => floorish(i + a, j + b));
+      if (!south && !north && !east && !west && !diag.length) continue;
+      const x = toWorld(i), z = toWorld(j);
+      let role, ix = 0, iz = 0;
+      const behind = !south && floorish(i, j + 2), ahead = !north && floorish(i, j - 2);
+      if (north && !south) { role = 'south'; iz = -1; }
+      else if (east !== west) { role = 'side'; ix = east ? 1 : -1; }
+      else if (south && (north || ahead)) { role = 'mid'; iz = 1; }
+      else if (south) { role = behind ? 'mid' : 'north'; iz = 1; }
+      else if (east) { role = 'side'; ix = 1; }
+      else if (diag.some(([, b]) => b < 0) && !diag.some(([, b]) => b > 0)) { role = 'south'; iz = -1; }
+      else { role = 'side'; ix = diag[0][0]; }
+      const y = ground(x + ix * 1.5, z + iz * 1.5), u = ix ? z : x;
+      const cell = { i, j, x, z, y, ix, iz, role, u, n: Math.abs(Math.round(u / 1.5 + 40)) };
+      style.rim(e, cell);
+      if (ix ? walk(i + ix, j) : walk(i, j + iz)) e.box(cell, 0, .7, .06, 1.52, .2, .2, cell.n % 2 ? curb : shade(curb, .86), 'stone');
+    }
+    // alcove floors: a low dais with a bright lip
+    for (const k of bay) {
+      const i = Math.floor(k / N), j = k % N, x = toWorld(i), z = toWorld(j), y = ground(x, z);
+      B(x, y - .3, z, 1.52, 1.1, 1.52, shade(S.tones[1], (i + j) % 2 ? .9 : 1), S.edge === 'paper' ? 'cloth' : S.edge === 'gold' ? 'brick' : 'stone');
+      for (const dx of [-1, 1]) if (walk(i + dx, j)) B(x + dx * .68, y + .2, z, .18, .14, 1.52, S.cap, 'stone');
+    }
+
+    /* ---------- bigger shapes behind the side walls ---------- */
+    let count = 0;
+    for (let j = 4; j <= N - 4; j += 3) for (const dir of [-1, 1]) {
+      // walk out from the middle until well past the last open cell in these rows
+      let edge = -1;
+      for (let i = N - 3; i >= 2; i--) { const a = dir > 0 ? i : N - 1 - i; if ([-2, -1, 0, 1, 2].some(b => floorish(a, j + b))) { edge = a; break; } }
+      if (edge < 0 || (dir > 0 ? edge < 30 : edge > 30)) continue;
+      const i = edge + dir * 4, x = toWorld(i) + dir * rr(0, 1.5), z = toWorld(j) + rr(-.8, .8);
+      if (i < -1 || i > N || (j >= 51 && Math.abs(i - 30) < 13)) continue;
+      style.back(e, { i, j, x, z, y: ground(toWorld(edge), z), ix: -dir, iz: 0, role: 'side', u: z, n: count++ });
+    }
+
+    /* ---------- the world beyond the grid ---------- */
+    for (let k = 0; k < 46; k++) {
+      const a = k / 46 * TAU + rr(-.03, .03), d = rr(58, 74), x = Math.sin(a) * d, z = Math.cos(a) * d;
+      if ((z < -36 && Math.abs(x) < 44) || (z > 44 && Math.abs(x) < 36)) continue;   // never in front of the sight
+      style.far(e, x, z, a, k);
+    }
+
+    /* ---------- the sight to the north ---------- */
+    const sky = S.sky[1], flat = ground(0, -44), base = flat + .2, hx = toWorld(layout.exit[0]);
+    const heroLit = clone(kit.MATS.body, { fog: false }), heroLamp = clone(kit.MATS.glow, { fog: false });
+    const hero = { lit: kit.builder(1), lamp: kit.builder(1) };
+    const hazy = new Map(), tint = c => { let v = hazy.get(c); if (!v) hazy.set(c, v = mix(c, sky, S.dark ? .06 : .1)); return v; };
+    S.hero(context({ litAt: () => hero.lit, lampAt: () => hero.lamp, lit: heroLit, lamp: heroLamp, tint }), hx, base, HERO_Z);
+    // what it stands on
+    if (S.sea) for (let s = 0; s < 3; s++) { const w = 48 + s * 9; hero.lit.box(hx, base - 1.05 - s * 1.7, HERO_Z - 2 + s, w, 2.1, 20 + s * 3, tint(shade(S.tones[s], .9)), 'stone'); }          // a rock in the water
+    else if (S.edge !== 'void') for (let s = 0; s < 2; s++) hero.lit.box(hx, flat - .5 + s * .3, HERO_Z - 2, 66 - s * 9, 1.2, 28 - s * 3, tint(S.tones[s + 1]), 'stone');          // a low terrace; the ground runs on around it
+    else for (let s = 0; s < 4; s++) hero.lit.box(hx, base - 1 - s * 2.4, HERO_Z, 44 - s * 11, 2, 20 - s * 4.5, tint(['#d8c8f0', '#b8a0e0', '#8a70c0', '#5a4090'][s]), 'brick', 0, s * .2);
+    if (S.edge !== 'void') for (const s of [-1, 1]) for (let k = 0; k < 4; k++) {      // mirrored steps framing it, taller outward
+      const x = hx + s * (26 + k * 6.5), h = 3 + k * 2.6, z = HERO_Z + 4 - k * 1.5;
+      hero.lit.box(x, base + h / 2 - 3, z, 6, h + 3, 7, tint(S.tones[k % 3]), 'stone'); hero.lit.box(x, base + h - 2.6, z, 7, .8, 8, tint(S.cap), e.capKind);
+      hero.lit.box(x, base + h - 1.4, z, 2.4, 1.8, 2.4, tint(S.tones[(k + 1) % 3]), 'stone', 0, .785);
+    }
+    hero.lit.mesh(root, heroLit); hero.lamp.mesh(root, heroLamp);
+
+    /* ---------- motifs in their alcoves ---------- */
+    const motifK = context({ litAt: z => at(z).lit, lampAt: z => at(z).glow, lit: kit.MATS.world, lamp: kit.MATS.worldGlow });
+    for (const a of layout.alcoves) {
+      const x = toWorld(a.i) + a.side * 2.2, z = toWorld(a.j);
+      S.motif(motifK, x, ground(x, z) + .25, z, a.side, a.index);
+    }
+
+    gatehouses(e, style, layout);
+    sideClearings(e, layout);
+    plaza(e, layout);
+    stewCart(e, layout);
+    if (S.sea) sea(rr);
+    heavens(rr);
+
+    for (const c of chunks) { c.lit.mesh(root, kit.MATS.world); c.glow.mesh(root, kit.MATS.worldGlow); }
+    far.mesh(root, clone(kit.MATS.body)); farGlow.mesh(root, kit.MATS.glow);          // its own material: too far off to cast shadows
+    scene.fog.near = S.dark ? 44 : 62; scene.fog.far = S.dark ? 165 : 215;
+    ambient();
+  }
+
+  /* ---------- gatehouses and the barrier in each pass ---------- */
+  function gatehouses(e, style, layout) {
+    const { B, G } = e;
+    layout.gates.forEach((gate, k) => {
+      const gy = ground(gate.x, gate.z), low = ground(gate.x, gate.z + 4) - .2;
+      const stone = S.edge === 'candy' ? '#f0d0b0' : S.tones[0], trim = S.edge === 'rampart' && S.key === 'kites' ? '#c8a85a' : S.cap;
+      const kind = { gears: 'metal', forest: 'bark', ice: 'crack', shelves: 'wood', blocks: 'wood', ribs: 'scale', hex: 'scale', paper: 'cloth', bamboo: 'wood', candy: 'cloth', crystal: 'crack', coral: 'stone' }[S.edge] ?? 'brick';
+      for (const s of [-1, 1]) {
+        const x = gate.x + s * 5.25;
+        B(x, low + .3, gate.z, 3.3, 1.8, 3.7, shade(stone, .8), kind);
+        B(x, low + 4.6, gate.z, 2.8, 8, 3.1, stone, kind);
+        B(x, low + 2.2, gate.z, 3, .34, 3.3, trim, 'stone'); B(x, low + 6.4, gate.z, 3, .26, 3.3, trim, 'stone'); B(x, low + 8.8, gate.z, 3.2, .5, 3.5, trim, 'stone');
+        G(x, low + 4.2, gate.z + 1.6, .55, 1.3, .08, e.A[0]); B(x, low + 5.05, gate.z + 1.6, .9, .25, .2, shade(stone, .7), 'stone'); B(x, low + 7.6, gate.z + 1.6, 1.25, 1.25, .12, trim, 'metal', 0, 0, .785);
+        G(x - s * 1.55, gy + 2.9, gate.z + 1.75, .34, .5, .34, e.A[1] ?? '#ffd27a'); B(x - s * 1.55, gy + 2.5, gate.z + 1.7, .5, .3, .45, '#4a4456', 'metal'); fire(x - s * 1.55, gy + 3.2, gate.z + 1.75, [e.A[0], e.A[1] ?? '#ffffff'], .8);
+        style.top(e, x, low + 9.05, gate.z, s);
+      }
+      // no lintel: only a sagging string of lanterns, so the sight to the north stays in view
+      for (let q = -6; q <= 6; q++) { const x = gate.x + q * .58, y = low + 7.2 + q * q * .045; B(x, y + .22, gate.z, .6, .07, .07, '#2a2430', 'wood', 0, 0, q * .08); if (q % 2 === 0) G(x, y, gate.z, .22, .3, .22, e.A[Math.abs(q / 2) % e.A.length]); }
+
+      // the barrier itself
+      const bars = new THREE.Group(), lit = kit.builder(1), lamp = kit.builder(1), lock = kit.builder(1), tall = .7;
+      barrier(style.bars, lit, lamp, e); padlock(lock);
+      lit.mesh(bars, kit.MATS.world); lamp.mesh(bars, kit.MATS.worldGlow); bars.scale.y = tall;
+      const badge = lock.mesh(bars, kit.MATS.glow); badge.position.set(0, 1.9 / tall, .75); badge.scale.y = 1 / tall;
+      const veil = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 4.8), additive('#ff3b5c', .14)); veil.position.set(0, 2.4, .5); bars.add(veil);
+      bars.position.set(gate.x, gy - .1, gate.z); root.add(bars);
+      // a gem on each tower: red while shut, green once open
+      const stoneMat = new THREE.MeshBasicMaterial({ color: '#ff3b5c' }), gem = new THREE.OctahedronGeometry(.5);
+      const seals = [-1, 1].map(s => { const m = new THREE.Mesh(gem, stoneMat); m.position.set(gate.x + s * 5.25, low + 7.6, gate.z + 1.9); root.add(m); return m; });
+      gates[k] = { bars, veil, seals, open: false, k: 0, x: gate.x, y: gy, z: gate.z };
+    });
+  }
+  function padlock(l) {
+    for (let q = 0; q < 8; q++) { const a = q / 8 * TAU; l.box(Math.sin(a) * 1.2, Math.cos(a) * 1.2, 0, .26, .26, .08, '#ff5a6e', 'plain', 0, 0, -a); }
+    l.box(0, -.15, 0, .8, .66, .1, '#ffd23d'); l.box(-.25, .34, 0, .14, .5, .08, '#ffd23d'); l.box(.25, .34, 0, .14, .5, .08, '#ffd23d'); l.box(0, .56, 0, .64, .14, .08, '#ffd23d'); l.box(0, -.2, .08, .16, .3, .04, '#4a2a10');
+  }
+  function barrier(kind, b, l, e) {
+    const post = (x, h, w, c, pat) => b.box(x, h / 2, 0, w, h, w, c, pat);
+    if (kind === 'thorns') { for (let q = -5; q <= 5; q++) { const x = q * .72; b.box(x, 2.1, (q % 2) * .2, .42, 4.6, .42, '#3a2a1c', 'bark', 0, 0, Math.sin(q * 2.3) * .28); for (let s = 0; s < 5; s++) b.box(x + Math.sin(q + s * 2) * .35, .5 + s * .9, .25, .7, .14, .14, '#5a7a3a', 'leaf', 0, 0, (s % 2 ? 1 : -1) * .6); } for (let s = 0; s < 3; s++) b.box(0, .9 + s * 1.5, .05, 7.6, .34, .34, '#2a3a1c', 'leaf', 0, 0, (s - 1) * .09); }
+    else if (kind === 'teeth') { for (let q = -4; q <= 4; q++) { const x = q * .86, h = 2.6 + (q % 2 ? .7 : 0); for (let s = 0; s < 3; s++) { b.box(x, s * h / 3 + h / 6 - .1, 0, .8 - s * .2, h / 3 + .05, .7 - s * .16, '#e8dcc0', 'bone'); b.box(x + .4, 4.9 - s * h / 3.6 - h / 7.2, .1, .72 - s * .2, h / 3.6 + .05, .6 - s * .15, '#f4ecd8', 'bone'); } } b.box(0, 5, 0, 7.6, .7, 1, '#a84460', 'scale'); }
+    else if (kind === 'book') { b.box(0, 2.3, -.2, 7.4, 4.6, .6, '#7a2c3a', 'cloth'); for (const s of [-1, 1]) { b.box(s * 1.85, 2.3, .14, 3.3, 4, .12, '#8a3444', 'cloth'); b.box(s * 3.45, 4.35, .2, .5, .5, .14, '#c8a85a', 'metal'); b.box(s * 3.45, .25, .2, .5, .5, .14, '#c8a85a', 'metal'); } b.box(0, 2.3, .2, .34, 4.6, .24, '#c8a85a', 'metal'); }
+    else if (kind === 'blocks') { for (let y = 0; y < 3; y++) for (let q = -2; q <= 2; q++) { b.box(q * 1.5 + (y % 2) * .2, .75 + y * 1.5, 0, 1.42, 1.42, 1.1, S.tones[(q + y + 6) % 3], 'wood'); if ((q + y) % 2) b.box(q * 1.5 + (y % 2) * .2, .75 + y * 1.5, .58, .8, .8, .06, '#fff6e0', 'rune'); } }
+    else if (kind === 'lattice') { for (let q = -5; q <= 5; q++) { l.box(q * .72, 2.3, -.1, .16, 6, .16, e.A[(q + 5) % e.A.length], 'plain', 0, 0, .55); l.box(q * .72, 2.3, .06, .16, 6, .16, e.A[(q + 6) % e.A.length], 'plain', 0, 0, -.55); } b.box(0, .2, 0, 7.6, .4, .8, S.tones[0], 'crack'); b.box(0, 4.7, 0, 7.6, .4, .8, S.tones[0], 'crack'); }
+    else if (kind === 'candy') { for (let q = -5; q <= 5; q++) for (let s = 0; s < 8; s++) b.box(q * .7, .3 + s * .6, 0, .34, .62, .34, (s + q + 8) % 2 ? '#ffffff' : '#e8304a', 'plain'); for (const y of [1.4, 3.4]) b.box(0, y, .1, 7.6, .4, .3, '#7ad8e8', 'scale'); }
+    else if (kind === 'cog') { b.box(0, 2.35, -.2, 7.5, 4.7, .3, S.tones[2], 'metal'); for (const [x, y, r] of [[-2.3, 3, 1.3], [2.3, 1.7, 1.4], [0, 2.4, 1.9]]) for (let q = 0; q < 10; q++) { const a = q / 10 * TAU; b.box(x + Math.cos(a) * r, y + Math.sin(a) * r, .05, r * .34, r * .34, .24, '#c8a060', 'metal', 0, 0, a); b.box(x + Math.cos(a) * r * .5, y + Math.sin(a) * r * .5, .02, r * .75, r * .2, .18, '#a8844a', 'metal', 0, 0, a); } }
+    else if (kind === 'bamboo') { for (let q = -7; q <= 7; q++) { post(q * .5, 4.4 + (q % 2 ? .4 : 0), .36, S.tones[(q + 9) % 3], 'wood'); b.box(q * .5, 4.55 + (q % 2 ? .4 : 0), 0, .24, .3, .24, '#d8e8a8', 'wood', 0, 0, .785); } for (const y of [1.1, 3.4]) b.box(0, y, .24, 7.6, .28, .2, '#c8a878', 'cloth'); }
+    else if (kind === 'screen') { for (let q = -3; q <= 2; q++) { const x = q * 1.25 + .62; b.box(x, 2.3, 0, 1.36, 4.6, .14, q % 2 ? '#f4ecd8' : '#e8c8a8', 'cloth', 0, q % 2 ? .4 : -.4); b.box(x, 4.65, 0, 1.36, .18, .24, '#8a3a2a', 'wood', 0, q % 2 ? .4 : -.4); b.box(x, .09, 0, 1.36, .18, .24, '#8a3a2a', 'wood', 0, q % 2 ? .4 : -.4); } }
+    else if (kind === 'wax') { b.box(0, 2.3, -.15, 7.5, 4.6, .4, '#a87010', 'scale'); for (let y = 0; y < 4; y++) for (let q = -3; q <= 2; q++) { const x = q * 1.25 + (y % 2 ? .95 : .35); for (let s = 0; s < 3; s++) b.box(x, .65 + y * 1.1, .12, 1.3, .75, .2, (q + y) % 2 ? '#e0a82a' : '#c88a1a', 'scale', 0, 0, s * 1.047); } }
+    else if (kind === 'icewall') { for (let q = -4; q <= 4; q++) { const h = 3.8 + Math.abs(Math.sin(q * 2.1)) * 1.4; b.box(q * .85, h / 2, (q % 2) * .18, .95, h, .8, S.tones[(q + 6) % 3], 'crack', 0, 0, Math.sin(q * 1.7) * .08); b.box(q * .85, h + .1, (q % 2) * .18, .55, .55, .55, '#f4fcff', 'snow', 0, 0, .785); } }
+    else if (kind === 'veil') { for (let q = -5; q <= 5; q++) l.box(q * .7, 2.3 + Math.sin(q) * .3, 0, .1, 4.4, .1, q % 2 ? '#c8a0ff' : '#ffb0e0'); for (const y of [.15, 4.7]) b.box(0, y, 0, 7.6, .3, .7, '#e8d8ff', 'brick'); }
+    else { for (let q = -5; q <= 5; q++) { b.box(q * .68, 2.3, 0, .22, 4.8, .22, '#4a4658', 'metal'); b.box(q * .68, 4.85, 0, .34, .34, .34, '#c8a85a', 'metal', 0, 0, .785); } for (const y of [.8, 2.6, 4.3]) b.box(0, y, 0, 7.5, .22, .3, '#3a3646', 'metal'); }
+  }
+
+  /* ---------- side paths: a shaft of light over each hidden clearing ---------- */
+  function sideClearings(e, layout) {
+    const { B, G } = e;
+    layout.nooks.forEach(n => {
+      const x = toWorld(n.i), z = toWorld(n.j), y = ground(x, z);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, 30, 10, 1, true), additive('#ffe08a', .14)); beam.position.set(x, y + 15, z); root.add(beam);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(.14, .14, 30, 6, 1, true), additive('#ffffff', .24)); core.position.copy(beam.position); root.add(core);
+      for (let q = 0; q < 16; q++) { const a = q / 16 * TAU; G(x + Math.sin(a) * 3, y + .035, z + Math.cos(a) * 3, .55, .03, .2, '#ffd86a', a); }
+      const mx = toWorld(n.i - n.side * 7), my = ground(mx, z);                 // lamps either side of the path's mouth
+      for (const s of [-1, 1]) { B(mx, my + .2, z + s * 2.9, .9, .5, .9, S.tones[1], 'stone'); B(mx, my + 1.5, z + s * 2.9, .45, 2.4, .45, S.tones[0], 'stone'); B(mx, my + 2.8, z + s * 2.9, .8, .22, .8, S.cap, 'stone'); G(mx, my + 3.2, z + s * 2.9, .42, .55, .42, '#ffe08a', .785); fire(mx, my + 3.4, z + s * 2.9, ['#ffe08a', '#ffffff'], .5); }
+      beacons[n.k] = { beam, core, x, y, z, gone: false };
+    });
+  }
+
+  /* ---------- the exit: an open plaza with a dais, and the shard vault beside it ---------- */
+  function plaza(e, layout) {
+    const { B, G } = e, x = toWorld(layout.exit[0]), z = toWorld(layout.exit[1]), y = ground(x, z);
+    const pale = mix(S.cap, '#ffffff', .3), deep = mix(S.tones[2], S.cap, .3);
+    const ring = (r, n, w, d, col, lift, glowing) => { for (let q = 0; q < n; q++) { const a = (q + .5) / n * TAU; if (glowing) G(x + Math.sin(a) * r, y + lift, z + Math.cos(a) * r, w, .03, d, col, a); else B(x + Math.sin(a) * r, y + lift, z + Math.cos(a) * r, w, .06, d, q % 2 ? col : shade(col, .84), 'stone', a); } };
+    ring(4.5, 28, .98, .5, deep, .02); ring(3.6, 22, .98, .95, pale, .03); ring(2.75, 24, .4, .14, '#7ef9ff', .075, true); ring(2.1, 14, .88, .8, deep, .04);
+    B(x, y + .05, z, 2.6, .05, 2.6, pale, 'rune'); B(x, y + .056, z, 2.6, .05, 2.6, pale, 'rune', .785);
+    G(x, y + .1, z, 1, .02, 1, '#b8f8ff', .785); G(x, y + .11, z, .6, .02, .6, '#ffffff');
+    for (let q = 0; q < 4; q++) { const a = q * 1.571 + .785; G(x + Math.sin(a) * 5.3, y + .06, z + Math.cos(a) * 5.3, .3, .03, 1.1, '#ffd86a', a); }
+    for (const s of [-1, 1]) { const px = x + s * 6, pz = z - 4; B(px, y + .2, pz, .9, .42, .9, deep, 'stone'); B(px, y + .5, pz, .6, .22, .6, pale, 'stone'); G(px, y + .8, pz, .34, .4, .34, '#7ef9ff', .785); }
+    // the vault: a round lid in the floor with three sockets for the hidden shards
+    const vx = x + (x > 0 ? -8.5 : 8.5), vz = z + 2;
+    const lid = new THREE.Group(), d = kit.builder(1), dg = kit.builder(1);
+    for (let q = 0; q < 10; q++) { const a = q / 10 * TAU; d.box(Math.sin(a) * 1.15, .07, Math.cos(a) * 1.15, .75, .12, .4, '#8a849a', 'brick', 0, a); }
+    d.box(0, .09, 0, 1.7, .14, 1.7, '#c8a85a', 'metal', 0, .785); d.box(0, .16, 0, 1.15, .1, 1.15, '#5a3a2a', 'wood'); dg.box(0, .23, 0, .32, .04, .32, '#8affea', 'plain', 0, .785);
+    d.mesh(lid, kit.MATS.world); dg.mesh(lid, kit.MATS.worldGlow); lid.position.set(vx, y, vz); root.add(lid);
+    for (let q = 0; q < 3; q++) {
+      const a = (q - 1) * 1.15 + 3.142, px = vx + Math.sin(a) * 1.9, pz = vz + Math.cos(a) * 1.9;
+      B(px, y + .25, pz, .42, .5, .42, '#6a6478', 'brick');
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(.24), new THREE.MeshBasicMaterial({ color: '#3a3050' })); gem.position.set(px, y + .76, pz); root.add(gem); sockets[q] = gem;
+    }
+    vaultLid = lid; vaultAt = { x: vx, y, z: vz };
+    // an optional beacon to stand over a plain portal (see lightExit)
+    const light = new THREE.Group(); light.visible = false; light.position.set(x, y, z); root.add(light);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 60, 16, 1, true), additive('#7ef9ff', .17)); shaft.position.y = 33; light.add(shaft);          // starts overhead, so the portal stays crisp
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(.34, .34, 60, 8, 1, true), additive('#ffffff', .3)); core.position.y = 33; light.add(core);
+    const halos = [0, 1, 2].map(k => { const m = new THREE.Mesh(new THREE.TorusGeometry(2.4 - k * .4, .13, 5, 24), additive(['#7ef9ff', '#b06bff', '#ffd23d'][k], .85)); m.rotation.x = 1.571; m.position.y = 4.6 + k * 1.5; light.add(m); return m; });
+    const arrow = new THREE.Group(), ab = kit.builder(1); ab.box(0, .5, 0, .5, 1.1, .3, '#ffd23d'); for (const s of [-1, 1]) ab.box(s * .36, -.14, 0, .36, 1.1, .3, '#ffd23d', 'plain', 0, 0, s * .72); ab.mesh(arrow, kit.MATS.glow); arrow.position.y = 4; light.add(arrow);
+    exitLight = { g: light, halos, arrow, x, y, z, on: false, led: false, t: 0 };
+  }
+
+  /* ---------- the stew cart: the goblins' quest, parked by the start ---------- */
+  function stewCart(e, layout) {
+    const { B, G } = e, [ci, cj] = layout.camp[0], x = toWorld(ci + 1), z = toWorld(cj) + .75, y = ground(x, z);
+    for (const s of [-1, 1]) for (const px of [-1.4, 1.4]) { B(x + px, y + .55, z + s * 1.15, 1, 1, .22, '#4a3426', 'wood'); B(x + px, y + .55, z + s * 1.15, 1, 1, .2, '#4a3426', 'wood', 0, 0, .785); B(x + px, y + .55, z + s * 1.29, .24, .24, .08, '#c8a85a', 'metal'); }
+    B(x, y + .72, z, 3.9, .3, 2.2, '#8a5a2b', 'wood'); B(x + 2.45, y + .62, z, 1.3, .14, .16, '#6a4228', 'wood', 0, 0, -.18);
+    // the pot
+    B(x - .5, y + 1.55, z, 1.9, 1.35, 1.9, '#2c2a36', 'metal'); B(x - .5, y + 1.55, z, 1.6, 1.33, 1.6, '#2c2a36', 'metal', .785); B(x - .5, y + 2.28, z, 2.15, .2, 2.15, '#4a4658', 'metal'); G(x - .5, y + 2.36, z, 1.6, .08, 1.6, '#8aff6a');
+    G(x - .8, y + 2.46, z + .2, .34, .2, .34, '#c8ffa8', .5); G(x - .1, y + 2.44, z - .3, .24, .16, .24, '#c8ffa8'); B(x - .05, y + 2.95, z + .1, .16, 1.5, .16, '#a8743c', 'wood', 0, 0, -.45); B(x - .2, y + 2.6, z + .7, .2, .6, .2, '#e8dcc0', 'bone', .4, 0, .5);
+    emitter(x - .5, y + 2.6, z, 4, 1.8, () => emit(x - .5 + rand(-.5, .5), y + 2.5, z + rand(-.5, .5), one(['#c8ffa8', '#e8ffe0']), { n: 1, speed: .12, up: .9, g: -.3, life: 1.6, size: .12 }));
+    // a patched awning, the goblin banner, sacks and a lantern
+    for (const px of [-1.85, 1.75]) B(x + px, y + 2.2, z - .95, .16, 2.8, .16, '#6a4228', 'wood');
+    for (let q = 0; q < 6; q++) B(x - 1.6 + q * .65, y + 3.62, z - .78, .66, .14, 1.05, q % 2 ? '#e8d8b8' : '#c8483a', 'cloth', 0, .22);
+    B(x + 1.3, y + 1.35, z - .1, 1, 1, .9, '#c8b080', 'cloth', .3); B(x + 1.25, y + 1.98, z - .1, .5, .34, .46, '#c8b080', 'cloth', .3); B(x + 1.5, y + 1.15, z + .65, .6, .55, .6, '#d8703a', 'scale', .5);
+    B(x + 2.1, y + 2.1, z - .9, .12, 2.6, .12, '#4a3426', 'wood'); B(x + 2.55, y + 3, z - .9, .95, .95, .08, '#2f7a3a', 'cloth');
+    for (const s of [-1, 1]) { B(x + 2.55 + s * .42, y + 3.12, z - .85, .34, .14, .06, '#6ad85a', 'plain', 0, 0, s * .45); G(x + 2.55 + s * .16, y + 3.04, z - .84, .13, .1, .04, '#ffe86a'); }
+    B(x + 2.55, y + 2.92, z - .85, .46, .42, .06, '#6ad85a'); B(x + 2.55, y + 2.78, z - .81, .26, .07, .03, '#1a2a14');
+    G(x - 1.85, y + 3.25, z - .7, .3, .36, .3, '#ffd27a'); fire(x - .5, y + .15, z + 1.45, ['#ff8a2a', '#ffd23d'], .8);
+    B(x - 1.7, y + .14, z + 1.55, .9, .26, .5, '#a85050', 'cloth', .4);
+    camp = { x, y, z };
+  }
+
+  /* ---------- open water ---------- */
+  function sea(rr) {
+    const base = SEA[S.key] ?? '#2a6a9a';
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), new THREE.MeshBasicMaterial({ color: base })); water.rotation.x = -Math.PI / 2; water.position.y = -1.22; root.add(water);
+    for (let g = 0; g < 3; g++) {
+      const waves = kit.builder(.4), group = new THREE.Group();
+      for (let k = 0; k < 150; k++) { const x = rr(-95, 95), z = rr(-120, 80); waves.box(x, -1.2, z, rr(1.2, 4.2), .06, .22, mix(base, '#bfe8ff', g === 0 ? .55 : .3), 'plain'); }
+      waves.mesh(group, kit.MATS.glow); root.add(group);
+      animated.push(() => { group.position.x = Math.sin(T * .35 + g * 2.1) * 2.2; group.position.y = Math.sin(T * 1.1 + g * 2.1) * .05; });
+    }
+  }
+
+  /* ---------- sky, sun or moon, ranges and clouds ---------- */
+  function heavens(rr) {
+    const dome = new THREE.SphereGeometry(250, 24, 18), col = [], top = new THREE.Color(S.sky[0]), low = new THREE.Color(S.sky[1]), p = dome.attributes.position, c = new THREE.Color();
+    for (let k = 0; k < p.count; k++) { c.copy(low).lerp(top, smooth((p.getY(k) - 8) / 100)); col.push(c.r, c.g, c.b); }
+    dome.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    root.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
+    const night = S.stars || S.dark;
+    if (S.key !== 'moon' && S.key !== 'shrine') {
+      const sun = night ? '#e8ecff' : '#fff0c0';
+      for (const [rad, op] of night ? [[6, .9], [10, .2], [17, .08]] : [[9, .9], [15, .24], [28, .1]]) { const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 24), additive(sun, op)); m.material.fog = false; m.position.set(-105, night ? 46 : 36, -185); m.lookAt(0, 8, 0); root.add(m); }
+    }
+    const hills = kit.builder(.08), flat = (o = {}) => new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, ...o });
+    if (S.edge !== 'void' && !S.sea) for (let k = 0; k < 48; k++) {
+      const a = k / 48 * TAU + rr(-.05, .05), ring = k % 2, d = ring ? 178 : 146, x = Math.sin(a) * d, z = Math.cos(a) * d, north = Math.cos(a) < -.6 ? .55 : 1;
+      const h = rr(12, 28) * (ring ? 1.4 : 1) * north, colr = mix(mix(S.tones[ring], S.sky[1], ring ? .72 : .55), S.sky[0], .06);
+      for (let s = 0; s < 4; s++) { const w = (44 - s * 10) * (ring ? 1.2 : 1); hills.box(x, s * h / 4 + h / 8 - 5, z, w, h / 4 + .2, w * .6, colr, 'plain', 0, a); }
+      if (S.snow || S.key === 'titanwalk') hills.box(x, h - 4.6, z, 14.4, 2, 8.6, mix('#f4f8ff', S.sky[1], .25), 'plain', 0, a);
+    }
+    hills.mesh(root, flat());
+    if (!night && S.edge !== 'gears') {
+      const clouds = new THREE.Group(), cb = kit.builder(.1), tone = mix('#ffffff', S.sky[1], .25);
+      for (let k = 0; k < 14; k++) { const a = rr(0, TAU), d = rr(110, 190), y = rr(30, 62), x = Math.sin(a) * d, z = Math.cos(a) * d; for (let q = 0; q < 4; q++) cb.box(x + q * 6 - 9 + rr(-2, 2), y + rr(-1, 2), z + rr(-3, 3), rr(8, 15), rr(2, 4), rr(5, 9), tone); }
+      cb.mesh(clouds, flat({ transparent: true, opacity: .55, depthWrite: false })); root.add(clouds); animated.push(dt => clouds.rotation.y += dt * .004);
+    }
+    if (night) {
+      const stars = kit.builder(.1);
+      for (let k = 0; k < 380; k++) { const a = rr(0, TAU), up = rr(.04, 1.4), d = 225; stars.box(Math.sin(a) * Math.cos(up) * d, Math.sin(up) * d, Math.cos(a) * Math.cos(up) * d, .75, .75, .75, k % 5 ? '#ffffff' : '#ffd8a8'); }
+      stars.mesh(root, flat());
+    }
+  }
+
+  /* ---------- what drifts through the air ---------- */
+  function ambient() {
+    const k = S.key, snow = S.snow;
+    const mode = snow ? 'snow' : ['birthday', 'toybox', 'wedding', 'shrine', 'kites', 'origami', 'library', 'carnival'].includes(k) ? 'fall' : ['volcano', 'anvil', 'jelly', 'leviathan', 'eyes', 'seed', 'hive', 'hoard', 'charge'].includes(k) ? 'rise' : 'drift';
+    const rate = mode === 'snow' ? 44 : mode === 'fall' ? 14 : 12;
+    let due = 0;
+    animated.push((dt, me) => {
+      if (!me) return;
+      due += dt * rate;
+      for (; due >= 1; due--) {
+        const x = me.x + rand(-16, 16), z = me.z + rand(-22, 4), y = (me.y ?? 0);
+        if (mode === 'snow') emit(x, y + rand(3, 9), z, '#ffffff', { n: 1, speed: .9, up: -1.3, g: 0, life: 4.5, size: .09 });
+        else if (mode === 'fall') emit(x, y + rand(3, 8), z, one(S.air), { n: 1, speed: .7, up: -.8, g: 0, life: 5, size: .11 });
+        else if (mode === 'rise') emit(x, y + rand(0, 2), z, one(S.air), { n: 1, speed: .35, up: 1, g: -.1, life: 4, size: .09 });
+        else emit(x, y + rand(.6, 6), z, one(S.air), { n: 1, speed: .5, up: .15, g: 0, life: 3.5, size: .08 });
+      }
     });
   }
 
   /* ---------- things that happen as you progress ---------- */
+  function chevrons(fromX, fromZ, toX, toZ, color) {          // arrows on the floor pointing the way on
+    const len = Math.hypot(toX - fromX, toZ - fromZ), n = Math.max(2, Math.floor(len / 3.4)), a = Math.atan2(toX - fromX, toZ - fromZ);
+    for (let q = 0; q < n; q++) {
+      const u = (q + .5) / n, x = fromX + (toX - fromX) * u, z = fromZ + (toZ - fromZ) * u, group = new THREE.Group(), b = kit.builder(1);
+      for (const s of [-1, 1]) b.box(s * .46, 0, 0, .3, .05, 1.35, color, 'plain', 0, -s * .75);
+      b.mesh(group, kit.MATS.glow); group.position.set(x, ground(x, z) + .07, z); group.rotation.y = a; root.add(group);
+      animated.push(() => { const p = Math.max(0, Math.sin(T * 5 - q * 1.1)); group.scale.setScalar(.75 + p * .5); });
+    }
+  }
   function openGate(k, instant) {
-    const v = gateViews[k];
+    if (k >= (L?.gates.length ?? 0)) return lightExit(instant);
+    const v = gates[k];
     if (!v || v.open) return false;
     v.open = true; v.k = instant ? 1 : 0;
-    if (!instant) { fx.shock(v.x, v.y + 2.5, v.z, '#ffe08a', 5, .5); fx.sparks(v.x, v.y + 2.5, v.z, ['#ff8a96', '#ffe08a', '#fff'], 80, 10, 8, .9); fx.pillar(v.x, v.y, v.z, '#ffe08a', 2.4, 16, 1.2); }
+    v.seals[0].material.color.set('#6aff8a');
+    if (instant) { v.bars.visible = false; return true; }
+    fx.shock(v.x, v.y + 2.5, v.z, '#ffe08a', 5, .5); fx.sparks(v.x, v.y + 2.5, v.z, ['#ff8a96', '#ffe08a', '#ffffff'], 80, 10, 8, .9); fx.pillar(v.x, v.y, v.z, '#ffe08a', 2.4, 16, 1.2);
+    const a = L.areas[k];
+    chevrons(toWorld(a.middle[0]), toWorld(a.middle[1]), v.x, v.z + 2.6, '#8affb0');
+    return true;
+  }
+  // call when the way out opens: floor chevrons lead to it. The themed exits bring their own beacon; pass sky = true
+  // for a plain portal to add a sky-high beam, halos and a bobbing arrow as well.
+  function lightExit(instant, sky) {
+    if (!exitLight) return false;
+    const x = exitLight;
+    if (sky && !x.g.visible) { x.on = true; x.g.visible = true; x.t = instant ? 1 : 0; }
+    if (x.led) return !!sky;
+    x.led = true;
+    const a = L.areas[2];
+    chevrons(toWorld(a.middle[0]), toWorld(a.middle[1]) + 3, x.x, x.z + 5, '#7ef9ff');
+    if (!instant) { fx.shock(x.x, x.y + 1, x.z, '#bff8ff', 7, .7); fx.sparks(x.x, x.y + 1, x.z, ['#7ef9ff', '#ffffff', '#ffd23d'], 60, 9, 8, .9); }
     return true;
   }
   const claim = k => { if (beacons[k]) beacons[k].gone = true; };
   const shards = n => sockets.forEach((s, q) => s.material.color.set(q < n ? '#8affea' : '#3a3050'));
-  const vault = () => vaultDoor?.userData ?? null;
-  const vaultOpen = () => { if (vaultDoor && !vaultDoor.userData.open) { vaultDoor.userData.open = 0.001; const u = vaultDoor.userData; fx.pillar(u.x, u.y, u.z, '#8affea', 1.8, 18, 1.6); fx.sparks(u.x, u.y + 1.5, u.z, ['#8affea', '#ffd23d'], 90, 9, 9, 1); } };
+  const vault = () => vaultAt;
+  const vaultOpen = () => {
+    if (!vaultLid || vaultLid.userData.open) return;
+    vaultLid.userData.open = .001;
+    fx.pillar(vaultAt.x, vaultAt.y, vaultAt.z, '#8affea', 1.8, 18, 1.6); fx.sparks(vaultAt.x, vaultAt.y + 1.5, vaultAt.z, ['#8affea', '#ffd23d'], 90, 9, 9, 1);
+  };
 
   function update(dt, me, solidAt) {
     if (!root) return;
-    t += dt; wind.value = t;
+    T += dt;
     for (const f of animated) f(dt, me);
-    for (const f of creatures) f(dt, me, solidAt);
-    for (const v of gateViews) if (v?.open && v.bars.visible) {
+    // particles: only what is near enough to see, and never more than the budget
+    const near = [];
+    let load = 0;
+    for (const q of emitters) { const dz = q.z - (me?.z ?? 0); if (dz > 12 || dz < -125 || Math.abs(q.x - (me?.x ?? 0)) > 48) continue; near.push(q); load += q.rate * q.life; }
+    const thin = Math.min(1, 300 / (load || 1));
+    for (const q of near) if (Math.random() < dt * q.rate * thin) q.fn();
+    for (const v of gates) {
+      if (!v) continue;
+      for (const m of v.seals) m.rotation.y = T * 1.6;
+      if (!v.open) { v.veil.material.opacity = .11 + Math.sin(T * 3) * .04; continue; }
+      if (!v.bars.visible) continue;
       v.k = Math.min(1, v.k + dt * .55);
-      v.bars.position.y = v.y - .1 - smooth(v.k) * 5.4; v.veil.material.opacity = .16 * (1 - v.k);
-      if (v.k < 1 && Math.random() < dt * 40) emit(v.x + rand(-3.5, 3.5), v.y + .1, v.z + rand(-.4, .4), ['#c8b8a0', '#8a7a6a'], { n: 1, speed: 1.6, up: 1.5, life: .8, size: .26 });
+      v.bars.position.y = v.y - .1 - smooth(v.k) * 6; v.veil.material.opacity = .14 * (1 - v.k);
+      if (v.k < 1 && Math.random() < dt * 40) emit(v.x + rand(-3.5, 3.5), v.y + .1, v.z + rand(-.4, .4), one(['#c8b8a0', '#8a7a6a']), { n: 1, speed: 1.6, up: 1.5, life: .8, size: .26 });
       if (v.k >= 1) v.bars.visible = false;
     }
-    beacons.forEach(b => { if (!b) return; const show = b.gone ? 0 : 1; b.beam.visible = b.core.visible = !!show; if (show) { b.beam.scale.x = b.beam.scale.z = 1 + Math.sin(t * 2.4 + b.x) * .18; if (Math.random() < dt * 8) emit(b.x + rand(-1, 1), ground(b.x, b.z) + rand(.2, 5), b.z + rand(-1, 1), ['#ffe08a', '#ffffff'], { n: 1, speed: .2, up: 1, g: -.4, life: 1.2, size: .12 }); } });
-    if (vaultDoor?.userData.open) { vaultDoor.userData.open = Math.min(1, vaultDoor.userData.open + dt * .6); vaultDoor.position.y = vaultDoor.userData.y - vaultDoor.userData.open * 1.1; vaultDoor.rotation.y = vaultDoor.userData.open * 3.14; }
+    for (const b of beacons) {
+      if (!b) continue;
+      b.beam.visible = b.core.visible = !b.gone;
+      if (b.gone) continue;
+      b.beam.scale.x = b.beam.scale.z = 1 + Math.sin(T * 2.4 + b.x) * .18;
+      if (Math.random() < dt * 8) emit(b.x + rand(-1, 1), b.y + rand(.2, 5), b.z + rand(-1, 1), one(['#ffe08a', '#ffffff']), { n: 1, speed: .2, up: 1, g: -.4, life: 1.2, size: .12 });
+    }
+    if (exitLight?.on) {
+      const x = exitLight; x.t = Math.min(1, x.t + dt * .8);
+      x.g.scale.set(1, smooth(x.t), 1);
+      x.halos.forEach((h, k) => { h.rotation.z = T * (k % 2 ? -1.4 : 1); h.position.y = 4.6 + k * 1.5 + Math.sin(T * 2 + k) * .3; h.rotation.x = 1.571 + Math.sin(T * 1.3 + k) * .25; });
+      x.arrow.position.y = 3.9 + Math.abs(Math.sin(T * 3)) * .9; x.arrow.rotation.y = T * 2;
+      if (Math.random() < dt * 24) { const a = rand(0, TAU); emit(x.x + Math.sin(a) * 3, x.y + .1, x.z + Math.cos(a) * 3, one(['#7ef9ff', '#b06bff', '#ffffff']), { n: 1, speed: .2, up: 3, g: -1, life: 1.2, size: .14 }); }
+    }
+    if (vaultLid?.userData.open) { const u = vaultLid.userData; u.open = Math.min(1, u.open + dt * .6); vaultLid.position.y = vaultAt.y - u.open * .06; vaultLid.rotation.y = smooth(u.open) * 3.14; vaultLid.scale.setScalar(1 - smooth(u.open) * .45); }
   }
+
   function clear() {
-    animated.length = creatures.length = gateViews.length = beacons.length = sockets.length = 0; vaultDoor = null;
+    animated.length = emitters.length = gates.length = beacons.length = sockets.length = 0;
+    vaultLid = vaultAt = exitLight = null;
     if (!root) return;
     scene.remove(root);
-    const shared = new Set(Object.values(kit.MATS));
-    root.traverse(o => { if (o.geometry && o.geometry !== tuft) o.geometry.dispose(); if (o.material && !shared.has(o.material)) o.material.dispose(); });
+    root.traverse(o => { o.geometry?.dispose(); if (o.material && !shared.has(o.material)) o.material.dispose(); });
     root = null;
   }
 
-  return { REALMS, plan, build, update, clear, openGate, claim, shards, vault, vaultOpen, STEP };
+  return { REALMS, plan, build, update, clear, openGate, lightExit, claim, shards, vault, vaultOpen, camp: () => camp, STEP };
 }

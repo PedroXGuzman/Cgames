@@ -31,7 +31,7 @@ export function createAnim(THREE, scene) {
   const MELEE = { 1: 'slash', 2: 'slam', 3: 'slam', 4: 'thrust', 12: 'iai', 19: 'slash', 26: 'spin', 27: 'slam', 29: 'combo', 30: 'dual', 32: 'spin', 34: 'punch', 35: 'iai', 38: 'dual', 39: 'slam' };
   const RANGED = { 6: 'throw', 9: 'cast', 11: 'cast', 13: 'throw', 20: 'throw', 21: 'cast', 24: 'throw', 25: 'bow', 33: 'giant', 37: 'throw' };
   const HOLD = { 1: 'shoulder', 3: 'shoulder', 26: 'shoulder', 27: 'shoulder', 32: 'shoulder', 12: 'low', 29: 'low', 35: 'low', 30: 'daggers', 38: 'daggers', 9: 'staff', 11: 'staff', 14: 'staff', 16: 'gun', 17: 'staff', 23: 'staff', 28: 'staff', 36: 'staff', 5: 'gun', 7: 'gun', 8: 'gun', 10: 'gun', 15: 'gun', 18: 'gun', 22: 'gun' };
-  const flips = new Map();
+  const DRAW = { throw: .08, cast: .09, bow: .1, giant: .12 };     // a visible draw-back before loosing
 
   const lerp = (a, b, k) => {
     const o = {};
@@ -62,9 +62,11 @@ export function createAnim(THREE, scene) {
   }
   // when each phase happens, from the weapon's own timings
   function phases(style, w, t) {
-    const S = STYLES[style], ranged = !!(w.shot || w.zone), wind = ranged ? 0 : w.windup, rest = ranged ? .3 : Math.max(.12, w.recover);
-    const quick = S.quick;
-    return { u: wind ? clamp(t / wind) : 1, s: clamp((t - wind) / quick), r: clamp((t - wind - quick - .04) / rest), end: wind + quick + .04 + rest };
+    const S = STYLES[style], ranged = !!(w.shot || w.zone), quick = S.quick, rest = ranged ? .28 : Math.max(.14, w.recover);
+    // a blade lands partway through its sweep, so the sweep starts just before the hit; casters strike as the spell lands
+    const wind = w.zone ? Math.min(.26, w.delay * .7) : w.shot ? DRAW[style] ?? 0 : Math.max(.07, w.windup - quick * .45);
+    const after = Math.max(0, t - wind - quick);
+    return { u: wind ? clamp(t / wind) : 1, s: clamp((t - wind) / quick), r: clamp((after - .06) / rest), end: wind + quick + .06 + rest, wind, quick };
   }
 
   /* ---------- a ribbon of light behind the blade ---------- */
@@ -80,12 +82,12 @@ export function createAnim(THREE, scene) {
       set(pairs, color, strength) {                 // pairs: [inner, tip] from oldest to newest
         tint.set(color); mesh.visible = strength > .02 && pairs.length > 1;
         if (!mesh.visible) return;
-        let n = 0;
+        let n = 0; const skip = SEGMENTS + 1 - pairs.length;      // short histories sit at the bright end
         const put = (v, fade, hot) => { pos.set([v.x, v.y, v.z], n * 3); c.copy(tint).lerp(white, hot).multiplyScalar(fade * strength); col.set([c.r, c.g, c.b], n * 3); n++; };
         for (let k = 0; k < SEGMENTS; k++) {
-          const a = Math.min(pairs.length - 1, k), b = Math.min(pairs.length - 1, k + 1), fa = (k / SEGMENTS) ** 1.6, fb = ((k + 1) / SEGMENTS) ** 1.6;
+          const a = Math.max(0, Math.min(pairs.length - 1, k - skip)), b = Math.max(0, Math.min(pairs.length - 1, k + 1 - skip)), fa = (k / SEGMENTS) ** 1.6, fb = ((k + 1) / SEGMENTS) ** 1.6;
           const [ai, at] = pairs[a], [bi, bt] = pairs[b];
-          put(ai, fa * .25, 0); put(at, fa, .55); put(bt, fb, .55); put(ai, fa * .25, 0); put(bt, fb, .55); put(bi, fb * .25, 0);
+          put(ai, fa * .15, 0); put(at, fa * .85, .3); put(bt, fb * .85, .3); put(ai, fa * .15, 0); put(bt, fb * .85, .3); put(bi, fb * .15, 0);
         }
         geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true;
       },
