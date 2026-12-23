@@ -87,12 +87,15 @@ export function createStatuses(env) {
   const held = h => !!h && GRAVITY_KEYS.has(h.key) && !h.free;
 
   /* ---------- starting and ending ---------- */
+  // the team cap: never more than half of the goblins (at least one) helpless at once
+  const teamFull = () => mates().filter(q => read(statusString(q)).some(s => BY[s.key].hard)).length >= Math.max(1, Math.floor((1 + mates().length) / 2));
+  const HELD_MOST = 4.5;                          // two helpless statuses in a row share this much time
   function apply(key, o = {}) {
     if (Array.isArray(key) || (typeof key === 'string' && key.includes('+'))) {          // a+b: other slots together, same slot in turn
       const [first, ...rest] = Array.isArray(key) ? key : key.split('+');
       const same = rest.filter(k => BY[k]?.slot === BY[first]?.slot), other = rest.filter(k => !same.includes(k));
       if (!apply(first, { ...o, then: same })) return false;
-      for (const k of other) apply(k, { ...o, then: null, chained: true });
+      for (const k of other) apply(k, { ...o, then: null });         // another slot: its own checks, team cap included
       return true;
     }
     const d = BY[key];
@@ -105,14 +108,8 @@ export function createStatuses(env) {
     if (!o.scripted) {
       if (w.safe?.()) return false;
       if (grace > 0 || me.shieldT > 0 || me.dodgeT > 0 || me.ghost > 0) return false;
-      if (!o.chained) {                              // the second half of a+b shares the first one's checks
-        if (clock < slotUntil[d.slot] || clock < (keyUntil[key] ?? 0)) return false;
-        if (d.hard) {
-          if (clock < hardUntil || me.hp <= 15) return false;
-          const alive = 1 + mates().length, inHard = mates().filter(q => read(statusString(q)).some(s => BY[s.key].hard)).length;
-          if (inHard >= Math.max(1, Math.floor(alive / 2))) return false;
-        }
-      }
+      if (clock < slotUntil[d.slot] || clock < (keyUntil[key] ?? 0)) return false;
+      if (d.hard && (clock < hardUntil || me.hp <= 15 || teamFull())) return false;
       const m = o.holder?.() ?? (src ? mobOf(src) : null), at = o.x !== undefined ? o : m;
       if (at && Math.hypot(at.x - me.x, at.z - me.z) > 14) return false;
     }
@@ -123,6 +120,8 @@ export function createStatuses(env) {
     let dur = num(o.dur, d.s);
     dur = o.scripted ? clamp(dur, .2, 40) : clamp(dur, .2, Math.max(d.s * 1.5, 6));
     if (d.hard && solo && !o.scripted) dur *= .7;
+    if (d.hard && !o.scripted) dur *= env.ease?.() ?? 1;
+    if (o.most) dur = Math.min(dur, o.most);
     const m = o.holder ? o.holder() : mobOf(src);
     const h = {
       key: d.key, d, left: dur, dur, src, arg: o.arg | 0, partner: typeof o.partner === 'string' ? o.partner : null, x: o.x, z: o.z, radius: o.radius, holder: typeof o.holder === 'function' ? o.holder : null,
@@ -137,7 +136,7 @@ export function createStatuses(env) {
     if (d.hard) { me.kx = me.kz = 0; }
     const pitch = { grab: [240, 90], theft: [900, 1500], pink: [500, 1100], slow: [180, 120], view: [800, 300], damage: [300, 70] }[d.family];
     tone(pitch[0], pitch[1], .22, d.family === 'damage' || d.family === 'grab' ? 'sawtooth' : 'square', .11); tone(pitch[1], pitch[0], .18, 'triangle', .09, .1);
-    floatText(d.name.toUpperCase() + '!', COLOR[d.family], 2.2);
+    floatText(d.name.toUpperCase() + '!', COLOR[d.family], 2.2 + SLOTS.indexOf(d.slot) * .5);      // two at once stay readable
     ring(me.x, me.y ?? 0, me.z, COLOR[d.family], 1.4);
     emit(me.x, (me.y ?? 0) + .8, me.z, [COLOR[d.family], '#ffffff'], { n: 14, speed: 3 });
     if (!seen.has(d.key)) { seen.add(d.key); showTip(d); }
@@ -163,7 +162,17 @@ export function createStatuses(env) {
       emit(me.x, (me.y ?? 0) + .7, me.z, [COLOR[h.d.family], '#ffffff'], { n: 18, speed: 4, up: 3 });
       if (h.key === 'balloon') { tone(220, 40, .12, 'square', .15); floatText('POP!', '#ffffff'); }
     }
-    if (!wipe && h.next.length && !me.dead) { const [k, ...rest] = h.next; start(BY[k], { ...h.opts, then: rest }, h.opts.src, party().length <= 1); }
+    if (!wipe && h.next.length && !me.dead) follow(h);
+  }
+  function follow(h) {                           // the second half of an a+b sequence starts as the first ends
+    const [k, ...rest] = h.next, d = BY[k];
+    let most;
+    if (d.hard && !h.opts.scripted) {
+      if (me.hp <= 15 || teamFull()) return;
+      if (h.d.hard) { most = HELD_MOST - (clock - h.born); if (most < 1) return; }
+      else if (clock < hardUntil) return;
+    }
+    start(d, { ...h.opts, then: rest, most }, h.opts.src, party().length <= 1);
   }
   function clear(which = 'all', quiet) {
     if (which === 'all') { for (const s of SLOTS) end(s, quiet, true); return; }
@@ -1006,15 +1015,16 @@ export function createStatuses(env) {
     const canvas = document.createElement('canvas'); canvas.id = 'statusScreen';
     canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;image-rendering:pixelated;display:none';
     const chips = document.createElement('div'); chips.id = 'statusChips';
-    chips.style.cssText = 'position:fixed;left:calc(var(--sl,0px) + 10px);top:38%;pointer-events:none;z-index:2;display:grid;gap:4px';
+    chips.style.cssText = 'position:fixed;left:calc(var(--sl,0px) + 10px);top:46%;pointer-events:none;z-index:2;display:grid;gap:4px';
     const tip = document.createElement('div'); tip.id = 'statusTip';
-    tip.style.cssText = 'position:fixed;left:50%;bottom:calc(var(--sb,0px) + 10px);transform:translateX(-50%);width:max-content;max-width:min(78vw,440px);text-align:center;pointer-events:none;z-index:4;display:none;'
+    tip.style.cssText = 'position:fixed;left:50%;top:19%;transform:translateX(-50%);width:max-content;max-width:min(78vw,440px);text-align:center;pointer-events:none;z-index:4;display:none;'
       + 'font:calc(15px*var(--u,1)) var(--display,system-ui);color:#fff6e0;background:rgba(22,16,36,.9);border:3px solid #0a0712;border-radius:12px;padding:6px 12px';
     parent.append(canvas, chips, tip);
     return (ui = { canvas, c: canvas.getContext('2d'), chips, tip, rows: new Map() });
   }
   function showTip(d) {
     const u = screenUi(); if (!u) return;
+    u.tip.style.top = typeof innerHeight === 'number' && innerHeight > innerWidth ? '28%' : '19%';      // below the speech box when upright
     u.tip.textContent = d.tip; u.tip.style.boxShadow = `0 0 0 2px ${COLOR[d.family]} inset`; u.tip.style.display = 'block'; tipT = 3.6;
   }
   function hideScreen() {

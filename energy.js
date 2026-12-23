@@ -40,7 +40,7 @@ const uScale = () => parseFloat(getComputedStyle(doc().documentElement).getPrope
 
 /* ---------- shared look (falls back when the page's variables are missing) ---------- */
 const CSS = `
-.lg-pep{position:fixed;z-index:3;pointer-events:none;width:0;height:0}
+.lg-pep{position:fixed;z-index:2;pointer-events:none;width:0;height:0}
 .lg-pep canvas{position:absolute;transform:translate(-50%,-50%)}
 .lg-pep.winded canvas{animation:lgshake .3s linear}
 .lg-pop{position:absolute;left:0;top:0;transform:translate(-50%,-92px);font:400 calc(15px*var(--u,1)) var(--display,system-ui);white-space:nowrap;text-shadow:0 2px 0 #0a0712,0 0 4px #0a0712,0 0 2px #0a0712;animation:lgpop .9s ease-out forwards}
@@ -88,6 +88,7 @@ export function createEnergy({ parent = doc()?.body, tone } = {}) {
 
   function cost(wid, w) {
     if (FREE.includes(wid)) return 0;
+    if (w?.pep !== undefined) return w.pep;                            // catalog weapons price themselves
     if (FIXED[wid] !== undefined) return FIXED[wid];
     if (!w) return 0;
     const f = w.zone || w.spread || w.wave ? 1.5 : !w.shot && w.arc >= 2 ? 1.3 : 1;
@@ -211,7 +212,7 @@ export function createEnergy({ parent = doc()?.body, tone } = {}) {
 
   return {
     get value() { return value; }, get max() { return max(); },
-    cost, spend, spoonHit, refill, perfectDodge, dancing, bonus, update,
+    cost, spend, gain, spoonHit, refill, perfectDodge, dancing, bonus, update,
     show(on) { shown = !!on; build(); if (!box) return; box.hidden = !shown; if (shown) { drawn = ''; place(); draw(); } },
     reset() { extra = 0; value = ghost = PEP.max; slow = winded = hushed = dodged = lastCost = spin = 0; dance = false; drawn = ''; if (shown && box) draw(); },
     dispose() { shown = false; globalThis.removeEventListener?.('resize', resized); box?.remove(); box = canvas = g = null; }
