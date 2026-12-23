@@ -4,7 +4,7 @@
 
 Blocky 3D pixel dungeon brawler for 2-4 players, built as one HTML page (`index.html`) and run as a private Claude artifact.
 
-Built so far: 4 maps (Torch Dungeon, Lava Forge, Frost Crypt, Candy Castle), goblin customization, multiplayer, KOs and rounds, chests and loot, 18 weapons, effects and sounds. Still to do: bots, spike traps, barrels, emotes, awards.
+Built so far: 5 maps (including a Christmas North Pole), goblin customization, multiplayer, practice bots, KOs and rounds, chests and loot, 24 weapons, 8 camera modes, emotes, awards, effects and sounds. Still to do: spike traps, barrels, the pit lever.
 
 ## Play over home Wi-Fi (much less lag)
 
