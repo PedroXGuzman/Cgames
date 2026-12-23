@@ -52,8 +52,8 @@ export function createSetpiecesB(ctx) {
             b => { b.box(0, 0, 0, 1.3, 2, .1, '#3a2414', 'wood'); b.box(.9, -.85, .06, .5, .3, .1, '#d8d0c0', 'bone'); }
           ];
           paint.forEach((fn, k) => {
-            const c = COR[k + 1], g = group(root, c[0] * 1.45, c[1] + 2, c[2] * 1.45);
-            g.rotation.y = Math.atan2(-c[0], -c[2]);
+            const c = COR[k + 1], g = group(root, c[0], c[1] + 4.2, c[2]);
+            g.scale.setScalar(1.5);
             model(g, (b, l) => { b.box(0, 0, -.1, 3.6, 2.8, .1, '#d8b060', 'wood'); b.box(0, 0, -.03, 3.2, 2.4, .06, '#e8dcc0', 'cloth'); fn(b); for (const s of [-1, 1]) l.box(s * 2.1, .4, 0, .25, .5, .25, '#ffd66a'); });
             pics.push(g);
           });
@@ -84,11 +84,11 @@ export function createSetpiecesB(ctx) {
           const S = api.S, o = open(S) || S[0] !== 1;
           for (const p of PARTS) api.show(p.id, o || S[11] > 0 || p.i < S[3] - 1);
           spin = lerp(spin, turns * Math.PI / 2, 1 - Math.exp(-3 * dt));
-          pics.forEach((g, i) => g.visible = i < 4);
+          pics.forEach((g, i) => { g.visible = S[3] === i + 1 && !S[7]; g.position.y = COR[i + 1][1] + 4 + Math.sin(t * 2) * .15; g.rotation.y = [-Math.PI / 2, 0, Math.PI / 2, Math.PI, Math.PI * 1.25][S[3]] ?? 0; });
           bell.rotation.z = o ? 0 : Math.sin(t * 9) * .5; bell.rotation.y = spin;
           door.userData.leaf.rotation.y = S[7] ? -2 : -Math.min(2, Math.max(0, S[7]) * 3);
         },
-        hud: S => S[3] >= 4 ? 'Open the door' : open(S) ? `Climb! The bell in ${Math.ceil(PER(S) - 2.5 - S[2] % PER(S))}` : 'The stair is turning - wait',
+        hud: S => S[3] >= 4 ? 'Walk up to the door' : open(S) ? `Climb to the next memory! Bell in ${Math.ceil(PER(S) - 2.5 - S[2] % PER(S))}` : 'BONG! Stay on the landing',
         target: S => S[3] >= 4 ? { x: COR[4][0], y: 16, z: COR[4][2] + 1.4 } : { x: COR[S[3] + 1][0], y: COR[S[3] + 1][1], z: COR[S[3] + 1][2] },
         centre: () => ({ x: -7, y: 16, z: 7 }),
         camera: S => { const me = ctx.me ?? { x: -7, y: 0, z: 7 }; return camera({ x: me.x * .75, y: me.y + 1, z: me.z * .75 }, 12, .74, [-Math.PI / 2, 0, Math.PI / 2, Math.PI, Math.PI * 1.25][S[3]] ?? 0); }
@@ -111,19 +111,23 @@ export function createSetpiecesB(ctx) {
       }
     }),
     make() {
-      let rocks, foe, stacks = [], home = [], homeT = 9, homeFrom = null, sunk = 0;
+      let rocks, foe, pump, pumpT = 9, lastPump = -9, stacks = [], home = [], homeT = 9, homeFrom = null, sunk = 0;
       const CZ = i => i ? -10.5 : 0;
+      const PUMP = 3.1;
       const foePos = S => ({ x: (S[7] || 1) * 6.3, y: 0, z: CZ(S[3]) + S[4] });
       const chairAt = S => { const p = foePos(S); return { x: p.x - Math.sign(p.x) * 1.4, y: 0, z: p.z }; };
       const reach = S => Math.abs(S[4]) < (S[1] >= 2 ? 3.6 : 2.6);
       const chair = (b, x, y, z, r) => { b.box(x, y + .3, z, .7, .12, .7, '#c8502a', 'wood', 0, r, 0); b.box(x, y + .72, z - .3, .7, .8, .12, '#c8502a', 'wood', 0, r, 0); b.box(x - .25, y + .1, z, .1, .4, .1, '#7a2a14'); b.box(x + .25, y + .1, z, .1, .4, .1, '#7a2a14'); };
       const m = piece({
-        n: 12, title: 'CHAIRS ON THE RUN', how: 'Stand FORWARD to catch up. BONK the stacks', color: '#ffb347', who: 'Ash Gertie', failWord: 'DUNKED!', easier: 'The waiters tire. Wider reach.', winWord: 'CHAIRS HOME!', winSub: 'The throne stands bare',
-        demo: { from: [0, 0, 1], to: [2.8, 0, -1.5], act: 'bonk', label: 'FORWARD, THEN BONK' }, kill: () => -2,
+        n: 12, title: 'CHAIRS ON THE RUN', how: 'BONK the bellows to catch up. Then their chairs!', color: '#ffb347', who: 'Ash Gertie', failWord: 'DUNKED!', easier: 'The waiters tire. Wider reach.', winWord: 'CHAIRS HOME!', winSub: 'The throne stands bare',
+        demo: { from: [-1.4, 0, 1], to: [0, 0, 2], act: 'bonk', label: 'BONK THE BELLOWS' }, kill: () => -2,
         cp: S => [0, 0, CZ(S[3]) + 1],
         build(root) {
           rocks = scroller(root, 9, 7, -48, (b, l, i) => { for (let j = 0; j < 4; j++) { const x = (j % 2 ? 1 : -1) * (11 + noise(i, j) * 8); b.box(x, -5.4, j * 2 - 4, 1 + noise(j, i) * 3, 1 + noise(i, j + 5) * 2, 1 + noise(i, j + 9) * 2, '#3a1c18', 'crack', noise(i), noise(j), 0); } for (let j = 0; j < 8; j++) l.box((noise(i, j + 20) - .5) * 30, -5.8, (noise(i, j + 30) - .5) * 8, .3, .15, 2, '#ffd23a'); });
+          pump = group(root);
+          model(pump, (b, l) => { b.box(0, .2, 0, 1.6, .4, 1.1, '#8a4a22', 'wood'); b.box(0, .6, 0, 1.4, .45, .9, '#c8302a', 'cloth'); b.box(0, .95, 0, 1.6, .22, 1.1, '#ffb347', 'wood'); b.box(0, .25, .9, .4, .35, .8, '#54586a', 'metal'); l.box(0, 1.09, 0, .7, .06, .7, '#fff2a8'); });
           foe = group(root);
+          foe.scale.setScalar(1.35);
           model(foe, (b, l) => {
             for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; l.box(Math.sin(a) * 2.1, -.2, Math.cos(a) * 2.1, .9, .2, .3, '#f4f6ff', 'plain', 0, a, 0); }
             b.box(0, -.45, 0, 3.8, .4, 3.8, '#b8bccc', 'metal'); b.box(0, -.46, 0, 3.8, .38, 3.8, '#c8ccd8', 'metal', 0, .785, 0);
@@ -139,8 +143,9 @@ export function createSetpiecesB(ctx) {
         host(dt, hits, api) {
           const S = api.S, A = alive(), cz = CZ(S[3]);
           if (!S[7]) { S[7] = 1; S[4] = -10; }
-          const lz = A.reduce((s, q) => s + clamp((q.z - cz) / 3, -1, 1), 0) / Math.max(1, A.length);
-          S[4] = clamp(S[4] + ((-lz) * 3 - (api.easy ? .2 : .6)) * dt, -16, 7);      // forward closes in
+          // every hit on the bellows surges the tray; left alone, the waiter pulls ahead
+          if (!S[10] && S[2] - lastPump > .3 && hits.some(h => Math.hypot(h.x, h.z - (cz + PUMP)) < 1.9)) { lastPump = S[2]; S[4] += 2.8; }
+          S[4] = clamp(S[4] - (api.easy ? .6 : 1.2) * dt, -16, 6);
           if (reach(S) && S[2] - S[8] > .5) { const p = chairAt(S); if (hits.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 3)) { S[8] = S[2]; if (++S[5] >= 8) m.win(); else { S[7] = -S[7]; S[4] = -9; } } }
           // this tray heats up and sinks; a fresh one comes alongside
           S[9] += dt;
@@ -153,6 +158,7 @@ export function createSetpiecesB(ctx) {
         },
         react(P, api) {
           const S = api.S;
+          if (S[4] > P[4] + 1.5 && S[5] === P[5] && !S[10]) { pumpT = 0; tone(160, 520, .22, 'sawtooth', .1); puff(0, .6, CZ(S[3]) + PUMP + 1.2, ['#ffb347', '#fff2a8'], 18, 7, 1, .2, .5); }
           if (S[5] > P[5]) { homeT = 0; homeFrom = chairAt(P); chime(400 + S[5] * 50, .12); ctx.shake(.4); puff(homeFrom.x, 1.4, homeFrom.z, ['#c8502a', '#ffd66a', '#ffffff'], 40, 8, 6); ctx.floatText(homeFrom.x, 3, homeFrom.z, S[5] + ' OF 8 STACKS', '#ffd66a'); }
           if (S[10] && !P[10]) { ctx.callout('ROLL TO THE FRESH TRAY!'); tone(500, 120, .8, 'sawtooth', .12); ctx.say('Nib', 'This tray is melting! Roll across!', '#ffd66a'); }
           if (reach(S) && !reach(P) && S[0] === 1) tone(700, 1100, .14, 'triangle', .1);
@@ -160,7 +166,8 @@ export function createSetpiecesB(ctx) {
         view(dt, t, api) {
           const S = api.S, cur = S[3], next = 1 - cur, sink = S[10] ? clamp((S[9] - 2.5) / 3.5, 0, 1) : 0;
           rocks(S[2] * 7);
-          homeT += dt;
+          homeT += dt; pumpT += dt;
+          pump.position.set(0, cur === 1 ? -sunk * 0 : 0, CZ(cur) + PUMP); pump.position.y = S[10] ? -sink * 2.4 : 0; pump.scale.y = pumpT < .25 ? .6 : 1;
           if (!S[10]) { api.show(cur ? 'tB' : 'tA', true); api.show(next ? 'tB' : 'tA', false); }
           else { api.show('tA', true); api.show('tB', true); }
           const y = Math.round(-sink * 2.4 * 10) / 10;
@@ -177,8 +184,8 @@ export function createSetpiecesB(ctx) {
             g.position.set(lerp(f.x, hx, u), Math.sin(u * Math.PI) * 4 + (u < 1 ? 0 : -1.6), lerp(f.z, hz + CZ(cur), u));
           });
         },
-        hud: S => S[10] ? 'ROLL to the fresh tray!' : reach(S) ? `ALONGSIDE! Bonk the stack ${S[5]}/8` : `Stand forward to catch up ${S[5]}/8`,
-        target: S => S[10] ? { x: 0, y: 0, z: CZ(1 - S[3]) } : reach(S) ? chairAt(S) : { x: 0, y: 0, z: CZ(S[3]) - 2.8 },
+        hud: S => S[10] ? 'ROLL to the fresh tray!' : reach(S) ? `ALONGSIDE! Bonk the chairs ${S[5]}/8` : `BONK the bellows to catch up ${S[5]}/8`,
+        target: S => S[10] ? { x: 0, y: 0, z: CZ(1 - S[3]) } : reach(S) ? chairAt(S) : { x: 0, y: 0, z: CZ(S[3]) + PUMP },
         centre: S => ({ x: 0, y: 0, z: CZ(S[3]) }),
         camera: S => camera({ x: 0, y: .3, z: CZ(S[3]) - 2 - (S[10] ? (1 - S[3] * 2) * 3 : 0) }, 14, .78)
       });
@@ -226,7 +233,7 @@ export function createSetpiecesB(ctx) {
             const a = SW[k], b = SW[k + 1], len = Math.hypot(b[0] - a[0], b[2] - a[2]), g = group(root, b[0], -.7, b[2]);
             g.rotation.y = Math.atan2(a[0] - b[0], a[2] - b[2]);
             const hinge = group(g);
-            model(hinge, (bb, l) => { bb.box(0, 0, len / 2, 2.6, .5, len - .6, '#9aa2b8', 'metal'); l.box(0, .28, len / 2, .3, .06, len - 2, '#e8f4ff'); bb.box(0, 0, -.2, 5, .8, 1, '#c8a050', 'metal'); bb.box(0, 0, -1.6, .8, .8, 2, '#6a3a2a', 'cloth'); l.box(0, 0, -2.9, 1, 1, .8, '#ff6a5a'); });
+            model(hinge, (bb, l) => { bb.box(0, 0, len / 2, 2.8, .5, len - .6, '#c8d4f0', 'metal'); bb.box(0, 0, len + .1, 2, .46, 2, '#c8d4f0', 'metal', 0, .785, 0); l.box(0, .28, len / 2, .4, .06, len - 2, '#6ac8ff'); for (const e of [-1, 1]) { l.box(e * 1.34, .26, len / 2, .14, .08, len - .8, '#ffffff'); bb.box(e * 3.2, .5, -.2, 1, 1.6, 1.1, '#e8b040', 'metal'); } bb.box(0, 0, -.2, 6.4, .9, 1.2, '#e8b040', 'metal'); bb.box(0, 0, -2, .9, .9, 3, '#8a3a2a', 'cloth'); l.box(0, 0, -3.9, 1.3, 1.3, 1.1, '#ff6a5a'); });
             swords.push({ g, hinge });
             const s = ring(root, '#ff4d5e', 1.7); const q = spot(k); s.position.set(q[0], .07, q[2]); shadows.push(s);
           }
@@ -270,7 +277,7 @@ export function createSetpiecesB(ctx) {
         hud: S => S[3] >= 6 ? 'Down the hilt to the banner!' : `Run the blades ${Math.min(6, S[6] + 1)}/6`,
         target: S => { const k = S[3] >= 6 && ctx.me && progress(ctx.me) > 5.9 ? 7 : Math.min(S[3], ctx.me ? Math.floor(progress(ctx.me) + .2) + 1 : 1); return k === 7 ? { x: 0, y: -2.6, z: -43.5 } : { x: SW[k][0], y: 0, z: SW[k][2] }; },
         centre: () => ({ x: 0, y: 0, z: -38 }),
-        camera: () => { const me = ctx.me ?? { x: 0, y: 0, z: 30 }; return camera({ x: me.x * .8, y: me.y + .5, z: me.z - 3 }, 12.5, .82); }
+        camera: () => { const me = ctx.me ?? { x: 0, y: 0, z: 30 }; return camera({ x: me.x * .8, y: me.y + 1.4, z: me.z - 6 }, 17, .56); }
       });
       return m;
     }
@@ -307,6 +314,7 @@ export function createSetpiecesB(ctx) {
           model(head_, (b, l) => {
             b.box(0, 1, 0, 4, 2.2, 3.2, '#c8302a', 'scale'); b.box(0, .7, -2.2, 2.8, 1.2, 1.8, '#d84a30', 'scale'); for (const s of [-1, 1]) { l.box(s * 1.2, 1.9, -1.62, .8, .6, .2, '#ffe23a'); l.box(s * 1.2, 1.9, -1.74, .2, .5, .05, '#201008'); b.box(s * 1.6, 2.6, .6, .5, 1.6, .5, '#f0e0b0', 'bone', -.5, 0, s * .3); l.box(s * .7, 1.1, -3.12, .4, .3, .1, '#ff8a2a'); }
             b.box(0, 2.3, -1.2, 1, .5, .3, '#e8e0d0'); b.box(0, 2.3, -1.4, .9, .12, .1, '#2a2a3a', 'metal');
+            for (const s of [-1, 1]) { l.box(s * 1.05, 2.14, -.5, 1.1, .1, .9, '#ffe23a'); l.box(s * 1.05, 2.2, -.5, .24, .08, .8, '#201008'); b.box(s * 1.05, 2.32, .05, 1.3, .3, .3, '#8a1c18', 'scale', 0, s * .3, 0); b.box(s * 3.4, .9, .8, 2.6, .24, 2.2, '#a82420', 'scale', 0, 0, s * .5); l.box(s * .55, 1.36, -3, .34, .1, .34, '#ff8a2a'); }
             for (let i = 0; i < 6; i++) l.box(-1.2 + i * .48, .08, -2.9, .2, .5, .2, '#fff6e0');
           });
           jaws = group(head_, 0, -.2, 0); model(jaws, b => { b.box(0, 0, -1.6, 2.6, .5, 3, '#a82420', 'scale'); });
@@ -351,7 +359,7 @@ export function createSetpiecesB(ctx) {
         view(dt, t, api) {
           const S = api.S, p = levPos(S);
           tunnel(S[2] * 9);
-          dragon.position.set(Math.sin(t * 1.7) * .8, -1 + Math.sin(t * 5) * .15, 7.5 + Math.max(0, S[3] || 9) * .65 + (S[11] ? S[11] * 8 : 0));
+          dragon.position.set(Math.sin(t * 1.7) * .8, -1.4 + Math.sin(t * 5) * .15, 6.6 + Math.max(0, S[3] || 9) * .3 + (S[11] ? S[11] * 8 : 0));
           jaws.rotation.x = .18 + Math.sin(t * 7) * .14;
           lever.visible = S[5] !== 0 && leverZ(S) > -20 && !S[11]; lever.position.set(p.x, 0, p.z); arm.rotation.z = (S[6] === S[5] ? -1 : 1) * (S[5] || 1) * .6;
           sign.visible = S[5] !== 0 && !S[11]; sign.userData.go.rotation.y = S[5] < 0 ? Math.PI : 0;
@@ -362,7 +370,7 @@ export function createSetpiecesB(ctx) {
         hud: S => (leverZ(S) > -12 && S[6] !== S[5] ? `BONK the lever on the ${S[5] < 0 ? 'LEFT' : 'RIGHT'}! ` : 'Fling coins from the back ') + `${S[7]}/5`,
         target: S => leverZ(S) > -16 && S[6] !== S[5] ? { x: (S[5] || 1) * 2.6, y: 0, z: clamp(leverZ(S), -4, 4.2) } : { x: 0, y: 0, z: 3.2 },
         centre: () => ({ x: 0, y: 1, z: -4 }),
-        camera: () => camera({ x: 0, y: .4, z: 1 }, 14.5, .6)
+        camera: () => camera({ x: 0, y: .2, z: 2 }, 18, .76)
       });
       return m;
     }
@@ -390,7 +398,7 @@ export function createSetpiecesB(ctx) {
       let creases = [], flaps = [], crane, wings = [], stub = [];
       const creasePos = i => ({ x: i % 2 ? 3.6 : -3.6, y: 0, z: PZ(i >> 1) - (i % 2 ? 3.8 : 1.8) });   // two per page
       const unfolded = (S, k) => (S[3] >> (k * 2) & 3) === 3;
-      const per = S => S[1] >= 2 ? 12 : 8.5;
+      const per = S => S[1] >= 2 ? 10 : 7;
       const pageOf = q => clamp(Math.round((28 - q.z) / 14), 0, 4);
       const onCrane = q => q.z < -34.6 && q.y > -.5;
       const m = piece({
@@ -417,7 +425,7 @@ export function createSetpiecesB(ctx) {
           for (let k = 0; k < 8; k++) { const p = creasePos(k); if (!(S[3] >> k & 1) && hits.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 2.2)) S[3] |= 1 << k; }
           const low = A.length ? Math.min(...A.map(pageOf)) : 0;
           if (low > S[5]) S[5] = low;
-          if (S[2] > (api.easy ? 12 : 9)) S[4] += dt / per(S);
+          if (S[2] > (api.easy ? 10 : 7)) S[4] += dt / per(S);
           const fold = Math.floor(S[4]);
           if (A.some(q => q.y < -2.5 || (pageOf(q) < fold && !onCrane(q))) && S[2] - S[6] > 2) { S[1]++; S[6] = S[2]; S[4] = Math.max(0, S[5] - .9); }
           if (A.length && A.every(onCrane)) m.win();
@@ -437,13 +445,13 @@ export function createSetpiecesB(ctx) {
           }
           for (let k = 0; k < 4; k++) { api.show('br' + k, unfolded(S, k) && k + 1 >= fold); flaps[k].visible = !unfolded(S, k) && k >= fold; }
           creases.forEach((c, i) => { c.visible = !(S[3] >> i & 1) && (i >> 1) >= fold; c.rotation.y = t * 2; });
-          crane.position.y = S[11] ? S[11] * 2.4 : 0;
+          crane.position.y = S[11] ? S[11] * 1.1 : 0; crane.position.z = -37.4 - (S[11] || 0) * 4.5;
           wings.forEach((w, i) => w.rotation.z = (i ? 1 : -1) * (S[11] ? Math.sin(t * 9) * .5 : Math.sin(t * 1.5) * .08));
         },
         hud: S => { const p = ctx.me ? pageOf(ctx.me) : 0; return p < 4 && !unfolded(S, p) ? `BONK both red creases (page ${p + 1}/5)` : p < 4 ? 'Over the paper bridge!' : 'ROLL onto the crane!'; },
         target: S => { const p = ctx.me ? pageOf(ctx.me) : 0; return p < 4 && !unfolded(S, p) ? creasePos((S[3] >> (p * 2) & 1) ? p * 2 + 1 : p * 2) : p < 4 ? { x: 0, y: 0, z: PZ(p + 1) + 3 } : { x: 0, y: 0, z: -37 }; },
         centre: () => ({ x: 0, y: 2, z: -37 }),
-        camera: () => camera({ x: (ctx.me?.x ?? 0) * .4, y: (ctx.me?.y ?? 0) + .4, z: (ctx.me?.z ?? 28) - 3 }, 11.5, .76)
+        camera: () => camera({ x: (ctx.me?.x ?? 0) * .4, y: (ctx.me?.y ?? 0) + .4, z: Math.max(-33, (ctx.me?.z ?? 28) - 2) }, 15, .7, .42)
       });
       return m;
     }
@@ -465,7 +473,7 @@ export function createSetpiecesB(ctx) {
       }
     }),
     make() {
-      let ghost, gbody, pools = [], theirs = [], chimes = [], flap, lastZ = START;
+      let ghost, gbody, pools = [], theirs = [], spots = [], chimes = [], flap, lastZ = START;
       // pools in lane units (across -3..3, z along). Yours and its are never level with each other.
       const YOURS = h => [0, 1, 2].map(i => ({ x: (noise(h, i + 1) - .5) * 4.6, z: 13 - i * 13 }));
       const ITS = h => [0, 1, 2].map(i => ({ x: (noise(h, i + 9) - .5) * 4.4, z: 6 - i * 12 }));
@@ -473,7 +481,7 @@ export function createSetpiecesB(ctx) {
       const need = S => S[1] >= 2 ? 2 : 3;
       const lane = q => clamp(q.x + 5, -3.6, 3.6);
       const m = piece({
-        n: 12, title: 'RACE YOURSELF', how: 'It copies you! Steer IT into the ink', color: '#ff9ae8', who: 'Glimmer', failWord: 'IT WON!', easier: 'It is getting clumsy. Only two heats.', winWord: 'YOU WIN!', winSub: 'It grins, and follows you to supper',
+        n: 12, title: 'RACE YOURSELF', how: 'It copies you! Run over the PINK RINGS', color: '#ff9ae8', who: 'Glimmer', failWord: 'IT WON!', easier: 'It is getting clumsy. Only two heats.', winWord: 'YOU WIN!', winSub: 'It grins, and follows you to supper',
         demo: { from: [-5, 0, 21], to: [-3, 0, 14], act: 'walk', label: 'IT COPIES YOU' }, cp: () => [-5, 0, START], kill: () => -3,
         build(root) {
           ghost = group(root); gbody = group(ghost);
@@ -482,6 +490,7 @@ export function createSetpiecesB(ctx) {
           for (let i = 0; i < 3; i++) {
             const mk = (c, c2) => { const g = group(root); model(g, (b, l) => { l.box(0, .03, 0, 2.6, .05, 1.7, c); l.box(0, .04, 0, 1.8, .05, 2.3, c); l.box(.3, .07, -.2, .5, .03, .5, c2); }); return g; };
             pools.push(mk('#1a0a34', '#5a3a98')); theirs.push(mk('#e8407a', '#ffd0e8'));
+            const g = group(root); model(g, (b, l) => { for (let k = 0; k < 10; k++) l.box(Math.sin(k * .628) * 1.15, .09, Math.cos(k * .628) * 1.15, .42, .05, .16, '#ff5ab0', 'plain', 0, k * .628, 0); l.box(0, .09, 0, .26, .05, 1, '#ff5ab0', 'plain', 0, .785, 0); l.box(0, .09, 0, .26, .05, 1, '#ff5ab0', 'plain', 0, -.785, 0); }); spots.push(g);
           }
           const c = group(root, CHIME.x, 0, CHIME.z);
           model(c, (b, l) => { b.box(0, .8, 0, .18, 1.6, .18, '#c8b060', 'metal'); l.box(0, 1.8, 0, .7, .6, .7, '#ffd66a'); l.box(0, 1.35, 0, .2, .4, .2, '#fff6c8'); });
@@ -524,93 +533,14 @@ export function createSetpiecesB(ctx) {
           ghost.position.set(5 + (S[5] || 0), 0, S[10] ? S[4] : START);
           gbody.rotation.x = S[6] > 0 ? -1.4 : 0; gbody.position.y = S[6] > 0 ? .2 : Math.abs(Math.sin(t * 10)) * .1;
           YOURS(heat).forEach((p, i) => pools[i].position.set(-5 + p.x, 0, p.z));
-          ITS(heat).forEach((p, i) => { theirs[i].position.set(5 + p.x, 0, p.z); theirs[i].visible = !(S[7] >> i & 1); });
+          ITS(heat).forEach((p, i) => { theirs[i].position.set(5 + p.x, 0, p.z); theirs[i].visible = !(S[7] >> i & 1); spots[i].position.set(-5 - p.x, 0, p.z); spots[i].visible = !(S[7] >> i & 1) && S[0] === 1; spots[i].scale.setScalar(1 + Math.sin(t * 5 + i) * .08); });
           chimes[0].rotation.y = S[7] & 8 ? 0 : t * 2; chimes[0].position.y = S[7] & 8 ? -.7 : 0;
           flap.visible = (S[7] & 8) > 0 && S[6] > 0; flap.position.set(5, 0, S[4] - 1.2);
         },
-        hud: S => S[9] > 0 ? 'Ready...' : `Heat ${S[3] + 1}/${need(S)} - push IT into the pink ink`,
+        hud: S => S[9] > 0 ? 'Ready...' : `Heat ${S[3] + 1}/${need(S)}: run over a PINK RING`,
         target: S => ({ x: -5, y: 0, z: Math.max(END - .5, (ctx.me?.z ?? START) - 7) }),
         centre: () => ({ x: 0, y: 1, z: END }),
         camera: S => { const me = ctx.me?.z ?? START, it = S[10] ? S[4] : START, mid = clamp((me + it) / 2 - 1, me - 11, me - 2); return camera({ x: -.4, y: .3, z: mid }, 14 + Math.min(7, Math.abs(me - it) * .45), .9); }
-      });
-      return m;
-    }
-  };
-
-  /* ============ table_surf: Muffin drags the long table home ============ */
-  DEFS.table_surf = {
-    name: 'Ride The Long Table', hint: 'Roll the ridges, bonk the ice', items: [], seconds: 70,
-    stage: () => stageMap({
-      name: 'The Great Thaw', sky: ['#4a8ad8', '#e8f4ff'], fog: [36, 104], sun: '#fff6e0', light: [.96, .98, 1], floorY: -8, abyss: 'cloud', colors: ['#c8e0f4', '#e8f4ff', '#ffffff'],
-      start: [0, 0, 1], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 6.6, d: 13 }],
-      palette: { top: '#c88a50', side: '#8a5a30', under: '#54361c', trim: '#f0c880', pattern: 'wood' },
-      art(a) {
-        for (const s of [-1, 1]) for (const z of [-5, 0, 5]) a.box(s * 2.8, -1.1, z, .6, 1.4, .6, '#6a4424', 'wood');
-        for (const s of [-1, 1]) a.box(s * 2.9, -2, 0, .7, .4, 14, '#d8483a', 'wood');
-        for (let i = 0; i < 6; i++) a.box(-2.6 + (i % 2) * .4, .06, -4.6 + i * 1.9, .6, .1, .6, '#e8ecf4', 'bone');
-      }
-    }),
-    make() {
-      let snow, muffin, legs = [], ridge, lumps = [], rope = [];
-      const SLOT = i => ({ x: (noise(i, 21) - .5) * 5, y: 0, z: (noise(i, 33) - .5) * 9 });
-      const speed = S => S[1] >= 2 ? 7.5 : 9;
-      const ridgeZ = S => -30 + ((S[2] % 4.6) * speed(S));
-      const count = S => [0, 1, 2, 3, 4].filter(i => S[5 + i]).length;
-      const GOAL = 60;
-      const m = piece({
-        n: 12, title: 'RIDE THE LONG TABLE', how: 'ROLL the ice ridges. BONK the ice lumps', color: '#8ad8ff', who: 'Frosty Bertha', failWord: 'STUCK FAST!', easier: 'Muffin finds the smooth path.', winWord: 'HOME!', winSub: 'The long table skids into camp',
-        demo: { from: [-1.8, 0, 3], to: [-1.8, 0, -3], act: 'roll', label: 'ROLL THE RIDGES' }, cp: () => [0, 0, 0], kill: () => -3,
-        build(root) {
-          snow = scroller(root, 9, 9, -54, (b, l, i) => {
-            b.box(0, -5.2, 0, 24, 1, 9.02, i % 2 ? '#d8ecfa' : '#e8f4ff', 'snow');
-            for (const s of [-1, 1]) { b.box(s * (13 + noise(i, s + 3) * 3), -3, noise(i) * 4 - 2, 3 + noise(i, 2) * 3, 4 + noise(i, 4) * 6, 4, '#b8dcf4', 'snow', 0, noise(i, s + 5), 0); b.box(s * 9, -4.2, 2, .4, 1.6, .4, '#3a5a44', 'bark'); b.box(s * 9, -2.8, 2, 1.6, 1.4, 1.6, '#4a7a5a', 'leaf'); }
-            for (let j = 0; j < 3; j++) l.box((noise(i, j + 8) - .5) * 16, -4.66, (noise(i, j + 11) - .5) * 8, .2, .05, 2.4, '#ffffff');
-          });
-          muffin = group(root, 0, -2.6, -13);
-          model(muffin, (b, l) => {
-            b.box(0, 1.6, -1, 4.6, 3.4, 5, '#9a6a44', 'fur'); b.box(0, 3, 1.8, 3.2, 2.8, 2.6, '#a87850', 'fur'); b.box(0, 4.6, 1.6, 2.4, .8, 2, '#7a5030', 'fur'); b.box(0, 1.8, 3.2, .9, 2.2, .9, '#8a6040', 'fur'); b.box(0, .7, 3.6, .7, .7, 1.4, '#8a6040', 'fur');
-            for (const s of [-1, 1]) { b.box(s * 2.2, 3.2, 1.4, .5, 2.2, 1.8, '#c89070', 'fur'); b.box(s * 1.1, 1.3, 3.8, .4, .4, 2, '#fff6e0', 'bone', -.3, s * .2, 0); l.box(s * .8, 3.4, 3.15, .34, .34, .08, '#201810'); }
-          });
-          for (const s of [-1, 1]) for (const e of [-1, 1]) { const g = group(muffin, s * 1.6, 0, e * 1.6 - 1); model(g, b => b.box(0, -.9, 0, 1.2, 2, 1.2, '#8a5c3a', 'fur')); legs.push(g); }
-          for (const s of [-1, 1]) rope.push(model(root, b => b.box(0, -.6, -8.4, .18, .18, 4.6, '#e8d0a0', 'cloth', .18, 0, 0)));
-          ridge = group(root);
-          model(ridge, (b, l) => { for (let x = -4; x <= 4; x += .8) { b.box(x, .25 + noise(x) * .1, 0, .85, .5, .5, '#a8d8f8', 'snow', 0, noise(x, 2) - .5, 0); l.box(x, .6, 0, .2, .2, .2, '#ffffff', 'plain', .7, .7, 0); } });
-          for (let i = 0; i < 5; i++) lumps.push(model(root, (b, l) => { b.box(0, .4, 0, 1, .8, 1, '#98d0f8', 'snow', 0, .5, .2); b.box(.2, .9, -.1, .6, .5, .6, '#c8ecff', 'snow', .3, 0, 0); l.box(-.2, .95, .2, .2, .2, .2, '#ffffff'); }));
-        },
-        host(dt, hits, api) {
-          const S = api.S, n = count(S);
-          if (S[2] - S[4] > (api.easy ? 6 : 4) && n < 5) { const free = [0, 1, 2, 3, 4].filter(i => !S[5 + i]); const i = free[(noise(++S[10], 9) * free.length) | 0]; S[5 + i] = 1; S[4] = S[2]; }
-          for (let i = 0; i < 5; i++) if (S[5 + i]) { const p = SLOT(i); if (hits.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 2)) S[5 + i] = 0; }
-          S[3] += dt * Math.max(.12, 1 - .2 * count(S));
-          if (count(S) >= 5) { S[1]++; S[3] = Math.max(0, S[3] - 8); for (let i = 0; i < 5; i++) S[5 + i] = 0; S[4] = S[2] + 2; }
-          if (S[3] >= GOAL) m.win();
-        },
-        local(dt, me, api) {
-          const S = api.S, t = S[2] % 9.5;
-          if (t > 7.6 && S[2] > 8) ctx.push((Math.floor(S[2] / 9.5) % 2 ? 1 : -1) * 2.4, 0);
-          if (Math.abs(me.z - ridgeZ(S)) < .45 && !hopping(K.mine()) && S[2] > 2) api.knock(0, 7, .28, 5);
-          if (me.z > 5.6 && api.S.hauled !== 1) { api.S.hauled = 1; ctx.hold(.6); api.back([0, 0, 0]); ctx.callout('GOT YOU! - Muffin'); }
-          if (me.z < 4) api.S.hauled = 0;
-        },
-        react(P, api) {
-          const S = api.S, mz = ctx.me?.z ?? 0;
-          if (ridgeZ(P) < mz - 11 && ridgeZ(S) >= mz - 11) { ctx.floatText(0, 2.4, mz - 4, 'RIDGE!', '#8ad8ff'); tone(500, 800, .14, 'square', .08); }
-          for (let i = 0; i < 5; i++) { const p = SLOT(i); if (S[5 + i] && !P[5 + i]) { thud(); puff(p.x, 1, p.z, ['#ffffff', '#98d0f8'], 20, 4, 3); } else if (!S[5 + i] && P[5 + i]) { tone(1200, 500, .2, 'square', .1); puff(p.x, .6, p.z, ['#ffffff', '#c8ecff'], 34, 7, 5); } }
-          if (S[2] % 9.5 > 7.6 && P[2] % 9.5 <= 7.6 && S[2] > 8) { ctx.callout('SHE SWINGS WIDE!'); ctx.shake(.4); }
-        },
-        view(dt, t, api) {
-          const S = api.S, run = S[2] * 9;
-          snow(run);
-          const swing = S[2] % 9.5 > 7.6 && S[2] > 8 ? (Math.floor(S[2] / 9.5) % 2 ? 1 : -1) * Math.sin((S[2] % 9.5 - 7.6) / 1.9 * Math.PI) * 2 : 0;
-          muffin.position.x = -swing * 1.4; rope.forEach((r, i) => { r.position.x = (i ? 1 : -1) * 1.6; r.rotation.y = swing * .12; });
-          legs.forEach((g, i) => g.rotation.x = S[0] === 1 && !S[11] ? Math.sin(t * 8 + i * 1.7) * .45 : 0);
-          ridge.visible = ridgeZ(S) < 12 && !S[11] && S[2] > 2; ridge.position.z = ridgeZ(S);
-          lumps.forEach((g, i) => { g.visible = !!S[5 + i] && !S[11]; const p = SLOT(i); g.position.set(p.x, 0, p.z); });
-        },
-        hud: S => `Camp in ${Math.max(0, Math.ceil((GOAL - S[3]) * 5))} m - ice on the table: ${count(S)}/5`,
-        target: S => { const i = [0, 1, 2, 3, 4].find(i => S[5 + i]); return i === undefined ? null : SLOT(i); },
-        centre: () => ({ x: 0, y: 0, z: -4 }),
-        camera: () => camera({ x: 0, y: .3, z: -2.6 }, 15, .72)
       });
       return m;
     }

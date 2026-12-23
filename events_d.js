@@ -517,7 +517,7 @@ export function createEventsD(ctx) {
 
     const m = {
       title: 'TROLL CURLING', color: '#8fe0ff', S, how: 'Bonk your stone when the ring sits in the house, then run ahead!', short: 'Bonk the stone. Run ahead to sweep!',
-      winText: 'THE TROLL TAKES HIS CAP OFF!', failText: 'THE TROLL WINS THAT ONE', easier: 'Bigger rings, wobbly Grunkle: only 2 points to win',
+      winText: 'THE TROLL TAKES HIS CAP OFF!', failText: 'THE TROLL WINS THAT ONE', easier: 'Bigger rings, wobbly Grunkle: 1 point wins it',
       itemLine: paddle ? 'The Great Paddle sweeps from much farther and curves harder!' : null,
       begin(t) { S[7] = 0; newThrow(t); },
       host(dt, t, party, swings) {
@@ -527,7 +527,7 @@ export function createEventsD(ctx) {
             const hit = age > .5 && swings.find(s => dist(s.x, s.z, 0, HACK) <= 2.7);
             if (hit) { const [dx, dz] = aimDir(hit); shoot(t, dx, dz, speed(meter(t))); }
             else if (age > 22) shoot(t, 0, -1, speed(.12));              // nobody bonked: a timid shove
-          } else if (age > 2.4) {                           // Grunkle's kick
+          } else if (age > 1.1) {                           // Grunkle's kick
             const n = (S[6] * 6 + S[7]) * 3, wob = (S[2] >= 2 ? 4.6 : living(party).length > 1 ? 2.9 : 3.3) + Math.min(2, S[6] * .4);   // he tires
             let tx = (rnd[n % 64] - .5) * wob * 1.5, tz = HOUSE + (rnd[(n + 1) % 64] - .5) * wob * 2;
             const t0 = stonesIn().find(([i, x, z]) => i < 3 && dist(x, z, 0, HOUSE) < 3);
@@ -570,13 +570,13 @@ export function createEventsD(ctx) {
           S[10] = moving; S[11] = vx; S[12] = vz; S[20] = swept;
           if (!S[13 + moving] || (Math.hypot(vx, vz) < .07 && Math.abs(slopeAt(mz)) <= FRIC) || age > 16) { S[11] = S[12] = 0; S[8] = 2; S[9] = t; }
         } else if (S[8] === 2) {
-          if (age < 1.3) return;
+          if (age < .7) return;
           if (S[7] < THROWS - 1) { S[7]++; newThrow(t); return; }
           const r = tally(); S[21] = r.pts; S[8] = 3; S[9] = t;
           if (r.pts > 0) S[4] += r.pts; else S[5] -= r.pts;
-        } else if (age > 3.4) {
-          // first to 3 (2 once eased); then whoever leads after three ends, a tie after four; after five he yawns and concedes
-          if (S[4] >= (S[2] >= 2 ? 2 : 3) || (S[6] >= 2 && S[4] > S[5]) || (S[6] >= 3 && S[4] >= S[5]) || S[6] >= 4) return m.win();
+        } else if (age > 2) {
+          // first to 2 (1 once eased); then whoever leads after two ends, a tie after three; after four he yawns and concedes
+          if (S[4] >= (S[2] >= 2 ? 1 : 2) || (S[6] >= 1 && S[4] > S[5]) || (S[6] >= 2 && S[4] >= S[5]) || S[6] >= 3) return m.win();
           if (S[5] >= 3) { m.fail(); S[4] = S[5] = 0; }
           for (let i = 0; i < 6; i++) S[13 + i] = 0;
           S[6]++; S[7] = 0; newThrow(t);
@@ -928,7 +928,7 @@ export function createEventsD(ctx) {
     S[16] = -1;
     const notes = has('thimble_notes'), die = has('loaded_die'), rnd = Array.from({ length: 128 }, () => R()), extra = new THREE.Group();
     const HOMES = [cellAt(1, 1), cellAt(5, 1), cellAt(3, 2), cellAt(3, 0)], PAWN_HOME = [cellAt(2, 6), cellAt(4, 6)];
-    const turnLen = () => (living(ctx.party()).length < 2 ? 11 : 9) + (S[2] >= 2 ? 3 : 0) + (S[19] === 0 ? 3 : 0);
+    const turnLen = () => (living(ctx.party()).length < 2 ? 7.5 : 6.5) + (S[2] >= 2 ? 3 : 0) + (S[19] === 0 ? 3.5 : 0);
     const need = () => S[2] >= 2 ? 1 : 2;
     const dangerNow = () => { const set = new Set(); for (let k = 0; k < 4; k++) if (S[6 + k] >= 0 && k !== S[16]) for (const q of strikes(KINDS[k], S[6 + k], S[4])) set.add(q); return set; };
     const pawnsAt = () => [S[14], S[15]].filter(c => c >= 0);
@@ -1328,7 +1328,7 @@ export function createEventsD(ctx) {
       },
       hud: (t) => S[4] === 3 ? 'He sleeps. Run to the cheese door!' : S[4] === 2 ? `FREEZE by the tokens! (${Math.min(S[6] + 1, S[11])}/${S[11]})` : S[4] === 1 ? 'He is waking: hide now!' : `Creep about. Look ${S[6] + 1} of ${S[11]} soon`,
       target: () => { if (S[4] === 3) return { x: HOME[0], y: .8, z: HOME[1] }; if (moth) return null; const p = me(); let best = null, d = 1e9; for (const [x, z] of layouts[S[12]]) { const q = dist(p.x, p.z, x, z); if (q < d) { d = q; best = { x, y: boardY(z), z }; } } return d > 2.4 ? best : null; },
-      camera: () => view(17, .64, 0, -5, .36, 2, 1.85)
+      camera: () => view(22.5, .68, 0, -3.4, .8, 2, 1.85)
     };
     return mission(m);
   }

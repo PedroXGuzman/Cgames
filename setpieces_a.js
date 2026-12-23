@@ -176,7 +176,7 @@ export function createSetpiecesA(ctx) {
       return stageMap({
         name: 'The Wax Spiral', sky: ['#3a1c08', '#c8801c'], fog: [30, 90], sun: '#ffd27a', light: [1, .84, .6], floorY: -12, abyss: 'water', colors: ['#a86410', '#d8901c', '#ffe09a'],
         start: [Math.sin(.03) * CR.R, CR.Y0, Math.cos(.03) * CR.R],
-        palette: { top: '#f2b83a', side: '#c88418', under: '#8a5408', trim: '#ffe28a', pattern: 'scale' },
+        palette: { top: '#d89a2a', side: '#9a6410', under: '#5a3404', trim: '#fff2a8', pattern: 'scale' },
         pieces: [
           { k: 'helix', x: 0, z: 0, r: CR.R, w: 6, y0: CR.Y0, y1: 0, a0: 0, sweep: CR.SWEEP, flat: .25 },
           { k: 'disc', x: Math.sin(a) * CR.R, y: CR.Y0, z: Math.cos(a) * CR.R, r: 3 },
@@ -185,10 +185,10 @@ export function createSetpiecesA(ctx) {
         art(art) {
           for (let k = 0; k < 26; k++) {                       // the comb in the middle and the hive wall
             const a = k / 26 * TAU;
-            for (let j = 0; j < 7; j++) art.far(Math.sin(a) * 25, -8 + j * 4.6 + (k % 2) * 2.3, Math.cos(a) * 25, 5.6, 4.2, 2, noise(k, j) > .7 ? '#e8a224' : '#9a6010', 'scale', 0, a, 0);
+            for (let j = 0; j < 7; j++) art.far(Math.sin(a) * 25, -8 + j * 4.6 + (k % 2) * 2.3, Math.cos(a) * 25, 5.6, 4.2, 2, noise(k, j) > .7 ? '#7a4a14' : '#3e2408', 'scale', 0, a, 0);
             if (k % 2) art.glow(Math.sin(a) * 23.8, 2 + noise(k) * 12, Math.cos(a) * 23.8, 1.6, 1.8, .3, '#ffd66a', 0, a, 0);
           }
-          for (let j = 0; j < 12; j++) for (let k = 0; k < 9; k++) { const a = k / 9 * TAU + j * .35, r = 6.4 - (j % 3) * .5; art.box(Math.sin(a) * r, -10 + j * 2.1, Math.cos(a) * r, 4.8, 2, 2.4, (j + k) % 3 ? '#c88a1c' : '#eaa830', 'scale', 0, a, 0); }
+          for (let j = 0; j < 12; j++) for (let k = 0; k < 9; k++) { const a = k / 9 * TAU + j * .35, r = 6.4 - (j % 3) * .5; art.box(Math.sin(a) * r, -10 + j * 2.1, Math.cos(a) * r, 4.8, 2, 2.4, (j + k) % 3 ? '#4a2c0a' : '#6a4212', 'scale', 0, a, 0); }
           for (let i = 0; i < 18; i++) { const a = art.rr(0, TAU); art.drip(Math.sin(a) * 20, art.rr(8, 22), Math.cos(a) * 20, '#ffd66a'); }
           for (let i = 0; i < 5; i++) art.sparkle(art.rr(-14, 14), art.rr(2, 14), art.rr(-14, 14), 5, ['#fff2a8', '#ffd66a'], 1, .2);
         }
@@ -206,8 +206,8 @@ export function createSetpiecesA(ctx) {
         build(root) {
           cradle = group(root);
           model(cradle, b => {
-            b.box(0, .45, 0, 1.7, .5, 2.2, '#b0703a', 'wood'); for (const s of [-1, 1]) { b.box(s * .9, .8, 0, .18, .6, 2.3, '#d89a54', 'wood'); b.box(s * .65, .12, 0, .2, .2, 2.7, '#7a4a22', 'wood'); }
-            b.box(0, .95, -1.1, 1.9, .9, .2, '#d89a54', 'wood'); b.box(0, .7, 1.1, 1.9, .4, .2, '#d89a54', 'wood'); b.box(0, .66, .2, 1.5, .3, 1.5, '#f6eede', 'cloth'); b.box(0, .12, 1.75, 1.5, .14, .7, '#ffe28a', 'wood');
+            b.box(0, .45, 0, 1.7, .5, 2.2, '#f4f0ff', 'wood'); for (const s of [-1, 1]) { b.box(s * .9, .8, 0, .18, .6, 2.3, '#ff8ab8', 'wood'); b.box(s * .65, .12, 0, .2, .2, 2.7, '#7a4a22', 'wood'); }
+            b.box(0, .95, -1.1, 1.9, .9, .2, '#ff8ab8', 'wood'); b.box(0, .7, 1.1, 1.9, .4, .2, '#ff8ab8', 'wood'); b.box(0, .66, .2, 1.5, .3, 1.5, '#8ad8ff', 'cloth'); b.box(0, .12, 1.75, 1.5, .14, .7, '#ffe28a', 'wood');
           }, true);
           baby = group(cradle, 0, 1.05, -.4);
           model(baby, (b, l) => {
@@ -215,11 +215,12 @@ export function createSetpiecesA(ctx) {
             for (const s of [-1, 1]) { l.box(s * .18, .06, -.31, .12, .14, .04, '#201018'); b.box(s * .46, .34, .2, .36, .06, .5, '#dff6ff', 'plain', 0, 0, s * .4); b.box(s * .16, .44, -.2, .06, .3, .06, '#2a1a10'); }
           }, true);
           paw = group(root);
-          model(paw, (b, l) => {
-            b.box(0, .7, 0, 1.5, 1.1, 1.4, '#7a4a28', 'fur'); for (const s of [-.5, 0, .5]) { b.box(s, .9, .85, .38, .4, .4, '#8a5830', 'fur'); l.box(s, .86, 1.12, .14, .14, .2, '#fff4dc'); }
-            b.box(0, .7, -1.6, 1.1, .8, 2.2, '#6a3e20', 'fur');
+          const limb = group(paw); limb.scale.setScalar(1.6);
+          model(limb, (b, l) => {
+            b.box(0, .7, 0, 1.5, 1.1, 1.4, '#a86a3a', 'fur'); l.box(0, .72, .72, .7, .5, .06, '#ff8a9a'); for (const s of [-.5, 0, .5]) { b.box(s, .9, .85, .38, .4, .4, '#c8844a', 'fur'); l.box(s, .86, 1.2, .16, .16, .34, '#fff4dc'); }
+            b.box(0, .7, -1.6, 1.1, .8, 2.2, '#8a5228', 'fur');
           });
-          paw.userData.ring = ring(root, '#ff4d5e', 1.5);
+          paw.userData.ring = ring(root, '#ff2a5a', 2.2);
           holes = group(root);
           model(holes, b => { b.box(0, 1, 0, 2.4, 2.4, .6, '#2a1406'); for (const s of [-1, 1]) b.box(s * 1.35, 1, 0, .4, 2.6, .9, '#ffd66a', 'scale'); });
           for (let s = 30; s < L - 10; s += 30) { const p = spiral(s), g = group(root, p.x, p.y, p.z); g.rotation.y = p.a + Math.PI / 2; model(g, (b, l) => { for (const e of [-1, 1]) { b.box(e * 3.3, 1.8, 0, .5, 3.6, .5, '#c88418', 'scale'); l.box(e * 3.3, 3.8, 0, .6, .6, .6, '#fff2a8'); } b.box(0, 3.9, 0, 7, .35, .35, '#c88418', 'scale'); }); arches.push(g); }
@@ -269,12 +270,12 @@ export function createSetpiecesA(ctx) {
             const out = S[7] === 2 ? (S[6] || 1) * clamp((S[2] - S[8]) * 4, 0, 3) : 0;
             paw.position.set(q.x + Math.sin(q.a) * out, q.y + Math.sin(t * 8) * .08, q.z + Math.cos(q.a) * out); paw.rotation.y = h.a + (S[6] > 0 ? Math.PI : 0);
             holes.position.set(h.x, h.y, h.z); holes.rotation.y = h.a;
-            paw.userData.ring.position.set(q.x, q.y + .1, q.z);
+            paw.userData.ring.position.set(q.x, q.y + .45, q.z);
           }
           crackView.visible = S[3] > LAST;
           if (crackView.visible) { const c = spiral(S[3] - 8); crackView.position.set(c.x, c.y, c.z); crackView.rotation.y = c.a + Math.PI / 2; if ((peekT -= dt) < 0) { peekT = .12; puff(c.x, c.y, c.z, ['#ffb347', '#c88418'], 6, 4, 4); } }
         },
-        hud: S => S[3] > LAST && !S[10] ? 'ROLL onto the back step!' : S[3] > LAST ? 'Aboard! Hold on!' : `Nursery in ${Math.ceil((L - S[3]) / 2)} m - paws ${S[9]}/${S[1] >= 2 ? 4 : 3}`,
+        hud: S => S[3] > LAST && !S[10] ? 'ROLL onto the back step!' : S[3] > LAST ? 'Aboard! Hold on!' : (S[7] === 1 ? 'A PAW! BONK IT!  ' : '') + `Nursery in ${Math.ceil((L - S[3]) / 2)} m - grabbed ${S[9]} of ${S[1] >= 2 ? 4 : 3}`,
         target: S => S[7] === 1 ? tip(S) : spiral(S[3]),
         centre: () => ({ x: 0, y: 2, z: -CR.R }),
         camera: S => { const c = spiral(S[3]), me = ctx.me ?? c, a = c.a; return camera({ x: lerp(c.x, me.x, .45), y: lerp(c.y, me.y, .5) + .5, z: lerp(c.z, me.z, .45) }, 10.5, .78, Math.atan2(-Math.cos(a), Math.sin(a))); }
@@ -375,7 +376,7 @@ export function createSetpiecesA(ctx) {
         hud: S => ['Pump her up: ROLL at the top ' + Math.floor(S[3] / GOAL[0] * 100) + '%', `Hop the nets ${S[5]}/6`, `Smash the glass ${S[5]}/8`, `ROLL at the top ${S[5]}/5`][S[4]],
         target: S => S[4] === 2 ? pane(S) : null,
         centre: () => ({ x: 0, y: 0, z: -6 }),
-        camera: () => camera({ x: 0, y: .4, z: -.5 }, 12.5, .62)
+        camera: () => camera({ x: 0, y: -2.6, z: 0 }, 19, .32)
       });
       return m;
     }
@@ -411,6 +412,7 @@ export function createSetpiecesA(ctx) {
         demo: { from: [-4, 0, 18], to: [-2, 0, 14], act: 'roll', label: 'ROLL THE HAND' }, kill: () => -6, cp: S => [GEARS[S[3]][0], GEARS[S[3]][1], GEARS[S[3]][2] + 5.4],
         build(root) {
           minute = group(root);
+          minute.scale.setScalar(1.7);
           model(minute, (b, l) => {
             l.box(0, 1.05, 0, .9, .9, .5, '#fff6d8'); b.box(0, 1.05, -.05, 1.1, 1.1, .36, '#d84a3a', 'metal'); l.box(0, 1.18, .29, .08, .36, .04, '#201018'); l.box(.12, 1.05, .29, .3, .08, .04, '#201018');
             for (const s of [-1, 1]) { l.box(s * .2, .84, .3, .14, .14, .04, '#201018'); b.box(s * .42, 1.72, 0, .34, .26, .3, '#f0c870', 'metal'); }
@@ -554,92 +556,6 @@ export function createSetpiecesA(ctx) {
     }
   };
 
-  /* ============ god_ride: stand on the old god's head and steer him ============ */
-  DEFS.god_ride = {
-    name: 'Ride The Old God', hint: 'Stand to turn. Bonk a brow to swing', items: [], seconds: 70,
-    stage: () => stageMap({
-      name: 'The Waking God', sky: ['#2a1440', '#d87a5a'], fog: [40, 110], sun: '#ffc890', light: [.95, .78, .7], floorY: -30, abyss: 'dark', colors: ['#3a2230', '#5a3440', '#e8c8a0'],
-      start: [0, 0, 2], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 9, d: 8 }],
-      palette: { top: '#e8d8b8', side: '#b8a488', under: '#786a58', trim: '#fff2d8', pattern: 'bone' },
-      art(a) {
-        a.group(0, 0, 0, (b, l) => {                                     // brow ridges, horns and the face below
-          for (const s of [-1, 1]) {
-            b.box(s * 3, .1, -4.4, 2.8, .4, 1, '#c8b498', 'bone'); l.box(s * 2.4, -1.6, -4.6, 1.8, 1, .4, '#8affd0'); b.box(s * 5.4, .8, -1, 1.2, 1.2, 1.2, '#d8c8a8', 'bone', 0, 0, s * .4); b.box(s * 6.4, 2.2, -1, .9, 1.8, .9, '#fff2d8', 'bone', 0, 0, s * .5);
-            b.box(s * 6.4, -7, 0, 4, 6, 6, '#a89478', 'stone');
-            b.box(s * 6.8, 3.6, -2.4, .8, 1.6, .8, '#fff2d8', 'bone', -.6, 0, s * .3); b.box(s * 5.6, -.4, -5, 1.6, 1.4, 1.6, '#d8c8a8', 'bone'); l.box(s * 3.2, -1.2, -5.6, 2, .7, .3, '#8affd0');
-          }
-          b.box(0, -3.6, -1, 9.4, 6, 8, '#c8b498', 'bone'); b.box(0, -8, -3, 6, 3, 5, '#a89478', 'bone'); for (let i = -3; i <= 3; i++) l.box(i * .8, -6.6, -5.6, .5, .9, .4, '#fff2d8');
-          b.box(0, -16, 0, 12, 12, 9, '#8a7862', 'stone');
-        });
-      }
-    }),
-    make() {
-      let land, chair, carts, hands, rubble, smashT = 9, hitSide = 0, cool = new Map();
-      const rel = S => wrap(S[4] - S[3]);
-      const reach = S => S[5] < 17 && Math.abs(rel(S)) < .95;
-      const cartAt = S => ({ x: Math.sin(rel(S)) * S[5], y: -5, z: -Math.cos(rel(S)) * S[5] });
-      const newCart = S => { S[4] = S[3] + (noise(++S[8], 7) - .5) * 2.4; S[5] = 30; };
-      const m = piece({
-        n: 12, title: 'RIDE THE OLD GOD', how: 'Stand left or right to turn. BONK a brow', color: '#ffd9a0', who: 'Digger Mags', failWord: 'A CART GOT BY!', easier: 'The old boy wakes up properly. Slower carts.', winWord: 'BONES SAVED!', winSub: 'He lies back down, very pleased',
-        demo: { from: [-1, 0, 1], to: [-3.3, 0, -2.6], act: 'bonk', label: 'BONK THE BROW' }, kill: () => -6, cp: () => [0, 0, 1],
-        build(root) {
-          land = group(root, 0, 6.5, 0);
-          model(land, (b, l) => {
-            for (let i = 0; i < 90; i++) { const a = noise(i) * TAU, r = 10 + noise(i, 2) * 32; b.box(Math.sin(a) * r, -13.6 + noise(i, 3), Math.cos(a) * r, 1.4 + noise(i, 4) * 3, .8 + noise(i, 5) * (i % 5 ? 1 : 6), 1.4 + noise(i, 6) * 3, ['#c8b498', '#8a6a5a', '#a88a6a'][i % 3], i % 3 ? 'stone' : 'bone', 0, a, 0); }
-            for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) b.box(i * 9, -15 - ((i + j) & 1) * .1, j * 9, 9, 1, 9, (i + j) & 1 ? '#6a4448' : '#744a4a', 'sand');
-          });
-          chair = group(land);
-          model(chair, (b, l) => { b.box(0, -10, 34, 8, 1.2, 6, '#e8d8b8', 'bone'); for (const s of [-1, 1]) for (const e of [-2, 2]) b.box(s * 3.4, -13, 34 + e, 1, 6, 1, '#e8d8b8', 'bone'); b.box(0, -4, 37, 8, 12, 1, '#d8c8a8', 'bone'); l.box(0, 1, 36.4, 2, 2, .2, '#b06bff'); });
-          carts = group(root);
-          model(carts, (b, l) => {
-            b.box(0, 1, 0, 3.4, .5, 2.6, '#5a3a5a', 'wood'); for (const s of [-1, 1]) for (const e of [-1, 1]) b.box(s * 1.7, .6, e * 1.1, .3, 1.2, 1.2, '#2a1a2a', 'metal');
-            for (let i = 0; i < 7; i++) b.box(-1.2 + i * .4, 1.8 + (i % 3) * .4, (i % 2) * .6 - .3, 2.2, .4, .4, '#fff2d8', 'bone', noise(i), noise(i, 2) * 3, noise(i, 3));
-            for (const s of [-1, 1]) { b.box(s * 2.4, 1.3, -1.6, .9, 1.6, .7, '#2a2438', 'cloth'); l.box(s * 2.4, 2.4, -1.6, .8, .6, .6, '#d8c8ff'); }
-          });
-          carts.scale.setScalar(1.9);
-          model(carts, (b, l) => { b.box(0, 3.6, .6, .16, 3.4, .16, '#c8c8d8', 'metal'); l.box(.9, 4.8, .6, 1.7, 1, .1, '#b06bff'); });
-          hands = [-1, 1].map(s => { const g = group(root, s * 8.4, -3.4, -5); model(g, b => { b.box(0, -1, 2, 1.8, 1.8, 6, '#b8a488', 'stone'); b.box(0, -1, -2, 3, 2.4, 3, '#d8c8a8', 'bone'); for (let i = -1; i <= 1; i++) b.box(i * .9, -1.4, -4, .7, .8, 2, '#fff2d8', 'bone'); }); return g; });
-          rubble = ring(root, '#ffd66a', 2.6, 22);
-        },
-        host(dt, hits, api) {
-          const S = api.S, A = alive();
-          if (!S[8]) newCart(S);
-          let lx = A.reduce((s, q) => s + clamp(q.x / 3.6, -1, 1), 0) / Math.max(1, A.length);
-          if (Math.abs(lx) > .25) S[3] = wrap(S[3] + lx * .55 * dt);
-          if (S[9] > 0) { if ((S[9] -= dt) <= 0) { S[9] = 0; newCart(S); } return; }
-          S[5] -= dt * (api.easy ? 1.4 : 2);
-          for (const h of hits) {
-            const side = h.x < -1.6 ? -1 : h.x > 1.6 ? 1 : 0;
-            if (!side || h.z > .5) continue;
-            S[7]++; S[10] = side;
-            const r = rel(S);
-            if (reach(S) && (side < 0 ? r < .35 : r > -.35)) { S[9] = 1.4; if (++S[6] >= 5) m.win(); break; }
-          }
-          if (S[5] < 7) { S[1]++; newCart(S); }
-        },
-        react(P, api) {
-          const S = api.S;
-          if (S[7] > P[7]) { smashT = 0; hitSide = S[10]; tone(160, 70, .3, 'sawtooth', .12); ctx.shake(.3); }
-          if (S[6] > P[6]) { const p = cartAt(P); tone(900, 100, .5, 'square', .14); ctx.shake(.8); puff(p.x, p.y + 2, p.z, ['#fff2d8', '#b06bff', '#ffd66a'], 60, 10, 7, .4, 1.3); ctx.callout('SMASHED! ' + S[6] + ' OF 5'); }
-          if (reach(S) && !reach(P) && !S[9]) { tone(500, 800, .12, 'triangle', .1); ctx.floatText(rel(S) < 0 ? -3.6 : 3.6, 2, -3, rel(S) < 0 ? 'LEFT HAND!' : 'RIGHT HAND!', '#ffd66a'); }
-        },
-        view(dt, t, api) {
-          const S = api.S, p = cartAt(S);
-          land.rotation.y = S[3];
-          smashT += dt;
-          carts.visible = S[8] > 0 && !S[9]; carts.position.set(p.x, p.y - 1, p.z); carts.rotation.y = -rel(S);
-          rubble.visible = carts.visible && reach(S); rubble.position.set(p.x, p.y + 4, p.z);
-          hands.forEach((g, i) => { const s = i ? 1 : -1, k = hitSide === s ? Math.sin(clamp(smashT / .6, 0, 1) * Math.PI) : 0; g.position.set(s * (8.4 - k * 3.4), -3.4 + k * 3.6 - k * k * 6, -5 - k * 7); g.rotation.x = -k * .7; });
-        },
-        hud: S => `Smash the bone carts ${S[6]}/5` + (reach(S) && !S[9] ? (rel(S) < 0 ? ' - LEFT brow!' : ' - RIGHT brow!') : ' - turn to face it'),
-        target: S => S[9] ? null : reach(S) ? { x: rel(S) < 0 ? -3.3 : 3.3, y: 0, z: -2.8 } : { x: rel(S) < 0 ? -3.4 : 3.4, y: 0, z: 1 },
-        centre: () => ({ x: 0, y: -2, z: -8 }),
-        camera: () => camera({ x: 0, y: -2, z: -6 }, 19, .56)
-      });
-      return m;
-    }
-  };
-
   /* ============ jelly_bounce: bounce up the dark trench to the Mother Bell ============ */
   const JEL = Array.from({ length: 11 }, (_, k) => ({ x: k === 0 ? 0 : (k % 2 ? 4.6 : -4.6), y: k * 3.4, z: 18 - k * 3.8, r: k % 5 === 0 ? 3 : 2.3 }));
   const STING = [2, 5, 8];
@@ -753,8 +669,10 @@ export function createSetpiecesA(ctx) {
           for (const e of [-2, 2]) for (const s of [-1, 1]) a.box(s * 2.4, -3.9, c.z + e, .5, 1.3, 1.3, '#141420', 'metal');
           if (k < 7) a.box(0, -2.6, c.z - 4, .8, .4, 2, '#20242c', 'metal');
         });
-        a.box(0, 1.6, -34.4, 1.4, 3, 1.4, '#20242c', 'metal').box(0, 3.3, -34.4, 2, .5, 2, '#e8c070', 'metal');
-        a.smoke(0, 3.8, -34.4, ['#c8fff0', '#7ac8b8'], 9);
+        a.box(0, 2, -34.4, 2.4, 4, 2.4, '#20242c', 'metal').box(0, 4.4, -34.4, 3.4, .8, 3.4, '#e8c070', 'metal');
+        a.box(0, -1.4, -33.6, 7, 4.6, 5.6, '#b8323e', 'metal').box(0, 1.1, -33.6, 7.4, .5, 6, '#e8c070', 'metal').box(0, -3.6, -37.4, 6, .5, 3, '#54586a', 'metal', -.6);
+        for (const s of [-1, 1]) { a.glow(s * 3.55, -.8, -33, .1, 1.6, 2, '#fff2a8'); a.glow(s * 1.6, -.2, -36.45, 1, 1, .1, '#fff6c8'); }
+        a.smoke(0, 5, -34.4, ['#f0fff8', '#a8e0d0'], 14);
       }
     }),
     make() {
@@ -816,90 +734,7 @@ export function createSetpiecesA(ctx) {
         hud: S => S[5] > 0 || (ctx.me && ctx.me.z < CARS[7].z + 4) ? `BONK the brake ${S[5]}/5` : `To the engine! ${Math.max(0, Math.ceil(limit(S) - S[3]))} s of track`,
         target: () => ({ x: 0, y: 0, z: Math.max(CARS[7].z - 2.2, (ctx.me?.z ?? 0) - 8) }),
         centre: () => ({ x: 0, y: 0, z: CARS[7].z }),
-        camera: () => camera({ x: 0, y: .3, z: (ctx.me?.z ?? 28) - 3.5 }, 11.5, .66)
-      });
-      return m;
-    }
-  };
-
-  /* ============ ladle_line: forge a barn-sized ladle on the moving belt ============ */
-  const HAM = [5.5, -.5, -6.5];
-  DEFS.ladle_line = {
-    name: 'The Giant Ladle', hint: 'Hit it while it glows', items: [], seconds: 70,
-    stage: () => stageMap({
-      name: 'The World Forge', sky: ['#1a0804', '#8a2a10'], fog: [26, 80], sun: '#ff9a4a', light: [1, .7, .54], floorY: -10, abyss: 'lava', colors: ['#8a1a04', '#ff5a10', '#ffd23a'],
-      start: [-3, 0, 9], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 9, d: 23 }],
-      palette: { top: '#6a6a7c', side: '#3e3e4c', under: '#20202a', trim: '#e89a40', pattern: 'metal' },
-      art(a) {
-        for (const z of [12.6, -12.6]) { for (const s of [-1, 1]) a.box(s * 6, 2, z, 2.4, 16, 2, '#5a3a34', 'brick'); a.box(0, 9, z, 14, 2, 2, '#5a3a34', 'brick'); }
-        for (let i = 0; i < 9; i++) for (const s of [-1, 1]) { const z = -24 + i * 6; a.box(s * 15, -2, z, 5, 16, 5, '#3a2224', 'brick'); a.glow(s * 12.4, -1 + (i % 3) * 2, z, .2, 2.4, 1.8, '#ff8a2a'); a.fire(s * 12, 6.4, z, ['#ff5a10', '#ffd23a'], 1.6); }
-        for (const s of [-1, 1]) for (let i = 0; i < 24; i++) a.box(s * 5, -.6, -11.5 + i, .7, .7, .7, i % 2 ? '#c87a30' : '#8a5a28', 'metal');
-        a.smoke(0, 10, -16, ['#6a4a4a'], 5);
-      }
-    }),
-    make() {
-      let ladle, hot, cold, hammers = [], slats, done = new Map(), was = new Map();
-      const beat = S => S[1] >= 2 ? 3.3 : 2.8;
-      const zl = S => 9 - ((S[2] * 1.2) % 18);
-      const cycle = S => Math.floor(S[2] / beat(S));
-      const glowing = S => { const f = S[2] % beat(S); return f > .1 && f < 1.5; };
-      const slam = (S, i) => (S[2] + i * beat(S) / 3) % beat(S);        // 0 at the instant of the blow
-      const under = (q, i) => Math.abs(q.x) < 3.3 && Math.abs(q.z - HAM[i]) < 1.3;
-      const need = () => head() === 1 ? 12 : 14;
-      const m = piece({
-        n: 12, title: 'THE GIANT LADLE', how: 'BONK it while it GLOWS. Mind the hammers', color: '#ffb347', who: 'Smitty Soot', failWord: 'FLATTENED!', easier: 'The hammers take a longer breath.', winWord: 'FORGED!', winSub: 'A proper helping at last',
-        demo: { from: [-3, 0, 9], to: [-1.6, 0, 8], act: 'bonk', label: 'HIT THE GLOW' }, kill: () => -6, cp: () => [-3, 0, 8],
-        build(root) {
-          slats = scroller(root, 1.5, 15, -11.5, b => b.box(0, .03, 0, 6.4, .05, .7, '#6a6a7a', 'metal'));
-          ladle = group(root);
-          const shape = (b, c, lit) => { (lit ?? b).box(0, .5, .2, 2.4, .5, 2.2, c, 'metal'); for (const s of [-1, 1]) (lit ?? b).box(s * 1.3, .8, .2, .3, 1, 2.4, c, 'metal'); (lit ?? b).box(0, .8, 1.35, 2.6, 1, .3, c, 'metal'); (lit ?? b).box(0, .9, -2.2, .5, .4, 2.8, c, 'metal'); (lit ?? b).box(0, 1.2, -3.6, .9, .7, .5, c, 'metal'); };
-          cold = model(ladle, b => shape(b, '#8a8a9a'), true);
-          hot = model(ladle, (b, l) => shape(b, '#ffb347', l), true);
-          HAM.forEach(z => {
-            const g = group(root, 0, 0, z);
-            const head_ = group(g); model(head_, (b, l) => { b.box(0, .7, 0, 6.4, 1.4, 2.4, '#54545e', 'metal'); l.box(0, .08, 0, 6.2, .14, 2.2, '#ff5a2a'); for (const s of [-1, 1]) b.box(s * 3.6, 3, 0, .5, 6, .5, '#2e2e3a', 'metal'); }, false);
-            const mark = model(g, (b, l) => { for (const s of [-1, 1]) { l.box(s * 3.3, .09, 0, .18, .04, 2.6, '#ff4d5e'); l.box(0, .09, s * 1.3, 6.7, .04, .18, '#ff4d5e'); } });
-            hammers.push({ head_, mark });
-          });
-        },
-        host(dt, hits, api) {
-          const S = api.S, z = zl(S), c = cycle(S);
-          for (const h of hits) if (Math.hypot(h.x, h.z - z) < 3) {
-            if (!glowing(S)) S[4]++;
-            else if (S[6] !== c + 1) { S[6] = c + 1; if (++S[3] >= need()) m.win(); }
-          }
-          for (const q of alive()) HAM.forEach((_, i) => { const k = q.peer + i, v = slam(S, i); if (was.get(k) > v && under(q, i) && !q.dodge) S[5]++; was.set(k, v); });
-        },
-        local(dt, me, api) {
-          const S = api.S;
-          if (Math.abs(me.x) < 3.2 && me.y < .2) ctx.push(0, 1.1);
-          HAM.forEach((z, i) => {
-            const v = slam(S, i), o = api.S.last?.[i];
-            if (o !== undefined && o > v && under(me, i) && !K.mine().dodge) { ctx.hold(.7); api.knock(me.x >= 0 ? 6 : -6, 0, .3, 8); ctx.callout('FLATTENED!'); }
-            (api.S.last ??= [])[i] = v;
-          });
-        },
-        react(P, api) {
-          const S = api.S, z = zl(S);
-          if (S[3] > P[3]) { chime(400 + S[3] * 40, .12); ctx.shake(.3); puff(0, 1.2, z, ['#ffd23a', '#ff8a2a', '#ffffff'], 34, 7, 5); ctx.floatText(0, 2.6, z, S[3] + ' OF ' + need(), '#ffd23a'); if (S[3] % 3 === 0) ctx.callout('NEXT HALL!'); }
-          if (S[4] > P[4]) { tone(300, 240, .12, 'square', .1); ctx.floatText(0, 2.2, z, 'CLANK. Wait for the glow', '#a8a8b8'); }
-          HAM.forEach((hz, i) => { if (slam(S, i) < slam(P, i) && S[0] === 1) { tone(100, 40, .25, 'sawtooth', .12); ctx.shake(.2); puff(0, .2, hz, ['#ffb347', '#6a6a7a'], 10, 6, 1); } });
-        },
-        view(dt, t, api) {
-          const S = api.S, b = beat(S);
-          slats(S[2] * 1.1);
-          ladle.position.set(0, S[11] ? Math.min(2, S[11]) : 0, S[11] ? 0 : zl(S));
-          hot.visible = glowing(S) && S[0] === 1 || S[11] > 0; cold.visible = !hot.visible;
-          ladle.scale.setScalar(1.15 + Math.min(14, S[3]) * .03);
-          hammers.forEach((h, i) => {
-            const v = slam(S, i), y = v < .35 ? 0 : v < 1 ? (v - .35) / .65 * 3 : v < b - .25 ? 3 : 3 * (b - v) / .25;
-            h.head_.position.y = S[0] === 1 && !S[11] ? y : 4.4; h.mark.visible = S[0] === 1 && v > b - 1 && !S[11];
-          });
-        },
-        hud: S => `Shape the ladle ${S[3]}/${need()} - ${glowing(S) ? 'IT GLOWS!' : 'wait...'}`,
-        target: S => ({ x: 0, y: 0, z: zl(S) }),
-        centre: () => ({ x: 0, y: 1, z: 0 }),
-        camera: () => camera({ x: (ctx.me?.x ?? 0) * .3, y: .5, z: lerp((ctx.me?.z ?? 0), 0, .45) - 1 }, 16, .98)
+        camera: () => camera({ x: 0, y: -.2, z: (ctx.me?.z ?? 28) - 5 }, 14.5, .5, .5)
       });
       return m;
     }

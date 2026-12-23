@@ -24,7 +24,7 @@ const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const W = (a, b, go, p1, p2) => ({ a, b, go, p1, p2 });
 export const WORDS = {
   birthday: W('A hundred today, and something bit the wish off my cake!', 'Save her wish and maybe she\'ll come to supper.', 'There goes the wish candle! Down the cake, quick!', 'My wish! I wish to eat out. Put me down for one chair.', 'One chair! Gran! We got ONE!'),
-  kitchen: W('The giant\'s away and my stove has sulked itself cold.', 'No stove, no supper. Let\'s wake her up.', 'Loose cheese! Run it down into the stove!', 'She\'s warm! I\'ll bring my pots. And a chair.', 'Pots! We might actually do this.'),
+  kitchen: W('The giant\'s away and my stove has sulked itself cold.', 'No stove, no supper. Let\'s wake her up.', 'Loose cheese! Lead it down into my stove!', 'She\'s warm! I\'ll bring my pots. And a chair.', 'Pots! We might actually do this.'),
   sleeper: W('His dreams went sour. If he rolls over, we\'re all flat.', 'Pop the bad ones. Very, very quietly.', 'Copper squeaks! Roll over it, or step when he snores.', 'Look, he\'s smiling. We\'ll come. He\'ll need a big chair.', 'A giant at supper. Gran needs a bigger pot.'),
   choco: W('The big tap\'s jammed open. We\'re drowning in brown!', 'Shut it off and they can come to supper.', 'Climb! Pull the plug at the top!', 'Tap\'s off! I\'ll bring pudding. LOTS of pudding.', 'Gran went very quiet when he said "pudding".'),
   toybox: W('Nobody comes to put us away. Or to play.', 'We\'ll play. Then you come to supper.', 'Marble race! All the way to the toy chest!', 'You played to the very end. We\'ll come.', 'Somebody left them waiting. That\'s rotten.'),
@@ -32,11 +32,11 @@ export const WORDS = {
   rave: W('A bite took the BASS. Nobody remembers how to dance!', 'Build the beat back and they\'ll play at supper.', 'On a pad! Hit it when the ring closes!', 'THAT\'S the drop! We\'re coming, and we\'re loud.', 'Supper with music. He might like that.'),
   hive: W('A bite opened the nursery. The baby\'s getting cold!', 'Get the little one warm. Nobody gets left out.', 'The cradle\'s rolling! Bonk any paw that grabs!', 'Snug. Her Majesty brings honey, and chairs. Plural.', '"Nobody gets left out." Gran used to say that.'),
   carnival: W('The rides won\'t stop! Something ate the off switch.', 'The strongman has a spare. Let\'s win it.', 'Bonk the ball over! First to five!', 'Clunk! Everybody off. We\'re all coming. Even Mudge.', 'Gran says bring your ogre. There\'s room.'),
-  leviathan: W('We\'re in a tummy, and it\'s got the cramps!', 'Brisket went in first. I can hear him moaning.', 'Ride her breaths up and tickle the dangly bit!', 'AH-CHOO! Free! My crew will come, barrels and all.', 'And look what else she sneezed out.'),
+  leviathan: W('We\'re in a tummy, and it\'s got the cramps!', 'Brisket went in first. I can hear her moaning.', 'Ride her breaths up and tickle the dangly bit!', 'AH-CHOO! Free! My crew will come, barrels and all.', 'And look what else she sneezed out.'),
   cathedral: W('Our supper bell is drowned. It can\'t call anyone.', 'If nobody hears it, nobody comes. Ring it!', 'Roll at the top of each swing. Bigger!', 'BONG! Hear that? The whole deep is coming.', 'Did anyone ring a supper bell for him?'),
   clock: W('A tooth got bitten off. It\'s been yesterday all week!', 'Supper can\'t happen if it\'s never tonight.', 'There goes the loose minute! Catch it!', 'Tick! It\'s today again. We\'ll be exactly on time.', 'Same day over and over. Waiting feels like that.'),
-  chess: W('The King gives our pawns to the waiters to save himself!', 'Those waiters work for Mordax. Let\'s stop this.', 'Two of you beside the King and he\'s beaten!', 'Checkmate! No pawn goes without. We\'ll all come.', '"Someone has to go without." Not at our table.'),
-  library: W('The cookery shelf ran off, and HE counts all that moves.', 'Gran\'s oldest recipe is on it. Tiptoe past.', 'When his eyes open, be a bookend!', 'It says "For one small guest at the door." We\'ll come.', 'Small? He wasn\'t always this big.'),
+  chess: W('The King feeds our pawns to Mordax\'s waiters!', 'Not one more pawn. Let\'s stop him.', 'Two of you beside the King and he\'s beaten!', 'Checkmate! No pawn goes without. We\'ll all come.', '"Someone has to go without." Not at our table.'),
+  library: W('Our cookery shelf is behind the Librarian\'s desk.', 'Gran\'s oldest recipe is on it. Sneak past him.', 'When he looks, hide among the wooden goblins!', 'It says "For one small guest at the door." We\'ll come.', 'Small? He wasn\'t always this big.'),
   lighthouse: W('The edge was thirty steps off. Now it\'s ten!', 'Light the lamp so guests can find the way.', 'She\'s tipping! Up the stairs! UP!', 'Lit! Every boat can see your table now. Mine too.', 'Gran says leave a light on for who\'s still out.'),
   moon: W('Little crooks are nibbling my moon! It\'s got a bite!', 'Herd them up. Gently. Hungry isn\'t wicked.', 'You\'re giants up here! Shoo them in the basket!', 'Oh. They\'re just hungry. Can they come too?', 'Gran says yes. Gran ALWAYS says yes now.'),
   blades: W('My hero went to fight the hungry one. He never came home.', 'We\'re not asking swords. We\'re asking chairs.', 'The great swords are falling! Run along them!', 'His note says "Take bread next time." I\'ll bring some.', 'Bread, not blades. I like your hero.'),
@@ -45,19 +45,19 @@ export const WORDS = {
   hoard: W('She counts coins all night. It\'s how she feels safe.', 'Borrow a cart. Toss her a coin to count!', 'Go go go! Fling coins back and she stops!', 'She\'s coming! She wants a seat she can count from.', 'Everyone out here is scared of running out.'),
   hourglass: W('A worm is drinking the sand. When it\'s gone, time stops.', 'Pull him up, or supper is never.', 'Grab the rope! Pull on gold, not purple!', 'Tick tock. I\'ll bring the sunset.', 'He was only thirsty. Invite the worm?'),
   eyes: W('Nobody\'s slept since the bite. Something keeps WATCHING.', 'Let\'s go ask what it\'s waiting up for.', 'It\'s a HOUSE! Smack its ankles till it sits!', 'She was waiting up for someone. We\'ll all come.', 'Waiting up with the lights on. Like Gran should have.'),
-  boneyard: W('Waiters are carting off god bones to build one huge chair!', 'Mordax wants the best seat, and no sharing.', 'Climb on the old god\'s head and steer him!', 'Bones saved. The old boy will come. Standing.', 'Mordax builds one chair. We\'re building a hundred.'),
+  boneyard: W('Mordax\'s waiters are stealing god bones for one huge chair!', 'He wants the best seat, and no sharing.', 'Climb on his head! Punch those carts!', 'Bones saved. The old boy will come. Standing.', 'Mordax builds one chair. We\'re building a hundred.'),
   jelly: W('The Mother Bell is going out. Her babies are lost.', 'Nobody should wait in the dark. Light her up.', 'Bounce! Every new jelly sends her a spark!', 'She glows! We\'re coming, all of us. Small chairs.', 'Gran kept one small chair, you know.'),
   railway: W('The line\'s bitten through and the train won\'t stop!', 'It\'s full of guests! Get to the engine!', 'Along the roofs! Duck! Then hit the brake!', 'One wheel to spare. All change for supper!', 'A whole trainful. The table turns the corner now.'),
-  kites: W('The wind stopped at the bite. We sit. We wait.', 'Pudding has waited long enough. Let\'s go.', 'Reel in to climb. Ease off before it snaps!', 'The wind will carry the smell of supper to him.', 'He\'ll smell it. He\'ll come.'),
+  kites: W('The wind stopped at the bite. We sit. We wait.', 'Pudding has waited long enough. Let\'s go.', 'Black knots are holding the wind! Fly in!', 'The wind will carry the smell of supper to him.', 'He\'ll smell it. He\'ll come.'),
   anvil: W('Gran\'s ladle won\'t do. He needs one barn sized.', 'Then forge it BIG. He gets a proper helping.', 'Hit it when it glows, between the hammers!', 'Now THAT is a ladle. I\'ll carry it over myself.', 'No more small portions.'),
   origami: W('The bites tore us, and now the valley\'s folding shut!', 'Get to the great crane. Everyone flies out.', 'Run! Hit the creases to open the way!', 'All safe. We\'ll come, and fold the napkins.', 'Napkins! It\'s a proper supper now.'),
   mirror: W('Our reflections keep everything we give away.', 'They\'re scared too. Beat them, then ask them in.', 'Race yourself! It copies you. Use that!', 'It\'ll come, if it gets its own chair.', 'Deal. Nobody should share with themselves.'),
   wedding: W('The groom\'s uncle never came. No uncle, no feast!', 'Stack up. We\'re the uncle now.', 'Walk in like a gentleman. Bow when they bow!', 'Married! Both families are coming, bones and all.', 'Two whole families. Budge up, everyone.'),
   pinball: W('The sign\'s dark. How will anyone find supper?', 'Then we light the biggest sign in the world.', 'Flippers! Hit every gem twice!', 'SUPPER HERE, ten goblins high. I\'m in.', 'He can\'t miss that.'),
-  mammoth: W('Muffin\'s thawed. She\'ll drag your table home!', 'The old Long Table. The one with room.', 'Hang on tight! Roll the ridges!', 'One table, slightly chipped. We\'re staying.', 'It sat thirty little ones once. Gran said.'),
+  mammoth: W('Muffin\'s thawed. Your supper table hasn\'t!', 'The old Long Table. The one with room.', 'The table froze fast! Muffin will fling you!', 'One table, slightly chipped. We\'re staying.', 'It sat thirty little ones once. Gran said.'),
   stairs: W('This memory is stuck on a doorstep. I can\'t look.', 'I can. I want to know why he\'s so hungry.', 'The stairs turn at the bell. Stay on the landings.', 'He waited really well. Tell him it\'s time.', 'I\'ll tell him. He can sit by me.'),
   seed: W('Everyone\'s scared. I\'m NOT coming out.', 'Then we\'ll play until you aren\'t.', 'Skipping roots! Roll when they come round!', 'Hee! I grew! I\'ll drop fruit all along your table.', 'Pudding is going to love fruit.'),
-  volcano: W('The King sits on my fire with your chairs round him!', 'Those chairs are promises. Get every one.', 'Waiters on the run! Knock the chairs free!', 'Chairs home, fire\'s mine. Light the supper fire!', 'Now for him. Budge up, Your Majesty.')
+  volcano: W('Mordax sits on my fire with your chairs round him!', 'Those chairs are promises. Get every one.', 'Waiters on the run! Knock the chairs free!', 'Chairs home, fire\'s mine. Light the supper fire!', 'Now for him. Budge up, Mordax.')
 };
 export const FLOOR_IDS = Object.keys(WORDS);
 export const actOf = id => { const i = MAP_IDS.indexOf(id); return i < 9 ? 1 : i < 33 ? 2 : i < 49 ? 3 : 4; };
@@ -217,7 +217,7 @@ const BOSS_NAME = { slimeking: 'The Spilled Stew', wyrm: 'The Cold Wyrm', coloss
 const BOSS_LINES = {
   slimeking: ['Gran', 'That is my STEW. Get my ladle out of it.', 'Nib', 'The soup I spilled grew ideas.'],
   wyrm: ['Nib', 'It is cold like an empty kitchen.', 'Gran', 'Then warm it up, sprouts.'],
-  colossus: ['Waiter', 'This table is closed.', 'Nib', 'He is stacking OUR chairs.'],
+  colossus: ['Waiter', 'This table is closed.', 'Nib', 'Mordax\'s headwaiter. He has OUR chairs.'],
   titan: ['Soot', 'He thinks the fire is his.', 'Gran', 'Ask him nicely. Then hard.'],
   voidking: ['Mordax', 'Someone always goes without. Shall it be you?', 'Nib', 'Budge up.'],
   finale: ['Gran', 'Nobody swings in anger. He is hungry, not wicked.', 'Gran', 'Feed him a beating.']
@@ -575,6 +575,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
       if (!best || bad < best.bad) best = { bad, yaw, pitch, look: f.look, d: f.d };
       if (!bad) break;
     }
+    R.bad = Math.max(R.bad ?? 0, best.bad);
     return best;
   }
   const poseOf = (R, f, k = 1, dyaw = 0) => {
@@ -613,8 +614,8 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   // (a phone held upright is narrow: the same stage, squeezed sideways and stacked in depth)
   const marks = (R, n) => VIEW().tall ? {
     thing: R.spot(R.npc, 1.15, .35),
-    goblins: Array.from({ length: n }, (_, i) => R.spot(R.npc, -1.05 - (i % 2) * .6, -1.1 - i * .75)),
-    nib: R.spot(R.npc, -.15, -.95)
+    goblins: Array.from({ length: n }, (_, i) => R.spot(R.npc, -1.45 - (i % 2) * .5, -1.2 - i * .75)),
+    nib: R.spot(R.npc, -.8, -.55)
   } : {
     thing: R.spot(R.npc, 1.85, -.45),
     goblins: Array.from({ length: n }, (_, i) => R.spot(R.npc, -1.75 - i * .92, -.75 + (i % 2) * .7)),
@@ -655,7 +656,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
       dispose() { scrap(thing); },
       shots: [
         {   // where are we: a crane down over the floor, the far sight, and somebody waving
-          dur: 2.9, card: { small: 'ACT ' + ROMAN[stage.act ?? actOf(id)], big: P.name, sub: stage.chairs === 1 ? '1 chair so far' : (stage.chairs ?? 0) + ' chairs so far' }, sfx: 'chime',
+          dur: 2.9, card: { small: 'ACT ' + ROMAN[stage.act ?? actOf(id)], big: P.name, sub: 'Ask them to supper  ·  ' + (!stage.chairs ? 'no chairs yet' : stage.chairs === 1 ? '1 chair so far' : stage.chairs + ' chairs so far') }, sfx: 'chime',
           cam: () => {
             const up = (p, h) => ({ x: p.x, y: p.y + h, z: p.z });
             const eye = (back_, h, side = 0) => up({ x: R.start.x - R.fx * back_ + R.rx * side, y: R.start.y, z: R.start.z - R.fz * back_ + R.rz * side }, h);
@@ -667,7 +668,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
         },
         {   // the trouble, told by the one who has it
           who: P.npc, line: w.a, dur: 3.9, speaker: who,
-          cam: move({ points: () => [...body(who), ...thingBox(), ...goblins.slice(0, 2).flatMap(g => [headOf(g)])], faces: () => [headOf(who), { x: thingAt.x, y: thingAt.y + 1.2, z: thingAt.z }, headOf(goblins[0])], yaw: .1, pitch: .16, from: 1.08, to: .92, orbit: -.12, min: 4.2 }),
+          cam: move({ points: () => [...body(who), ...thingBox(), ...goblins.slice(0, 2).flatMap(g => [headOf(g)])], faces: () => [headOf(who), { x: thingAt.x, y: thingAt.y + 1.2, z: thingAt.z }, { x: thingAt.x, y: thingAt.y + .6, z: thingAt.z }, headOf(goblins[0])], yaw: .1, pitch: .16, from: 1.08, to: .92, orbit: -.12, min: 4.2 }),
           cues: [
             [0, () => { who.set('talk'); who.face = party; }],
             [1.15, q => { if (!q) { jolt = 0; sfx('whoosh'); } who.set(moodA); who.face = { x: lerp(thingAt.x, viewer.x, .6), z: lerp(thingAt.z, viewer.z, .6) }; who.eyesOn = { x: thingAt.x, y: thingAt.y + .4, z: thingAt.z }; goblins.forEach(g => { g.eyesOn = { x: thingAt.x, y: thingAt.y + .3, z: thingAt.z }; }); nib.eyesOn = goblins[0].eyesOn; }],
@@ -900,7 +901,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     for (const a of run.made.cast.all) a.talking = false;
     run.stop?.(); run.stop = null;
     const s = shotNow();
-    run.cam = null;
+    run.cam = null; run.R.bad = 0;
     if (s.sfx) sfx(s.sfx);
     cuesUpTo(0, false);
     const u = ui;
@@ -1044,7 +1045,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     camera.updateMatrixWorld();
     for (const a of r.made.cast.all) a.camYaw = Math.atan2(camera.position.x - a.x, camera.position.z - a.z);
     // anything still between the lens and the actors melts away, as it does in play
-    if (kit.see) { r.see = true; kit.see.on.value = s.card ? 0 : 1; kit.see.eye.value.copy(camera.position); kit.see.focus.value.set(p.look.x, p.look.y, p.look.z); }
+    if (kit.see) { r.see = true; kit.see.on.value = r.R.bad ? 1 : 0; kit.see.eye.value.copy(camera.position); kit.see.focus.value.set(p.look.x, p.look.y, p.look.z); }
     return true;
   };
 
@@ -1058,7 +1059,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     const s = shotNow();
     if (s.line) {
       const full = typeAt(s) + s.line.length / 34;
-      if (r.t < full) { cuesUpTo(full, false); r.t = full; return; }        // first tap: the whole line at once
+      if (r.t < full) { cuesUpTo(full, false); r.t = full; S.update(0); return; }        // first tap: the whole line at once
     }
     if (!isHost(r) || r.hold) return;                                        // only the host turns the page
     if (r.i + 1 < r.made.shots.length) startShot(r.i + 1); else S.finish(false);
@@ -1100,8 +1101,12 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     const a = resident(scene, id);
     a.place(at, face ? Math.atan2(face.x - at.x, face.z - at.z) : 0);
     const thing = model(scene, (v, g) => THING[id](v, g, solved));
-    const tx = at.x + 1.7, ty = at.y;
-    thing.position.set(tx, ty, at.z - .3);
+    // set down exactly where the arrival scene had it: `face` is the way the team came from
+    let fx = 0, fz = -1;
+    if (face) { const L = Math.hypot(at.x - face.x, at.z - face.z) || 1; fx = (at.x - face.x) / L; fz = (at.z - face.z) / L; }
+    thing.position.set(at.x - fz * 1.85 - fx * .45, at.y, at.z + fx * 1.85 - fz * .45);
+    if (face) thing.rotation.y = Math.atan2(face.x - thing.position.x, face.z - thing.position.z) * .6;
+    thing.scale.setScalar(1.3);
     let last = null;
     return {
       root: a.rig.root, actor: a, thing,
@@ -1120,7 +1125,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   S.lesson = (dt, { me, swung = false, rolled = false, stage } = {}) => {
     if (!school) {
       if (taught() || !stage?.scene) return { step: 'done', prompt: '', at: null };
-      const A = stage.anchors ?? {}, gran = A.gran ?? { x: -6.2, y: 0, z: -1 }, pot = A.pot ?? { x: -3.4, y: 0, z: 1.4 }, puddle = A.puddle ?? { x: -9.2, y: 0, z: -1.7 };
+      const A = stage.anchors ?? {}, gran = A.gran ?? { x: -6.2, y: 0, z: -1 }, pot = A.pot ?? { x: -3.2, y: 0, z: .3 }, puddle = A.puddle ?? { x: -10.1, y: 0, z: -.7 };
       const scene = stage.scene;
       const potG = model(scene, (v, g) => { v(0, .3, 0, .66, .54, .66, '#3a3644', 'metal'); v(0, .3, 0, .74, .3, .74, '#4a4658', 'metal'); v(0, .6, 0, .82, .08, .82, '#a8a4b8', 'metal'); g(0, .66, 0, .52, .04, .52, '#8aff5a'); });
       potG.position.set(pot.x, pot.y + .28, pot.z); potG.rotation.z = 1.57;

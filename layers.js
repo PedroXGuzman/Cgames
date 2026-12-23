@@ -1342,10 +1342,12 @@ export function checkMap(map, opts = {}) {
     const H = routeGraph(map, { ...opts, flags: state, t });
     const here = nearestNode(H, map.start);
     if (here < 0) continue;
+    // on land a goblin may also jump off any ledge, however deep, so those drops count as ways down
+    const adj = W.land ? leaps(W, H) : H.adj;
     const back = H.nodes.map(() => []);
-    H.adj.forEach((set, a) => set.forEach(b => back[b].push(a)));
-    const home = flood(back, [here, ...(map.checkpoints ?? []).map(c => nearestNode(H, c))]);
-    const stuck = [...flood(H.adj, [here])].filter(n => !home.has(n) && !H.nodes[n].open);
+    adj.forEach((set, a) => set.forEach(b => back[b].push(a)));
+    const home = flood(back, [here, ...(map.checkpoints ?? []).map(c => nearestNode(H, c)), ...(W.land ? wetside(map, H) : [])]);
+    const stuck = [...flood(adj, [here])].filter(n => !home.has(n) && !H.nodes[n].open);
     if (stuck.length > 3) { const q = H.nodes[stuck[0]]; err('P2', `${stuck.length} spots with no way back (${state.length ? state.join('+') + ' set, ' : ''}near ${fmt(q.x, q.y, q.z)})`); break; }
   }
 
@@ -1378,6 +1380,48 @@ export function checkMap(map, opts = {}) {
   }
   if (blind) err('C1', `the goblin cannot be seen at ${blind} points of the walk (first ${fmt(where.x, where.y, where.z)})`);
   return errs;
+}
+
+// spots beside water that sends you back: stepping in is a way home too
+function wetside(map, H) {
+  const list = (map.volumes ?? []).filter(v => v.k === 'water' && (v.deep ?? 'reset') === 'reset');
+  return H.nodes.map((q, n) => list.some(v => Math.abs(q.x - v.x) <= v.w / 2 + 1.5 && Math.abs(q.z - v.z) <= v.d / 2 + 1.5 && (v.bed ?? -10) <= q.y + .5) ? n : -1).filter(n => n >= 0);
+}
+
+// the walk graph plus every jump off a land ledge to ground further down, sliding off any rock on the way
+function leaps(W, H) {
+  const at = new Map(), land = W.land;
+  H.nodes.forEach((q, n) => { const k = cellKey(Math.round(q.x / GS), Math.round(q.z / GS)); if (!at.has(k)) at.set(k, []); at.get(k).push(n); });
+  return H.adj.map((set, a) => {
+    const q = H.nodes[a];
+    // (only bare land lets you jump off: a floor piece laid on it keeps its rails)
+    if (q.drowned || topIn(W, q.x, q.z, q.y - STEP, q.y + STEP)?.s.kind !== 'cell') return set;
+    const i = Math.round(q.x / GS), j = Math.round(q.z / GS), out_ = new Set(set);
+    const landOn = (x, z, top) => {
+      for (let n = 0; n < 60; n++) {
+        const s = land.solidAt(x, top - .05, z);
+        if (!s) return;
+        if (s.walk) break;
+        const k = Math.hypot(s.gx, s.gz);
+        if (k < 1e-3) return;
+        x -= s.gx / k * .4; z -= s.gz / k * .4;
+        top = land.topBelow(x, z, top + .1);
+      }
+      const ci = Math.round(x / GS), cj = Math.round(z / GS);
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const b of at.get(cellKey(ci + di, cj + dj)) ?? []) if (Math.abs(H.nodes[b].y - top) < .9 && q.y - H.nodes[b].y > STEP && !H.nodes[b].drowned) out_.add(b);
+    };
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      if (at.get(cellKey(i + di, j + dj))?.some(b => Math.abs(H.nodes[b].y - q.y) <= STEP)) continue;       // no ledge this way
+      for (let k = 1; k <= 4; k++) {
+        const x = (i + di * k) * GS, z = (j + dj * k) * GS;
+        if (blockedAt(W, x, z, .2, q.y + 1, q.y + TALL, null, o => o.gate)) break;      // a wall or cliff in the way
+        const top = land.topBelow(x, z, q.y + 1.2);
+        if (top > -Infinity && top < q.y - STEP) landOn(x, z, top);
+        for (const b of at.get(cellKey(i + di * k, j + dj * k)) ?? []) { const up = H.nodes[b].y - q.y; if (up > -STEP && up <= .8 && !H.nodes[b].drowned) out_.add(b); }     // or across a gap
+      }
+    }
+    return out_;
+  });
 }
 
 // T1..T4 of a land map: broad solid ground, no holes, two ways up that are not stairs, closed-in where it says so
@@ -3378,6 +3422,15 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
     m.last = { x, y, z };
   }
 
+  // the nearest clear floor beside or below a point, within 2.4 u: [x, y, z] or null
+  function footing(x, y, z) {
+    for (let r = .4; r <= 2.4; r += .4) for (let k = 0; k < 12; k++) {
+      const px = x + Math.sin(k * Math.PI / 6) * r, pz = z + Math.cos(k * Math.PI / 6) * r, g = topIn(cur.W, px, pz, y - 3, y + .6);
+      if (g && !blockedAt(cur.W, px, pz, RAD, g.y + KERB, g.y + TALL) && !blockedAt(cur.W, (x + px) / 2, (z + pz) / 2, .2, Math.max(y, g.y) + .6, Math.max(y, g.y) + TALL)) return [px, g.y, pz];
+    }
+    return null;
+  }
+
   // water too deep: a splash and back to the last checkpoint (or washed to a named ledge)
   function drown(body, m, q) {
     const wet = q.kind === 'lava' ? ['#ff7a2a', '#ffd23a'] : q.kind === 'sand' ? ['#d8b468', '#f4dca0'] : ['#bfe8ff', '#ffffff', '#3a8ad8'];
@@ -3574,16 +3627,29 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
         // a hop that only just misses another ledge still catches its lip
         if (!g && m.hop && m.free) for (let k = 0; k < 8 && !g; k++) {
           const x = body.x + Math.sin(k * .785) * RAD, z = body.z + Math.cos(k * .785) * RAD, lip = topIn(cur.W, x, z, y1 - 1e-3, y0 + LAND, s => s === m.hop);
-          if (lip) { g = lip; body.x = x; body.z = z; }
+          // on land the neighbour of that lip may be a cliff: never catch with the goblin inside its face
+          if (lip && !(lip.s.kind === 'cell' && blockedAt(cur.W, x, z, RAD * .9, lip.y + KERB, lip.y + TALL))) { g = lip; body.x = x; body.z = z; }
         }
         if (!g && cur.W.land) {                       // steep rock holds you up too, and tips you off
-          const top = cur.W.land.topBelow(body.x, body.z, y0 + .5);
-          if (y1 < top) {
+          const top = cur.W.land.topBelow(body.x, body.z, y0 + .5), s_ = cur.W.land.solidAt(body.x, top - .05, body.z);
+          // once on rock you stay on it all the way down, a brisk slide rather than a slow bounce
+          if (y1 < top || (m.rock > 0 && body.vy <= 0 && s_ && !s_.walk && y0 - top < .45)) {
             y1 = top; body.vy = 0;
-            const s_ = cur.W.land.solidAt(body.x, top - .05, body.z), [wx, wz] = s_ ? downhill(s_, body.x, body.z) : [0, 0], k = Math.hypot(wx, wz) || 1;
-            const x = body.x + wx / k * 5 * h, z = body.z + wz / k * 5 * h;
+            const [wx, wz] = s_ ? downhill(s_, body.x, body.z) : [0, 0], k = Math.hypot(wx, wz) || 1;
+            let x = body.x + wx / k * 7 * h, z = body.z + wz / k * 7 * h;
+            if (!cur.W.map.bottomless) {                // rock that runs down to the edge of the world must not tip you off it
+              const l = cur.W.land;
+              x = clamp(x, l.x0 + .2, l.x1 - .2); z = clamp(z, l.z0 + .2, l.z1 - .2);
+            }
             if (!blockedAt(cur.W, x, z, .25, top + .35, top + TALL)) { body.x = x; body.z = z; }
-            m.rock = (m.rock ?? 0) + h;
+            if (!(m.rock > 0) && m.peak - top > DROP * GRAV / grav) { res.fell = 'hard'; res.drop = m.peak - top; }
+            m.peak = top;                                   // sliding down is not falling
+            if (!(m.rock > 0) || top < m.rockLow - .5) { m.rockLow = top; m.rock = 0; }      // still getting somewhere
+            m.rock += h;
+            if (m.rock > .6) {                              // caught in a crack: hop to the nearest footing
+              const spot = footing(body.x, top, body.z);
+              if (spot) { place_(body, m, ...spot); res.landed = true; return done(); }
+            }
             if (m.rock > 1.6) { body.y = y1; res.fell = 'void'; res.drop = m.peak - body.y; respawn(body, m); return done(); }   // wedged: give up
           }
         }

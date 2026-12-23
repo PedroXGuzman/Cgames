@@ -214,7 +214,7 @@ export function createEventsC(ctx) {
   const BARRELS = [31, 53, 70, 88, 108, 126, 147, 170, 192].map((s, i) => ({ s, side: i % 2 ? 1.9 : -1.9 }));
   const lanePos = (s, side = 0) => { const p = LANE.path.at(s); return { x: p.x + p.dz * side, y: p.y, z: p.z - p.dx * side, dx: p.dx, dz: p.dz }; };
 
-  function cheeseStage() {
+  function cheeseStage(params) {
     const map = {
       name: 'The Great Cheese Chase', line: 'It is very big and it is very ripe.',
       theme: { sky: ['#3f68c0', '#ffc890'], fog: [38, 135], sun: '#fff0c0', light: [.78, .68, .55], air: ['#fff2c8', '#ffd27a'], abyss: { type: 'cloud', colors: ['#c89ab8', '#ffd8c0', '#fff4e4'] } },
@@ -281,10 +281,18 @@ export function createEventsC(ctx) {
       a.box(-22.9, hy + 7.1, -36, .3, 1.3, 3.6, '#f0d8a0', 'wood'); a.glow(-22.72, hy + 7.1, -36, .06, .7, 1.1, '#ffd23d'); a.box(-22.66, hy + 7.2, -35.7, .06, .2, .2, '#b88a2a');
       // the fondue cauldron waiting at the bottom
       const py = -3.6, pz = 50.5;
-      a.box(0, py - 3.4, pz, 9, 3, 9, '#6a4a3a', 'stone'); a.box(0, py - 1.7, pz, 10, .5, 10, '#8a6a4a', 'stone');
-      for (let i = 0; i < 16; i++) { const t = i / 16 * TAU; a.box(Math.sin(t) * 3.9, py + .6, pz + Math.cos(t) * 3.9, 1.7, 4.4, .7, i % 2 ? '#c8743a' : '#b8642e', 'metal', 0, t); a.box(Math.sin(t) * 4.25, py + 2.85, pz + Math.cos(t) * 4.25, 1.8, .4, .5, '#e89a4a', 'metal', 0, t); }
-      for (let i = 0; i < 2; i++) a.glow(0, py + 2.3 + i * .012, pz, 6.6, .1, 6.6, '#ffcc3a', 0, i * .785);
-      for (const e of [-1, 1]) { a.box(e * 4.8, py + 1.6, pz, .5, 1.6, 1.6, '#8a4a22', 'metal'); a.fire(e * 2.6, py - 1.4, pz - 4.6, ['#ff7a2a', '#ffd23d'], 2); }
+      if (params?.stove) {                                  // the giant's cold iron stove, door open, waiting for something to burn
+        a.box(0, py - 3.4, pz, 11, 3, 11, '#4a4a5a', 'metal');
+        for (const e of [-1, 1]) { a.box(e * 4.6, py + .2, pz, 1.2, 5, 10.4, '#5a5a6e', 'metal'); a.box(0, py + .2, pz + e * 4.6, 8, 5, 1.2, '#54546a', 'metal'); a.box(e * 4.6, py + 2.9, pz, 1.6, .5, 11, '#c8ccd8', 'metal'); a.box(0, py + 2.9, pz + e * 4.6, 8, .5, 1.6, '#c8ccd8', 'metal'); a.glow(e * 2.4, py - .2, pz - 5.3, 3, 2.2, .1, '#ff8a2a'); a.box(e * 2.4, py - .2, pz - 5.36, .3, 2.2, .1, '#2a2a3a', 'metal'); a.box(e * 4.6, py - 5.6, pz - 4, 1.6, 1.6, 1.6, '#3a3a4a', 'metal'); }
+        a.box(0, py + 6.4, pz + 6.2, 3, 12, 3, '#4a4a5a', 'metal'); a.box(0, py + 12.6, pz + 6.2, 3.8, .8, 3.8, '#c8ccd8', 'metal');
+        for (let i = 0; i < 2; i++) a.glow(0, py + .4 + i * .012, pz, 7.6, .1, 7.6, i ? '#ff6a1a' : '#ff9a3a', 0, 0);
+        for (const e of [-1, 1]) a.fire(e * 2, py + .6, pz, ['#ff7a2a', '#ffd23d'], 2.4);
+      } else {
+        a.box(0, py - 3.4, pz, 9, 3, 9, '#6a4a3a', 'stone'); a.box(0, py - 1.7, pz, 10, .5, 10, '#8a6a4a', 'stone');
+        for (let i = 0; i < 16; i++) { const t = i / 16 * TAU; a.box(Math.sin(t) * 3.9, py + .6, pz + Math.cos(t) * 3.9, 1.7, 4.4, .7, i % 2 ? '#c8743a' : '#b8642e', 'metal', 0, t); a.box(Math.sin(t) * 4.25, py + 2.85, pz + Math.cos(t) * 4.25, 1.8, .4, .5, '#e89a4a', 'metal', 0, t); }
+        for (let i = 0; i < 2; i++) a.glow(0, py + 2.3 + i * .012, pz, 6.6, .1, 6.6, '#ffcc3a', 0, i * .785);
+        for (const e of [-1, 1]) { a.box(e * 4.8, py + 1.6, pz, .5, 1.6, 1.6, '#8a4a22', 'metal'); a.fire(e * 2.6, py - 1.4, pz - 4.6, ['#ff7a2a', '#ffd23d'], 2); }
+      }
       a.smoke(0, py + 3, pz, ['#fff0c0', '#ffffff'], 3); a.sparkle(0, py + 3, pz, 2.6, ['#ffe070'], 4, 1);
       paintRing(a, 0, 2, 37, 6.2, '#e8c870', 30, .7); paintRing(a, 0, 2, 37, 3, '#e8c870', 16, .6);
       for (const e of [-1, 1]) { lantern(a, e * 8.3, 1.2, 33, '#ffd27a', 2.6); lantern(a, e * 8.3, 1.2, 41, '#ffd27a', 2.6); a.box(e * 8.3, -5, 33, 1.2, 12, 1.2, '#8a6a58', 'stone'); a.box(e * 8.3, -5, 41, 1.2, 12, 1.2, '#8a6a58', 'stone'); }
@@ -749,7 +757,7 @@ export function createEventsC(ctx) {
   const PEN = { x: 0, z: -8.5 }, HOLES = [[-15.4, 2], [15.4, 2]], JACK = { x: -17, z: -6 };
 
   const townY = z => (z < -6 ? .8 : z < -3 ? .4 : 0);
-  function tinyStage() {
+  function tinyStage(params) {
     const map = {
       name: 'Giants for a Day', line: 'In Thimbleton, you are the monster.',
       theme: { sky: ['#4a9ae0', '#eaf6ff'], fog: [40, 130], sun: '#fff8d8', light: [.85, .82, .72], air: ['#ffffff', '#ffd0e0'], abyss: { type: 'water', colors: ['#3a8ac8', '#5ab0e0', '#e8fbff'] } },
@@ -797,6 +805,22 @@ export function createEventsC(ctx) {
       // clouds at ankle height: you are very, very big
       clouds(a, 10, 0, 1, 0, 38, '#ffffff');
     };
+    if (params?.moon) {                                   // the same plaza and pen, as a very small moon
+      map.name = 'The Little Moon';
+      map.theme = { sky: ['#02030c', '#1a1c48'], fog: [46, 140], sun: '#e8ecff', light: [.78, .8, .96], air: ['#ffffff'], abyss: { type: 'stars', colors: ['#02030c', '#10123a', '#e8e8ff'] } };
+      map.palette = { top: '#c8c8d4', side: '#8a8aa0', under: '#54546a', trim: '#e8e8f4', pattern: 'stone' };
+      map.art = a => {
+        paintRing(a, PEN.x, .8, PEN.z, 2.3, '#ffd23d', 22, .55);
+        for (const [hx, hz] of HOLES) paintRing(a, hx + (hx < 0 ? .9 : -.9), 0, hz, .9, '#3a3a52', 14, .5);                 // the craters they pop out of
+        for (const [x, z, r] of [[-9, 8, 2.4], [8, 11, 1.6], [3, -1, 1.2], [-4, -11, 1.8], [11, -10, 2.2], [-12, -2, 1.3], [0, 7, 3.4]]) { paintRing(a, x, townY(z), z, r, '#9a9ab0', 20, .5); paintRing(a, x, townY(z) + .006, z, r * .6, '#aeaec2', 14, .5); }
+        for (let i = 0; i < 70; i++) { const t = a.rr(0, TAU), r = a.rr(18, 30), h = a.rr(.6, 3); a.box(Math.sin(t) * r, -2 + h / 2, Math.cos(t) * r, a.rr(1, 4), h, a.rr(1, 4), a.pick(['#a8a8bc', '#8a8aa0', '#c8c8d4']), 'stone', 0, t, 0); }
+        a.far(0, -5, 0, 56, 6, 56, '#8a8aa0', 'stone');
+        for (let i = 0; i < 90; i++) a.glow(a.rr(-60, 60), a.rr(4, 40), -55, .25, .25, .25, '#ffffff');
+        for (const [w, h] of [[11, 7], [7, 11], [9.6, 9.6]]) a.glow(-20, 15, -46 - w * .01, w, h, 1, '#4a8ae8');            // home, hanging in the black
+        for (const [x, y, w, h] of [[-22, 17, 3.6, 2.6], [-18.6, 13, 2.8, 3.4], [-21, 12, 2, 1.6]]) a.glow(x, y, -45.3, w, h, .2, '#6ac860');
+        a.box(-13, 2.2, -13, .14, 3, .14, '#c8c8d8', 'metal'); a.box(-12, 3.3, -13, 1.9, 1.1, .1, '#d8483a', 'cloth');
+      };
+    }
     return map;
   }
 
@@ -821,6 +845,7 @@ export function createEventsC(ctx) {
         });
         const legs = [-.13, .13].map(x => { const p = new THREE.Group(); p.position.set(x, .3, 0); body.add(p); model(p, b => { b.box(0, -.14, 0, .15, .28, .17, '#4a3a5a'); b.box(0, -.27, .06, .18, .1, .28, '#3a2418'); }); return p; });
         const pot = model(body, (b, l) => {
+          if (params?.moon) { b.box(0, .08, 0, .9, .5, .7, '#ffd23d', 'sand'); b.box(0, .36, -.14, .6, .24, .4, '#ffe27a', 'sand'); for (const [x, y] of [[-.22, .1], [.2, .2], [.05, -.05]]) l.box(x, y, .36, .14, .14, .02, '#c89a20'); return; }
           b.box(0, 0, 0, .72, .46, .72, '#4a4a5a', 'metal'); b.box(0, 0, 0, .72, .46, .72, '#4a4a5a', 'metal', 0, PI / 4); b.box(0, .27, 0, .84, .09, .84, '#6a6a7a', 'metal');
           l.box(0, .33, 0, .6, .05, .6, '#ffb03a'); l.box(.14, .37, .1, .14, .08, .14, '#ff7a2a'); l.box(-.16, .37, -.08, .12, .08, .12, '#8ad84a');
           for (const e of [-1, 1]) b.box(e * .52, .08, 0, .14, .14, .3, '#6a6a7a', 'metal');
@@ -1349,7 +1374,7 @@ export function createEventsC(ctx) {
   const SOAP = [{ a0: PI * 1.55, a1: PI * 1.1, r0: 14, r1: 14, y0: 7, y1: 10.5 }, { a0: PI * .55, a1: PI * .55, r0: 14, r1: 8.2, y0: 17.5, y1: 22 }];
   const soapAt = (i, y) => { const q = SOAP[i], u = clamp((y - q.y0) / (q.y1 - q.y0), 0, 1); return around(lerp(q.r0, q.r1, u), lerp(q.a0, q.a1, u), lerp(q.y0, q.y1, u)); };
 
-  function drainStage() {
+  function drainStage(params) {
     const map = {
       name: 'Bath Time Escape', line: 'The only way out is up, and the stairs stop halfway.',
       theme: { sky: ['#1c4a70', '#a8ece4'], fog: [36, 110], sun: '#f0ffff', light: [.72, .82, .85], air: ['#ffffff', '#a8f0ff'], abyss: { type: 'water', colors: ['#1a5a80', '#2a8aa8', '#c8ffff'] } },
@@ -1389,10 +1414,28 @@ export function createEventsC(ctx) {
       }
       for (let i = 0; i < 26; i++) a.sparkle(a.rr(-18, 18), a.rr(2, 26), a.rr(-18, 18), 1, ['#ffffff', '#c8f8ff'], .7, .5);
     };
+    if (params?.choco) map.art = a => {                   // brick vat walls, fat brown pipes and a tap pouring into it all
+      for (let i = 0; i < 40; i++) {
+        const t = i / 40 * TAU, x = Math.sin(t) * 30, z = Math.cos(t) * 30;
+        for (let k = 0; k < 8; k++) a.far(x, -8 + k * 4.6, z, 4.76, 4.56, 1, (i + k) % 2 ? '#8a4a2a' : '#6e3820', 'brick', 0, t);
+        a.far(x * .985, 28.6, z * .985, 4.7, 1, 1.6, '#ffe8c8', 'stone', 0, t);
+        a.far(x * .994, 5.6, z * .994, 4.7, .8, 1.1, '#ffd23a', 'metal', 0, t);
+        if (i % 5 === 0) a.far(x * .97, 11, z * .97, 1.4, 40, 1.4, '#c87a3a', 'metal', 0, t);
+      }
+      for (let y = -6; y < 21; y += 4) { a.box(0, y, 0, 7.2, .7, 3.2, '#ffc890', 'metal'); a.box(0, y + .004, 0, 7.2, .69, 3.2, '#ffc890', 'metal', 0, PI / 2); a.box(0, y - .004, 0, 7.2, .68, 3.2, '#f0b478', 'metal', 0, PI / 4); a.box(0, y + .008, 0, 7.2, .67, 3.2, '#f0b478', 'metal', 0, -PI / 4); }
+      a.far(0, 34, -20, 3.4, 3.4, 16, '#c87a3a', 'metal'); a.far(0, 34, -29, 3, 14, 3, '#a8622a', 'metal'); a.far(0, 32, -12.6, 4, 2.4, 3, '#d88a4a', 'metal');
+      a.far(0, 13, -12.6, 1.6, 36, 1.6, '#7a4420', 'sand');                                                               // the tap that will not stop
+      for (const e of [-1, 1]) { a.far(e * 6, 33, -26, 1.4, 5, 1.4, '#c87a3a', 'metal'); a.far(e * 6, 36, -26, 6, 1.2, 1.2, '#ff6a5a', 'metal'); a.far(e * 6, 36, -26, 1.2, 1.2, 6, '#ff6a5a', 'metal'); }
+      for (const [t, y, c] of [[2.4, 8, '#ff8ab8'], [4, 15, '#8ae86a'], [1.2, 18, '#ffd23d'], [5.3, 6, '#f4f0ff'], [3.1, 24, '#ff9a5a']]) {          // shelves of sweets
+        const x = Math.sin(t) * 28.2, z = Math.cos(t) * 28.2;
+        a.far(x, y, z, 7, .6, 3, '#c8905a', 'wood', 0, t);
+        for (const e of [-2, 0, 2]) a.far(x + Math.cos(t) * e, y + 1.3, z - Math.sin(t) * e, 1.5, 2, 1.5, e ? c : '#fff4e0', 'snow', 0, t);
+      }
+    };
     return map;
   }
 
-  function drainEvent() {
+  function drainEvent(params) {
     const info = { name: 'Bath Time Escape', hint: 'Open grates, pump water, ride the soap', color: '#6ae8ff', speaker: 'Drip the Plumber', intro: 4, finale: 4.5,
       line: 'The stairs stop halfway! Hop on the soap and whack its tap to float up.', easier: 'I fitted a bigger tap. Every whack pumps more water now.', cheer: 'PLUG PULLED!' };
     return mission(info, 13, M => {
@@ -1413,6 +1456,7 @@ export function createEventsC(ctx) {
       });
       const foam = model(M.root, (b, l) => { for (let i = 0; i < 40; i++) { const t = i / 40 * TAU, r = 3.6 + (i % 3) * .35; l.box(Math.sin(t) * r, (i % 4) * .04, Math.cos(t) * r, .7, .12, .5, i % 2 ? '#ffffff' : '#d0fcff', 0, t); } });
       const ducks = [0, 1, 2].map(i => model(M.root, (b, l) => {
+        if (params?.choco) { b.box(0, .6, 0, 2, 1.1, 2, '#fff6f4', 'snow'); b.box(0, 1.3, 0, 1.6, .4, 1.6, '#ffc8dc', 'snow'); for (const e of [-1, 1]) l.box(e * .35, .8, 1.02, .2, .24, .04, '#2a1420'); return; }
         b.box(0, .55, 0, 1.7, 1, 2.2, '#ffd83a', 'cloth'); b.box(0, .9, -1.2, .9, .5, .5, '#ffd83a', 'cloth', -.4); b.box(0, 1.7, .7, 1.2, 1.1, 1.1, '#ffe050', 'cloth'); b.box(0, 1.55, 1.5, .8, .24, .6, '#ff8a2a'); b.box(0, 1.34, 1.42, .66, .16, .44, '#e8702a');
         for (const e of [-1, 1]) { l.box(e * .34, 1.95, 1.26, .2, .24, .04, '#2a1420'); b.box(e * .9, .65, -.1, .16, .6, 1.2, '#f0c42a'); }
       }, true));

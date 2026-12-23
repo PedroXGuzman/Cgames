@@ -1,10 +1,12 @@
-// eventhost: runs one set piece inside a saga floor. A set piece is either a one-off event from events_a-d,
+// eventhost: runs one set piece inside a saga floor (setpieces_c is added here, the caller need not pass it).
+// A set piece is either a one-off event from events_a-d,
 // re-told so it belongs to its floor, or a new one from setpieces_a/b. The crawl engine calls:
 //   const H = createEventHost(ctx, [createEventsA, createEventsB, createEventsC, createEventsD, createSetpiecesA, createSetpiecesB]);
 //   H.has(floor) -> start(floor, seed) -> update(dt) each frame -> done() -> dispose()
 // The host's H.state() goes in the packet and guests H.apply() it: [forced, ...mission numbers].
 // ctx is CONTRACT2 6.1 (layers, party with face/swing/dodge, swings, push, pin, place, hold, hideMe).
 import { pieceKit } from './setpieces_a.js';
+import { createSetpiecesC } from './setpieces_c.js';
 
 const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
 const hex = v => '#' + v.map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
@@ -31,19 +33,20 @@ export const SET_PIECES = {
     props(b, l) { b.box(0, 1.2, -11, .9, 2, .9, '#ff5a9a', 'cloth'); b.box(0, 1.2, -11, .95, .3, .95, '#ffffff'); l.box(0, 2.8, -11, .6, 1.1, .6, '#ffb02a', 'plain', 0, .7, 0); l.box(0, 3, -11, .3, .6, .3, '#fff6c8'); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; l.box(Math.cos(a) * 1.4, 2.8 + Math.sin(a) * 1.4, -11, .18, .18, .18, '#ffd23a'); } },
     prop(t, g) { g.position.y = Math.sin(t * 5) * .5; g.position.x = Math.sin(t * 1.3) * 2.5; }
   }),
-  kitchen: R('cheese_chase', 'WAKE THE STOVE', 'Run the cheese down. BONK barrels at it', 'Chef Crumb', '#ffb347', 'Loose cheese! Run it down into the stove!', {
-    mute: 1, who: { 'Dairy Farmer Mo': 'Chef Crumb' }, demo: { act: 'bonk', label: 'BONK THE BARRELS', off: [-1.5, -1] },
-    hud: [[/^Get to the bottom/, 'Run it to the stove'], [/pot/g, 'stove']],
-    swap: { 'Best fondue of my life. Dinner is served!': 'WHOOMPH! My stove is awake!', 'SPLOOSH!': 'WHOOMPH!', 'INTO THE FONDUE!': 'INTO THE STOVE!', fondue: 'fire', pot: 'stove', Cheese: 'Cheese' }
+  kitchen: R('cheese_chase', 'WAKE THE STOVE', 'RUN from the cheese! BONK barrels back at it', 'Chef Crumb', '#ffb347', 'Loose cheese! Lead it down into my stove!', {
+    mute: 1, params: { stove: true }, who: { 'Dairy Farmer Mo': 'Chef Crumb' }, demo: { act: 'bonk', label: 'BONK THE BARRELS', off: [-1.5, -1] },
+    hud: [[/^Get to the bottom/, 'Lead it to the stove'], [/pot/g, 'stove'], [/^Splash!/, 'WHOOMPH!']],
+    swap: { 'Best fondue of my life. Dinner is served!': 'WHOOMPH! My stove is awake!', 'It stuck at the rim! Whack it till it tips into the stove!': 'It stuck at the rim! BONK it in!', 'SPLOOSH!': 'WHOOMPH!', 'INTO THE FONDUE!': 'INTO THE STOVE!', fondue: 'fire', pot: 'stove' }
   }),
   sleeper: R('snore_vault', 'SOUR DREAMS', 'Pop the bad dreams. ROLL over copper tiles', 'Dozy Dilly', '#c8a8ff', 'Copper squeaks! Roll over it, or step when he snores.', {
     mute: 1, who: { Nib: 'Nib', 'Bursar Grumwold': 'The Giant' }, demo: { act: 'roll', label: 'ROLL THE COPPER', off: [-2, -1], to: [-2, -4] },
-    swap: { Idols: 'Bad dreams', idols: 'bad dreams', IDOLS: 'BAD DREAMS', Grumwold: 'the giant' },
+    swap: { 'He never knew.': 'SWEET DREAMS!', Idols: 'Bad dreams', idols: 'bad dreams', IDOLS: 'BAD DREAMS', Grumwold: 'the giant' },
     tint: shift(v => v[0] === 255 && v[1] >= 200 && v[1] <= 225 && v[2] < 100, '#b06aff'),
     hud: [[/^Idols/, 'Bad dreams']]
   }),
   choco: R('drain_race', 'THE BIG TAP', 'Beat the chocolate up. Pull the plug on top', 'Foreman Fudge', '#d8904a', 'Climb! Pull the plug at the top!', {
-    mute: 1, who: { 'Drip the Plumber': 'Foreman Fudge' }, demo: { act: 'bonk', label: 'BONK WHEELS + TAPS', off: [2, -1] },
+    mute: 1, params: { choco: true }, who: { 'Drip the Plumber': 'Foreman Fudge' }, demo: { act: 'bonk', label: 'BONK THE RED WHEELS', off: [2, -1] },
+    hud: [[/^Whack the grate valve/, 'BONK the red wheel'], [/^Board the soap, whack its tap/, 'Hop on the marshmallow, BONK its tap'], [/^Ride the soap up!/, 'Ride the marshmallow up!'], [/^Heave the plug/, 'BONK the big plug']],
     swap: { water: 'chocolate', Water: 'Chocolate', bath: 'chocolate', soap: 'marshmallow', Soap: 'Marshmallow', SOAP: 'MARSHMALLOW', 'PLUG PULLED!': 'TAP OFF!' },
     tint: shift(v => v[2] - v[0] > 50 && v[0] < 110, '#7a4420'),
     theme: { sky: ['#3a1c10', '#e8b878'], abyss: { type: 'water', colors: ['#4a2410', '#6a3818', '#d8a060'] }, air: ['#fff0d8', '#d8a060'] }
@@ -87,22 +90,22 @@ export const SET_PIECES = {
   clock: R('minute_chase', 'THE LOOSE MINUTE', 'Chase it up the gears and BONK it', 'Tocky Sprocket', '#ffd66a', 'There goes the loose minute! Catch it!'),
   chess: R('living_board', 'CHECKMATE THE MAD KING', 'Stand by the King where the red cannot reach', 'Sir Pawnsworth', '#ffd66a', 'Two of you beside the King and he\'s beaten!', {
     mute: 1, who: { 'The Marchioness': 'The Mad King' }, demo: { act: 'walk', label: 'PICK A SAFE SQUARE', off: [0, 0], to: [2.4, -2.4] },
-    swap: { MARCHIONESS: 'MAD KING', Marchioness: 'Mad King', Porcelain: 'Marble', 'My board, my rules. Little green pieces do as they are told.': 'My board! I CHEAT on my own board!', 'Cheating! Teamwork is cheating! ...Play again on Sunday?': 'Teamwork is cheating! ...Is there room at supper?' }
+    swap: { MARCHIONESS: 'MAD KING', Marchioness: 'Mad King', Porcelain: 'Marble', 'her pieces left': 'his pieces left', 'My board, my rules. Little green pieces do as they are told.': 'My board! I CHEAT on my own board!', 'Cheating! Teamwork is cheating! ...Play again on Sunday?': 'Teamwork is cheating! ...Is there room at supper?' }
   }),
-  library: R('giant_hide_seek', 'QUIET, PLEASE', 'When his eyes open, FREEZE by the bookends', 'Professor Inkwell', '#e8b878', 'When his eyes open, be a bookend!', {
-    mute: 1, who: { 'Giant Ambrose': 'Head Librarian' }, demo: { act: 'walk', label: 'FREEZE BY A TOKEN', off: [0, 0], to: [2, -2] },
-    swap: { 'wooden goblins': 'bookends', tokens: 'bookends', 'a cheese': 'a cookbook', 'cheese door': 'cookery shelf', 'Back to the box with you.': 'SHHH! Back to the shelf.', Giant: 'Librarian' }
+  library: R('giant_hide_seek', 'QUIET, PLEASE', 'When his eyes open: STOP beside the wooden goblins', 'Professor Inkwell', '#e8b878', 'When he looks, hide among the wooden goblins!', {
+    mute: 1, who: { 'Giant Ambrose': 'Head Librarian' }, demo: { act: 'walk', label: 'HIDE WITH THEM', off: [0, 0], to: [2, -2] },
+    swap: { 'FREEZE by a token!': 'STOP by the wooden goblins!', tokens: 'wooden goblins', 'a cheese': 'a cookbook', 'cheese door': 'cookery shelf', 'Back to the box with you.': 'SHHH! Back to the shelf.', Giant: 'Librarian' },
+    hud: [[/^FREEZE by the tokens!/, 'STOP by the wooden goblins!']]
   }),
   lighthouse: R('tower_fall', 'UP THE TIPPING LIGHT', 'Climb! ROLL the gaps', 'Keeper Barnacle', '#ffd66a', 'She\'s tipping! Up the stairs! UP!'),
-  moon: R('reverse_chase', 'CRUMB THIEVES', 'You are huge. Herd them into the basket', 'Comet Carla', '#c8d8ff', 'You\'re giants up here! Shoo them in the basket!', {
-    mute: 1, who: { 'Mayor Pip': 'Comet Carla' }, demo: { act: 'walk', label: 'SHOO THEM', off: [0, 0], to: [0, -3] },
-    swap: { 'THE POT IS SAVED!': 'THE MOON CHEESE IS SAVED!', 'stew pot': 'moon cheese', pot: 'moon cheese', Thimbleton: 'the little moon', town: 'moon' },
-    tint: shift(v => v[1] - v[0] > 25 && v[1] - v[2] > 15, '#a8a8b8'),
-    theme: { sky: ['#02030c', '#1a1c48'], sun: '#e8ecff', light: [.78, .8, .96], abyss: { type: 'stars', colors: ['#02030c', '#10123a', '#e8e8ff'] }, air: ['#ffffff'] }
+  moon: R('reverse_chase', 'CRUMB THIEVES', 'You are huge. Run at them: shoo them into the basket', 'Comet Carla', '#c8d8ff', 'You\'re giants up here! Shoo them in the basket!', {
+    mute: 1, params: { moon: true }, who: { 'Mayor Pip': 'Comet Carla' }, demo: { act: 'walk', label: 'RUN AT THEM', off: [0, 0], to: [0, -3] },
+    swap: { 'THE POT IS SAVED!': 'THE MOON CHEESE IS SAVED!', 'THEIR COUSINS!': 'BIGGER ONES!', 'Their cousins! Out of the mouse holes! Once more, big ones!': 'More out of the craters! Once more, big ones!', 'One slipped through a mouse hole and out the other side!': 'One slipped down a crater and popped up again!', 'We corked their mouse holes.': 'We corked their craters.', Cousins: 'Big thieves', 'stew pot': 'moon cheese', 'mouse hole': 'crater', pot: 'cheese' }
   }),
   blades: R('domino_dash', 'THE FALLING SWORDS', 'Run the blades. ROLL the notches', 'Squire Nettle', '#ffd66a', 'The great swords are falling! Run along them!'),
-  titanwalk: R('snail_taxi', 'IT WAS A SNAIL', 'BONK the lettuce rod to steer it', 'Yodel Yanni', '#a8e85a', 'It\'s a SNAIL! Swing the lettuce!', {
-    mute: 2, demo: { act: 'bonk', label: 'BONK THE ROD', off: [-1.3, -2.4] },
+  titanwalk: R('snail_taxi', 'IT WAS A SNAIL', 'BONK the lettuce rod: the snail follows it', 'Yodel Yanni', '#a8e85a', 'It\'s a SNAIL! Swing the lettuce!', {
+    mute: 2, demo: { act: 'bonk', label: 'BONK THE ROD TO TURN', off: [-1.3, -2.4] },
+    hud: [[/^Rod: (.*) - (\d+)%/, 'Lettuce points $1 - $2% of the way']],
     swap: { TAXI: 'MOUNTAIN', 'CABBAGE CENTRAL!': 'IT TURNED!', 'The driver accepts her tip': 'Heading your way', salt: 'the edge', SALT: 'THE BITE' },
     theme: { sky: ['#4a8ad8', '#d8f0e0'], abyss: { type: 'cloud', colors: ['#b8c8d8', '#e0ecf0', '#ffffff'] } },
     props(b, l) { for (let i = 0; i < 9; i++) { const s = i % 2 ? 1 : -1, x = s * (30 + (i % 3) * 5), z = -46 + i * 7, h = 10 + (i % 4) * 4; for (let k = 0; k < 4; k++) b.box(x, -10 + k * h / 4, z, 12 - k * 3, h / 4, 12 - k * 3, k === 3 ? '#f4f8ff' : '#6a8a6a', k === 3 ? 'snow' : 'stone'); } }
@@ -126,22 +129,17 @@ export const SET_PIECES = {
     props(b, l) { for (let i = 0; i < 26; i++) { const s = i % 2 ? 1 : -1, x = s * (20 + (i * 7) % 13), z = -40 + (i * 11) % 70, y = 2 + (i * 5) % 8; for (const e of [-.45, .45]) { l.box(x + e, y, z, .5, .34, .2, '#ffe23a'); l.box(x + e, y, z + .12, .14, .34, .02, '#201008'); } } },
     prop(t, g) { g.visible = Math.sin(t * .9) > -.9; }
   }),
-  boneyard: R('god_ride', 'RIDE THE OLD GOD', 'Stand to turn him. BONK a brow to swing', 'Digger Mags', '#ffd9a0', 'Climb on the old god\'s head and steer him!'),
+  boneyard: R('god_fists', 'THE OLD GOD WAKES', 'BONK left or right to punch. ROLL to chomp!', 'Digger Mags', '#ffd9a0', 'Climb on his head! Punch those carts!'),
   jelly: R('jelly_bounce', 'LIGHT THE MOTHER BELL', 'Stand in the middle. ROLL in the air', 'Diver Blub', '#3ae8ff', 'Bounce! Every new jelly sends her a spark!'),
   railway: R('roof_run', 'THE RUNAWAY TRAIN', 'Run to the engine. ROLL under arches', 'Porter Hollis', '#6ae8c8', 'Along the roofs! Duck! Then hit the brake!'),
   /* Act IV */
-  kites: R('kite_lift', 'CALL THE WIND', 'Front spool reels. Ease off before it snaps', 'Brother Noodle', '#8ad8ff', 'Reel in to climb. Ease off before it snaps!', {
-    mute: 2, demo: { act: 'walk', label: 'STAND ON THE SPOOL', off: [0, 1], to: [0, -2.6] },
-    swap: { 'THE EYE OF THE STORM!': 'THE WIND IS BACK!', 'Calm, gold, and very pretty': 'Every prayer flag streaming', 'Storm Kite': 'Call the Wind' },
-    props(b, l) { for (let k = 0; k < 2; k++) for (let i = 0; i < 16; i++) { const x = -15 + i * 2, y = 4.4 - k * 2.6 - Math.sin(i / 15 * 3.14) * 1.2, z = -8 - k * 3; b.box(x, y + .45, z, 2, .07, .07, '#4a2a22'); b.box(x, y, z, 1.1, .8, .06, ['#d8483a', '#ffd66a', '#3aa8a0', '#f4f0e8', '#5a7ad8'][(i + k) % 5], 'cloth'); } },
-    prop(t, g) { g.children.forEach(c => c.position.y = Math.sin(t * 3) * .18); }
-  }),
-  anvil: R('ladle_line', 'THE GIANT LADLE', 'BONK it while it GLOWS', 'Smitty Soot', '#ffb347', 'Hit it when it glows, between the hammers!'),
+  kites: R('kite_surf', 'CALL THE WIND', 'FLY to the black knot and BONK it!', 'Brother Noodle', '#8ad8ff', 'Black knots are holding the wind! Fly in!'),
+  anvil: R('great_ladle', 'THE GIANT LADLE', 'BONK it while it GLOWS. Dodge the hammers', 'Smitty Soot', '#ffb347', 'Hit it when it glows, between the hammers!'),
   origami: R('folding_valley', 'THE FOLDING VALLEY', 'BONK the creases. ROLL the folds', 'Auntie Crease', '#e8584a', 'Run! Hit the creases to open the way!'),
-  mirror: R('reflection_race', 'RACE YOURSELF', 'It copies you. Steer IT into pink ink', 'Glimmer', '#ff9ae8', 'Race yourself! It copies you. Use that!'),
+  mirror: R('reflection_race', 'RACE YOURSELF', 'It copies you! Run over the PINK RINGS', 'Glimmer', '#ff9ae8', 'Race yourself! It copies you. Use that!'),
   wedding: R('trench_coat', 'THE GROOM\'S UNCLE', 'Stand where you want to walk. Grab cake', 'Best Man Boney', '#f4f0e8', 'Walk in like a gentleman. Bow when they bow!', {
     mute: 1, who: { Nib: 'Nib' }, demo: { act: 'walk', label: 'STAND TO STEER', off: [0, 0], to: [0, -1.6] },
-    swap: { Snacks: 'Cake towers', snacks: 'cake', gentleman: 'uncle', 'THAT IS NOT ONE MAN!': 'THAT IS NOT THE UNCLE!', 'One Very Tall Gentleman': 'The Groom\'s Uncle', 'FULL POCKETS! OUT THE BIG DOORS!': 'CAKE EATEN! OUT THE BIG DOORS!' },
+    swap: { Snacks: 'Cake towers', snacks: 'cake', gentleman: 'uncle', 'THAT IS NOT ONE MAN!': 'THAT IS NOT THE UNCLE!', 'What a uncle!': 'What an uncle!', 'What a gentleman!': 'What an uncle!', 'One Very Tall Gentleman': 'The Groom\'s Uncle', 'FULL POCKETS! OUT THE BIG DOORS!': 'CAKE EATEN! OUT THE BIG DOORS!' },
     hud: [[/^Snacks/, 'Cake towers']]
   }),
   pinball: R('goblin_pinball', 'LIGHT THE SIGN', 'Bonk the flippers. Hit each gem twice', 'Flip Malone', '#4af0ff', 'Flippers! Hit every gem twice!', {
@@ -158,15 +156,16 @@ export const SET_PIECES = {
     prop(t, g, st, mission, letters) { const n = +(/(\d+)\/12/.exec(mission.hud())?.[1] ?? (st[0] === 2 ? 12 : 0)); letters.forEach((q, i) => q.visible = n >= (i + 1) * 2); },
     swap: { 'win absolutely nothing priceless': 'light up the word SUPPER', 'JACKPOT! Nobody has ever... I shall need a bigger hat.': 'SUPPER HERE! You can see it from the moon!', Lights: 'Sign', gems: 'letters', 'JACKPOT! ALL SIX GEMS!': 'SUPPER HERE!' }
   }),
-  mammoth: R('table_surf', 'RIDE THE LONG TABLE', 'ROLL the ridges. BONK the ice lumps', 'Frosty Bertha', '#8ad8ff', 'Hang on tight! Roll the ridges!'),
+  mammoth: R('trunk_sling', 'THE TRUNK SLING', 'The ring shows where you land. BONK to fly!', 'Frosty Bertha', '#8ad8ff', 'The table froze fast! Muffin will fling you!'),
   stairs: R('that_night', 'THE TURNING STAIR', 'Climb. Reach a landing before the bell', 'Yesterday Yorick', '#c8b8ff', 'The stairs turn at the bell. Stay on the landings.'),
   seed: R('root_skip', 'SKIPPING ROOTS', 'ROLL when the root reaches you', 'Little Sprout', '#b8e870', 'Skipping roots! Roll when they come round!'),
-  volcano: R('chair_chase', 'CHAIRS ON THE RUN', 'Stand forward to catch up. BONK stacks', 'Ash Gertie', '#ffb347', 'Waiters on the run! Knock the chairs free!')
+  volcano: R('chair_chase', 'CHAIRS ON THE RUN', 'BONK the bellows to catch up. Then their chairs!', 'Ash Gertie', '#ffb347', 'Waiters on the run! Knock the chairs free!')
 };
 const FAIL_AT = { a: 1, b: 2, c: 2, d: 2 };
 
 export function createEventHost(ctx, factories) {
   const makers = Object.values(factories ?? {}).filter(f => typeof f === 'function');
+  if (!makers.includes(createSetpiecesC)) makers.push(createSetpiecesC);
   const found = new Map();                                       // set piece id -> its factory
   for (const f of makers) { let defs = {}; try { defs = f(ctx); } catch (e) { console.warn('set pieces', e); } for (const id of Object.keys(defs)) found.set(id, f); }
   const K = pieceKit(ctx), { THREE, kit } = ctx;
@@ -224,15 +223,15 @@ export function createEventHost(ctx, factories) {
       if (!H.has(floorId)) return false;
       const row = SET_PIECES[floorId], C = { floor: floorId, row, mute: row.mute, opened: false, t: 0, forced: 0, said: false, demoSaid: false };
       const { w, words, tint } = wrapped(row, C);
-      const def = found.get(row.id)(w)[row.id];
-      const map = reskin(def.stage({}, lcg(seed)), row, tint);
+      const def = found.get(row.id)(w)[row.id], params = row.params ?? {};
+      const map = reskin(def.stage(params, lcg(seed)), row, tint);
       ctx.layers.load(map, lcg(seed + 1));
       const s = map.start ?? [0, 0, 0], me = ctx.me;
       if (me) {
         const k = [...String(ctx.party()[0]?.peer ?? '')].reduce((a, c) => a + c.charCodeAt(0), 0) % 4;
         ctx.place(s[0] + (k - 1.5) * .8, s[1], s[2], Math.PI);
       }
-      C.mission = def.make({}, map, lcg(seed));
+      C.mission = def.make(params, map, lcg(seed));
       C.mission.setup();
       C.words = words; C.map = map;
       C.extra = new THREE.Group();
