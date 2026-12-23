@@ -512,7 +512,7 @@ export function meshLand(THREE, kit, map, L) {
 
   const chunks = new Map();
   const chunk = (x, z, roof) => {
-    const size = roof ? 45 : 24, key = (roof ? 'r' : 'g') + Math.floor((x + 48) / size) + ',' + Math.floor((z + 48) / size);
+    const size = roof ? 48 : 32, key = (roof ? 'r' : 'g') + Math.floor((x + 48) / size) + ',' + Math.floor((z + 48) / size);
     let q = chunks.get(key);
     if (!q) chunks.set(key, q = { roof, n: 0, cap: 0, pos: null, nor: null, col: null, uv: null, tile: null });
     return q;

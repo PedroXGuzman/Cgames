@@ -562,8 +562,8 @@ const walkEdge = (G, a, b, diag, skip) => {
   if (Math.abs(G.y[a] - G.y[b]) > (diag ? .57 : .47)) return false;
   if (G.slide && G.y[b] > G.y[a] + .02 && (G.slide.has(a) || G.slide.has(b))) return false;    // slides only go down
   const x = (G.x[a] + G.x[b]) / 2, z = (G.z[a] + G.z[b]) / 2, y = (G.y[a] + G.y[b]) / 2;
-  // between two points of bare land the answer never changes, so the monsters' graph remembers it
-  const key = G.memo && G.pure?.has(a) && G.pure.has(b) ? a * 65536 + b : null;
+  // the monsters' graph on land remembers every answer until a flag changes (L.walk still has the last word)
+  const key = G.memo ? a * 65536 + b : null;
   let ok = key === null ? undefined : G.memo.get(key);
   if (ok === undefined) { ok = stands(G.W, x, z, y - STEP, y + STEP) && !blockedAt(G.W, x, z, RAD, y + KERB, y + TALL, null, skip); if (key !== null) G.memo.set(key, ok); }
   return ok;
@@ -716,6 +716,7 @@ export function validateMap(map, { castlePieces } = {}) {
 
   checkExtras(map, err);
   checkLand(map, err);
+  checkTravel(map, err);
   animate(W, 0); settleStates(W);
 
   // bounds and floor
@@ -892,6 +893,40 @@ function checkPiece(map, p, name, err) {
   if (p.k === 'pad' && p.every !== undefined && !(p.every >= 1)) err(`${name}: a pad beat is at least 1 s`);
   if (p.cycle && !(p.cycle.open > 0 && p.cycle.shut > 0)) err(`${name}: cycle needs open and shut`);
   if (p.tilt && (p.tilt.max ?? .3) > ((p.tilt.pivot ?? 'c') === 'c' ? .3 : .5) + 1e-6) err(`${name}: tilt max too steep`);
+}
+
+// nothing that carries a goblin may take it through solid land (the ride ignores walls)
+function checkTravel(map, err) {
+  const land = map.land && map.land.box && map.land.ops ? landOf(map) : null;
+  if (!land) return;
+  const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const through = (name, pts, skip = 1.6) => {
+    const ends = [pts[0], pts[pts.length - 1]];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], n = Math.ceil(dist(a, b) / .4) || 1;
+      for (let k = 0; k <= n; k++) {
+        const q = [0, 1, 2].map(c => a[c] + (b[c] - a[c]) * k / n);
+        if (ends.some(e => dist(q, e) < skip)) continue;
+        if (land.solidAt(q[0], q[1] + .5, q[2]) || land.solidAt(q[0], q[1] + 1.2, q[2])) { err(`${name}: the way runs through solid land near ${fmt(...q)}`); return; }
+      }
+    }
+  };
+  (map.pieces ?? []).forEach((p, i) => {
+    const name = `piece ${i} (${p.k}${p.id ? ' ' + p.id : ''})`;
+    if (p.k === 'zip' && p.a && p.b) through(name, [p.a, p.b]);
+    else if (p.k === 'lift' && (p.pts || p.to)) through(name, p.pts ? [[p.x, p.y, p.z], ...p.pts] : [[p.x, p.y, p.z], [p.x + p.to[0], p.y + p.to[1], p.z + p.to[2]]]);
+    else if (p.k === 'vineswing' && p.pivot) through(name, Array.from({ length: 13 }, (_, k) => swingAt(p, k / 12)));
+    else if (p.k === 'pad' && p.to) {                  // the same arc launch() throws you on
+      const apex = Math.max(p.y, p.to[1]) + (p.h ?? 3), v = Math.sqrt(2 * GRAV * (apex - p.y)), T_ = v / GRAV + Math.sqrt(2 * (apex - p.to[1]) / GRAV);
+      through(name, Array.from({ length: 25 }, (_, k) => { const u = k / 24, t = T_ * u; return [p.x + (p.to[0] - p.x) * u, p.y + v * t - GRAV / 2 * t * t, p.z + (p.to[2] - p.z) * u]; }));
+    } else if (p.k === 'climb' && p.a && p.b) {
+      const f = faceOf(p);
+      for (let u = .2; u <= f.len - .2 + 1e-6; u += .8) {
+        const x = p.a[0] + f.tx * u + f.nx * .42, z = p.a[1] + f.tz * u + f.nz * .42;
+        for (let y = p.y0; y <= p.y1; y += .5) if (land.solidAt(x, y + 1.2, z) || land.solidAt(x, y + .5, z) && y > p.y0 + .5) { err(`${name}: climbing it goes into solid land near ${fmt(x, y, z)}`); return; }
+      }
+    }
+  });
 }
 
 function checkExtras(map, err) {
@@ -2717,7 +2752,8 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
       fire(x, y, z, colors, big = 1) { C.fires.push({ x, y, z, colors: Array.isArray(colors) ? colors : [colors], big: big === true ? 1.7 : big || 1, t: rand() * 9 }); C.emitters.push({ kind: 'ember', x, y: y + .3, z, colors, rate: 2.5, acc: rand() }); },
       drip(x, y, z, color) { C.emitters.push({ kind: 'drip', x, y, z, colors: color, rate: .8, acc: rand() }); }
     };
-    return { a, finish: () => { far.mesh(C.root, kit.MATS.body); } };
+    // far scenery still dissolves when a goblin at the edge of the world puts it between himself and the camera
+    return { a, finish: () => { far.mesh(C.root, kit.MATS.world); } };
   }
 
   /* ---------- vehicles that bring you and take you away ---------- */
@@ -2802,7 +2838,7 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
     C.matW = special ? cutWorld : kit.MATS.world; C.matG = special ? cutGlow : kit.MATS.worldGlow;
     U.uCutOn.value = 0; U.uDarkN.value = 0; U.uFocus.value.set(0, -999, 0, 0);
     U.uRingR.value.set(...(map.lantern ?? map.land?.lantern ?? [2.6, 4.2]));
-    C.M = createMechanics({ THREE, kit, map, root: C.root, writer, own: C.own, puff, sing, event: e => { if (e.type === 'flag') C.routeGraph = null; C.queue.push(e); if (C.queue.length > 64) C.queue.shift(); onEvent?.(e); } });
+    C.M = createMechanics({ THREE, kit, map, root: C.root, writer, own: C.own, puff, sing, event: e => { if (e.type === 'flag') { if (W.land) C.stale = true; else C.routeGraph = null; } C.queue.push(e); if (C.queue.length > 64) C.queue.shift(); onEvent?.(e); } });
     W.cond = C.M.cond; W.waterY = id => C.M.level(id) ?? 0;
     // which mechanics reach which site, so they can rest while something happens there
     for (const g of W.groups) {
@@ -3198,6 +3234,13 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
       const sx = dx / n, sz = dz / n, ahead = (r + .2) / len, px = body.x + dx * ahead, pz = body.z + dz * ahead, top = body.y + SWIM;
       const g = topIn(cur.W, px, pz, body.y - .1, top + 1.05);
       if (g && !blockedAt(cur.W, px, pz, r * .6, g.y + KERB, g.y + TALL, body)) { leaveWater(body, m, g, px, pz); break; }
+      // a bank a touch too steep to stand on (not bare rock) is scrambled up to the floor just past it
+      const lip = cur.W.land?.solidAt(px, top - .2, pz);
+      if (!g && lip && !lip.walk && !lip.rock) for (const e of [.5, 1, 1.5]) {
+        const qx = px + dx / len * e, qz = pz + dz / len * e, up = topIn(cur.W, qx, qz, body.y - .1, top + 1.05);
+        if (up && !blockedAt(cur.W, qx, qz, r * .6, up.y + KERB, up.y + TALL, body)) { leaveWater(body, m, up, qx, qz); break; }
+      }
+      if (!m.swim) break;
       let nx = body.x + sx, nz = body.z + sz;
       const free = (x, z) => !blockedAt(cur.W, x, z, r, body.y + .45, body.y + TALL, body);
       if (!free(nx, nz)) {
@@ -3422,10 +3465,10 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
     m.last = { x, y, z };
   }
 
-  // the nearest clear floor beside or below a point, within 2.4 u: [x, y, z] or null
+  // the nearest clear floor beside a point, within 3 u: [x, y, z] or null
   function footing(x, y, z) {
-    for (let r = .4; r <= 2.4; r += .4) for (let k = 0; k < 12; k++) {
-      const px = x + Math.sin(k * Math.PI / 6) * r, pz = z + Math.cos(k * Math.PI / 6) * r, g = topIn(cur.W, px, pz, y - 3, y + .6);
+    for (let r = .4; r <= 3; r += .4) for (let k = 0; k < 12; k++) {
+      const px = x + Math.sin(k * Math.PI / 6) * r, pz = z + Math.cos(k * Math.PI / 6) * r, g = topIn(cur.W, px, pz, y - 3, y + 2.2);
       if (g && !blockedAt(cur.W, px, pz, RAD, g.y + KERB, g.y + TALL) && !blockedAt(cur.W, (x + px) / 2, (z + pz) / 2, .2, Math.max(y, g.y) + .6, Math.max(y, g.y) + TALL)) return [px, g.y, pz];
     }
     return null;
@@ -3636,12 +3679,15 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
           if (y1 < top || (m.rock > 0 && body.vy <= 0 && s_ && !s_.walk && y0 - top < .45)) {
             y1 = top; body.vy = 0;
             const [wx, wz] = s_ ? downhill(s_, body.x, body.z) : [0, 0], k = Math.hypot(wx, wz) || 1;
-            let x = body.x + wx / k * 7 * h, z = body.z + wz / k * 7 * h;
-            if (!cur.W.map.bottomless) {                // rock that runs down to the edge of the world must not tip you off it
-              const l = cur.W.land;
-              x = clamp(x, l.x0 + .2, l.x1 - .2); z = clamp(z, l.z0 + .2, l.z1 - .2);
+            for (const a of [0, .8, -.8, 1.55, -1.55]) {    // straight downhill, or along the crack at its foot
+              const c = Math.cos(a), sn = Math.sin(a);
+              let x = body.x + (wx * c - wz * sn) / k * 7 * h, z = body.z + (wx * sn + wz * c) / k * 7 * h;
+              if (!cur.W.map.bottomless) {              // rock that runs down to the edge of the world must not tip you off it
+                const l = cur.W.land;
+                x = clamp(x, l.x0 + .2, l.x1 - .2); z = clamp(z, l.z0 + .2, l.z1 - .2);
+              }
+              if ((!a || cur.W.land.topBelow(x, z, top + .1) < top - .01) && !blockedAt(cur.W, x, z, .25, top + .35, top + TALL)) { body.x = x; body.z = z; break; }
             }
-            if (!blockedAt(cur.W, x, z, .25, top + .35, top + TALL)) { body.x = x; body.z = z; }
             if (!(m.rock > 0) && m.peak - top > DROP * GRAV / grav) { res.fell = 'hard'; res.drop = m.peak - top; }
             m.peak = top;                                   // sliding down is not falling
             if (!(m.rock > 0) || top < m.rockLow - .5) { m.rockLow = top; m.rock = 0; }      // still getting somewhere
@@ -3725,20 +3771,29 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
   L.route = (from, to, max = 12) => {
     if (!cur) return [];
     let G = cur.routeGraph;
+    // on land a rebuild costs a visible hitch, and clocks flip flags every few seconds: at most one every 6 s
+    if (G && cur.stale && Math.abs(time - G.built) > 6) G = null;
     if (!G) {                                           // walking only; gates are checked as they stand
       G = cur.routeGraph = newGraph(cur.W);
       const still = s => !!s.gate || lifts(s);
       const off = cur.W.dyn.filter(g => g.solids.length && lifts(g.solids[0])), was = off.map(g => g.on); off.forEach(g => g.on = false);
       sample(G, cur.W.solids.filter(s => !still(s)), s => s.gate, 0, null, true);
       sampleLand(G, s => s.gate, false);
-      if (cur.W.land) G.memo = new Map();
+      if (cur.W.land) { G.memo = new Map(); G.lines = new Map(); G.islands = new Map(); }
+      G.built = time; cur.stale = false;
       off.forEach((g, i) => g.on = was[i]);
     }
     const a = closestNode(G, from.x, from.y, from.z), b = closestNode(G, to.x, to.y, to.z);
     if (a < 0 || b < 0) return [];
     const shut = n => cur.W.gates.some(q => !q.open && Math.abs(G.y[n] - q.d.y) < 1.5 && q.g.solids.some(s => reach(s, G.x[n], G.z[n]) < RAD));
-    const res = search(G, a, b, { cost: n => shut(n) ? 1e6 : 1 });
-    const end = res.found >= 0 ? b : res.closest;
+    // on land, once a flood has shown what cannot be reached from here, head straight for the nearest spot that can
+    let goal = b;
+    const island = G.islands?.get(a);
+    if (island && !island.has(b)) { let d = Infinity; for (const n of island) { const v = Math.hypot(G.x[n] - G.x[b], G.y[n] - G.y[b], G.z[n] - G.z[b]); if (v < d) { d = v; goal = n; } } }
+    const res = search(G, a, goal, { cost: n => shut(n) ? 1e6 : 1 });
+    const end = res.found >= 0 ? goal : res.closest;
+    if (res.found < 0 && G.islands && !G.slide) for (const n of res.done) G.islands.set(n, res.done);
+    const known = (p, q) => { if (!G.lines) return straight(p, q); const k = p * 65536 + q; let v = G.lines.get(k); if (v === undefined) G.lines.set(k, v = straight(p, q)); return v; };
     let path = trail(res.back, end);
     const stop = path.findIndex(shut); if (stop >= 0) path = path.slice(0, stop);
     // pull the string tight
@@ -3755,7 +3810,7 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
     const pts = [];
     for (let i = 0; i < path.length - 1 && pts.length < max;) {
       let j = i + 1;
-      while (j + 1 < path.length && j - i < 24 && straight(path[i], path[j + 1])) j++;
+      while (j + 1 < path.length && j - i < 24 && known(path[i], path[j + 1])) j++;
       pts.push({ x: G.x[path[j]], y: G.y[path[j]], z: G.z[path[j]] }); i = j;
     }
     return pts;
@@ -3944,10 +3999,23 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
     const room = roomAt(cur.W, from.x, from.y - 1, from.z);
     for (let d = .8; d < len + .39; d += .4) {
       const k = Math.min(d, len) / len, x = from.x + dx * k, y = from.y + dy * k, z = from.z + dz * k;
-      if (inRock(x, y, z, room) || inRock(x, y + .4, z, room)) return Math.min(1, Math.max(d - .4, 2.4) / len);
+      if (inRock(x, y, z, room) || inRock(x, y + .4, z, room)) {
+        // keep 2.4 u when that point is clear; with rock that close behind, come nearer rather than sit inside it
+        const q = 2.4 / len, near2 = !cur.W.land || !inRock(from.x + dx * q, from.y + dy * q, from.z + dz * q, room);
+        return Math.min(1, Math.max(d - .4, near2 ? 2.4 : 1.1) / len);
+      }
     }
     return 1;
   };
+  // how far out from a goblin's head the camera can sit along (yaw, pitch) before it meets rock
+  function freeRun(body, yaw, pitch, dist) {
+    const dx = Math.sin(yaw) * Math.cos(pitch), dy = Math.sin(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    for (let d = .8; d <= dist + .3; d += .4) {
+      const x = body.x + dx * d, y = body.y + 1.25 + dy * d, z = body.z + dz * d;
+      if (inRock(x, y, z) || inRock(x, y + .4, z)) return d - .4;
+    }
+    return dist;
+  }
   // does land stand between the goblin and a camera at this tilt?
   function hidden(body, yaw, pitch, dist) {
     const land = cur.W.land;
@@ -3960,7 +4028,17 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
   function landCamera(body, yaw, res) {
     const land = cur.W.land, m = mem(body);
     if (m.climb) return { ...res, yaw: m.climb.yaw, pitch: .34, dist: 6.2 };
-    if (land.ceiling(body.x, body.z, body.y + 1.5) - body.y < 9) return { ...res, pitch: res.pitch ?? .52, dist: res.dist ?? 5.4, roofed: true };
+    if (land.ceiling(body.x, body.z, body.y + 1.5) - body.y < 9) {
+      const at = res.yaw ?? yaw ?? 0, want = res.pitch ?? .52, far = res.dist ?? 5.4;
+      // backed against the rock: look from higher or lower, whichever leaves the camera most room
+      let best = want, room = freeRun(body, at, want, far);
+      for (const p of [.8, 1.1, .3, 1.35]) {          // nearly straight down only if it really helps
+        if (room >= 2.8) break;
+        const r = freeRun(body, at, p, far);
+        if (r > room + (p > 1.2 ? .8 : .3)) { best = p; room = r; }
+      }
+      return { ...res, pitch: best, dist: far, roofed: true };
+    }
     const face = res.yaw ?? yaw ?? 0, pitch = res.pitch ?? .8, dist = res.dist ?? 6.6;
     let tilt = pitch;
     while (tilt < 1.35 && hidden(body, face, tilt, dist)) tilt += .2;
