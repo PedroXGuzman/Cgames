@@ -17,14 +17,12 @@ function page() {
     .replace(CDN, '/three.js')
     .replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<script src="/lan.js"></script>');
 }
+// every game module next to this file is served by name; nothing else on the disk is reachable
 const routes = {
   '/': ['text/html', page],
-  '/lan.js': ['text/javascript', () => file('lan.js')],
-  '/crawl.js': ['text/javascript', () => file('crawl.js')],
-  '/fx.js': ['text/javascript', () => file('fx.js')],
-  '/life.js': ['text/javascript', () => file('life.js')],
   '/three.js': ['text/javascript', () => fs.readFileSync(require.resolve('three').replace(/three\.cjs$/, 'three.module.min.js'))]
 };
+for (const name of fs.readdirSync(__dirname)) if (name.endsWith('.js') && name !== 'server.js') routes['/' + name] = ['text/javascript', () => file(name)];
 const server = http.createServer((req, res) => {
   const route = routes[req.url.split('?')[0]];
   if (!route) return res.writeHead(404).end('Not found');

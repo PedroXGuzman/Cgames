@@ -32,32 +32,35 @@ export function createKit(THREE) {
 
   /* ---------- scenery between the camera and the player dissolves instead of blocking the view ---------- */
   const see = { eye: { value: new THREE.Vector3() }, focus: { value: new THREE.Vector3() }, on: { value: 0 } };
-  function seeThrough(mat) {
+  // strength 1.02 leaves no speckle behind; near is how close in front of the player scenery may still stand;
+  // gate is an optional {value: 0 | 1} that switches the effect off for the materials given it
+  const open = { value: 1 };
+  function seeThrough(mat, strength = .9, near = 1.1, gate = open) {
     const before = mat.onBeforeCompile;
     mat.onBeforeCompile = (shader, renderer) => {
       before?.(shader, renderer);
-      Object.assign(shader.uniforms, { seeEye: see.eye, seeFocus: see.focus, seeOn: see.on });
+      Object.assign(shader.uniforms, { seeEye: see.eye, seeFocus: see.focus, seeOn: see.on, seeGate: gate });
       shader.vertexShader = 'varying vec3 vSeeAt;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
         vec4 seeAt = vec4(transformed, 1.0);
         #ifdef USE_INSTANCING
           seeAt = instanceMatrix * seeAt;
         #endif
         vSeeAt = (modelMatrix * seeAt).xyz;`);
-      shader.fragmentShader = 'uniform vec3 seeEye; uniform vec3 seeFocus; uniform float seeOn; varying vec3 vSeeAt;\n' + shader.fragmentShader.replace('void main() {', `void main() {
-        if (seeOn > 0.0) {
+      shader.fragmentShader = 'uniform vec3 seeEye; uniform vec3 seeFocus; uniform float seeOn; uniform float seeGate; varying vec3 vSeeAt;\n' + shader.fragmentShader.replace('void main() {', `void main() {
+        if (seeOn * seeGate > 0.0) {
           vec3 line = seeFocus - seeEye; float len2 = max(0.01, dot(line, line));
           float along = dot(vSeeAt - seeEye, line) / len2;
           float off = length(vSeeAt - seeEye - line * clamp(along, 0.0, 1.0));
           float wide = mix(3.4, 1.9, clamp(along, 0.0, 1.0));
-          float cut = (1.0 - smoothstep(wide * 0.65, wide, off)) * step(along, 1.0 - 1.1 / sqrt(len2)) * step(seeFocus.y - 0.55, vSeeAt.y);
+          float cut = (1.0 - smoothstep(wide * 0.65, wide, off)) * step(along, 1.0 - ${near.toFixed(2)} / sqrt(len2)) * step(seeFocus.y - 0.55, vSeeAt.y);
           cut = max(cut, 1.0 - smoothstep(1.4, 2.4, length(vSeeAt - seeEye)));
           vec2 cell = mod(floor(gl_FragCoord.xy), 4.0);
           float bayer = mod(cell.x * 2.0 + cell.y * 3.0, 4.0) * 0.25 + mod(cell.x + cell.y * 2.0, 4.0) * 0.0625 + 0.03;
-          if (cut * 0.9 > bayer) discard;
+          if (cut * ${strength.toFixed(2)} > bayer) discard;
         }`);
     };
     const key = mat.customProgramCacheKey?.bind(mat);
-    mat.customProgramCacheKey = () => (key ? key() : '') + '|see';
+    mat.customProgramCacheKey = () => (key ? key() : '') + '|see' + strength + '/' + near;
     return mat;
   }
   function atlasMat(lit, world) {
@@ -67,9 +70,10 @@ export function createKit(THREE) {
       shader.fragmentShader = 'varying vec2 vTile;\n' + shader.fragmentShader.replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, clamp(fract(vMapUv), 0.002, 0.998) * 0.25 + vTile);');
     };
     mat.customProgramCacheKey = () => 'atlas' + (lit ? 'L' : 'B');
-    return world ? seeThrough(mat) : mat;
+    // an exit is walked into, so it thins right up to the goblin
+    return world === 'exit' ? seeThrough(mat, 1.02, .05) : world === 'prop' ? seeThrough(mat, 1.02, .6) : world ? seeThrough(mat) : mat;
   }
-  const MATS = { body: atlasMat(true, false), glow: atlasMat(false, false), world: atlasMat(true, true), worldGlow: atlasMat(false, true), flash: new THREE.MeshBasicMaterial({ color: '#ffffff' }) };
+  const MATS = { body: atlasMat(true, false), glow: atlasMat(false, false), world: atlasMat(true, true), worldGlow: atlasMat(false, true), prop: atlasMat(true, 'prop'), propGlow: atlasMat(false, 'prop'), exit: atlasMat(true, 'exit'), exitGlow: atlasMat(false, 'exit'), flash: new THREE.MeshBasicMaterial({ color: '#ffffff' }) };
 
   /* ---------- the block builder ---------- */
   const cube = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), P = cube.attributes.position, Q = cube.attributes.normal, U = cube.attributes.uv;

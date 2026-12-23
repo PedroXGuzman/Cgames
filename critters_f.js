@@ -6,11 +6,13 @@ export function createCrittersF(THREE, kit) {
   const sin = Math.sin, cos = Math.cos, abs = Math.abs, PI = Math.PI, TAU = PI * 2;
   const shade = (c, k) => '#' + new THREE.Color(c).multiplyScalar(k).getHexString();
   const tint = (c, to, k) => '#' + new THREE.Color(c).lerp(new THREE.Color(to), k).getHexString();
+  const over = v => 1 + 2.3 * (v - 1) ** 3 + 1.3 * (v - 1) ** 2;                 // arrives fast, overshoots, comes back
   // one value through an attack: rest → drawn back (as `wind` fills) → whipped through → settling
   const swing = (m, idle, back, through) => {
-    if (m.strike > 0) { const s = out(clamp((1 - m.strike) * 3.4)), r = ease(clamp((1 - m.strike - .42) / .58)); return mix(mix(back, through, s), idle, r); }
+    if (m.strike > 0) { const s = over(clamp((1 - m.strike) * 3.4)), r = ease(clamp((1 - m.strike - .42) / .58)); return mix(mix(back, through, s), idle, r); }
     return mix(idle, back, ease(clamp(m.wind)));
   };
+  const hit = m => (m.strike > 0 ? sin(clamp((1 - m.strike) * 1.25) * PI) : 0);   // a bump that rises and falls with a strike
   const DARK = '#17121f', WHITE = '#ffffff', CREAM = '#fff6dc', BONE = '#e8dfc4', IRON = '#7a7e92', GOLD = '#e0ac3c', BRASS = '#e8b848';
 
   /* ---------- shared shapes ---------- */
@@ -92,8 +94,10 @@ export function createCrittersF(THREE, kit) {
     bogie.add([[0, .06, 0, .46, .1, .62, post, 'metal'], [0, .16, 0, .34, .12, .34, IRON, 'metal']]);
     const wheels = [-.2, .2].map(z => { const w = R.joint(bogie, 0, 0, z); w.add([[-.27, 0, 0, .07, .3, .3, IRON, 'metal'], [.27, 0, 0, .07, .3, .3, IRON, 'metal'], [-.27, 0, 0, .075, .24, .24, IRON, 'metal', .785], [.27, 0, 0, .075, .24, .24, IRON, 'metal', .785], [0, 0, 0, .5, .06, .06, post, 'metal']]); return w; });
     const mast = R.joint(bogie, 0, .2, 0);
-    for (let k = 0; k < 6; k++) mast.add([[0, .11 + k * .2, 0, .14, .2, .14, k % 2 ? '#e8e4dc' : post, 'metal']]);
+    for (let k = 0; k < 6; k++) mast.add([[0, .11 + k * .2, 0, .19, .2, .19, k % 2 ? '#fff8ec' : post, 'metal']]);
     mast.add([[0, 1.32, 0, .24, .08, .24, BRASS, 'metal']]);
+    const steam = R.joint(bogie, 0, .1, 0);
+    steam.glow(ring(6, (x, z, a, k) => [x * .4, (k % 3) * .08, z * .44, .16 - (k % 2) * .05, .13, .16 - (k % 2) * .05, k % 2 ? '#bfffea' : '#7ae8c8', 'plain', k, k * 2]));
     const head = R.joint(mast, 0, 1.58, 0);
     head.add([[0, 0, 0, .42, .46, .3, post, 'metal'], [0, .27, .04, .48, .08, .4, post, 'roof'], [0, .35, 0, .12, .1, .12, BRASS, 'metal'], [-.12, .2, .17, .16, .05, .05, post, 'metal', 0, 0, -.35], [.12, .2, .17, .16, .05, .05, post, 'metal', 0, 0, .35]]);
     head.add([[0, 0, .155, .34, .34, .02, BRASS, 'metal'], [0, 0, .157, .34, .34, .018, BRASS, 'metal', 0, 0, .785]]);
@@ -101,12 +105,13 @@ export function createCrittersF(THREE, kit) {
     stop.glow([[0, 0, 0, .26, .26, .012, '#ff3a3a'], [0, 0, .002, .26, .26, .01, '#ff3a3a', 'plain', 0, 0, .785], [0, 0, .012, .07, .18, .012, '#ffe0a0']]);
     go.glow([[0, 0, 0, .26, .26, .012, '#3aff8a'], [0, 0, .002, .26, .26, .01, '#3aff8a', 'plain', 0, 0, .785], [0, 0, .012, .07, .18, .012, '#eaffd0']]);
     const arm = R.joint(mast, .08, 1.05, .09);
-    arm.add([[.34, 0, 0, .62, .2, .05, c, 'wood'], [.44, 0, .028, .1, .2, .012, WHITE], [.71, 0, 0, .12, .26, .06, c, 'wood'], [-.1, 0, 0, .2, .14, .06, post, 'metal'], [0, 0, .04, .09, .09, .04, BRASS, 'metal']]);
+    arm.add([[.37, 0, 0, .68, .27, .07, c, 'wood'], [.47, 0, .039, .13, .27, .012, WHITE], [.79, 0, 0, .17, .36, .08, c, 'wood'], [-.1, 0, 0, .2, .14, .06, post, 'metal'], [0, 0, .04, .09, .09, .04, BRASS, 'metal']]);
     const lantern = R.joint(mast, -.11, .92, 0);
     lantern.add([[-.1, 0, 0, .16, .04, .04, post, 'metal'], [-.18, -.2, 0, .17, .04, .17, BRASS, 'metal'], [-.18, -.4, 0, .17, .04, .17, BRASS, 'metal']]).glow([[-.18, -.3, 0, .12, .16, .12, '#8affd8']]);
     return (m, t) => {
       const w = ease(clamp(m.wind)), a = m.moving;
       wheels.forEach(x => x.rotation.x = m.gait * 2.6);
+      steam.rotation.y = t * (1.4 + w * 6); steam.scale.setScalar(.85 + sin(t * 3 + m.id) * .1 + w * .35);
       mast.rotation.set(swing(m, sin(t * 1.3 + m.id) * .03, -.22, .02), 0, sin(t * 1.9 + m.id) * .04 + sin(m.gait * 3) * .05 * a);
       arm.rotation.z = swing(m, -.75 + sin(t * 2 + m.id) * .04, .95 + sin(t * 30) * .05 * w, -1.15);
       stop.visible = m.strike <= 0 && (m.wind <= 0 ? sin(t * 2 + m.id) > -.6 : sin(t * (10 + w * 30)) > -.2); go.visible = m.strike > 0;
@@ -158,27 +163,36 @@ export function createCrittersF(THREE, kit) {
 
   // a length of living track: it rears, slams, and the buckle travels along the ground to you
   mob('railway', 'trackworm', 'Trackworm', { hp: 50, speed: 2.4, reach: 1.6, wind: .8, rest: 1.4, dmg: 11, r: .4, xp: 14, weave: true, colors: ['#8a5a34', '#4a5a64', '#7a3a2a'] }, (R, c) => {
-    const rail = '#b8bcd0';
+    const wood = tint(c, '#f0b878', .34), rail = '#e4eaff', iron = '#4a5272', red = '#f0343a';
     const links = [];
-    let p = R.joint(R.root, 0, .14, .28);
+    let p = R.joint(R.root, 0, .22, .28);
     for (let k = 0; k < 6; k++) {
-      const j = k ? R.joint(p, 0, 0, -.29) : p, w = .74 - k * .05;
-      j.add([[0, 0, 0, w, .12, .2, k % 2 ? c : shade(c, .78), 'wood'], [-w * .3, .09, -.04, .07, .08, .32, rail, 'metal'], [w * .3, .09, -.04, .07, .08, .32, rail, 'metal'], [-w * .42, .08, 0, .05, .05, .05, DARK], [w * .42, .08, 0, .05, .05, .05, DARK]]);
+      const j = k ? R.joint(p, 0, 0, -.29) : p, w = .84 - k * .06;
+      j.add([[0, .04, .02, w, .13, .14, k % 2 ? wood : shade(wood, .82), 'wood'], [0, -.07, -.06, w * .52, .14, .24, iron, 'stone'], [-w * .3, .14, -.05, .08, .09, .31, rail, 'metal'], [w * .3, .14, -.05, .08, .09, .31, rail, 'metal'], [-w * .43, .12, .02, .06, .06, .06, GOLD, 'metal'], [w * .43, .12, .02, .06, .06, .06, GOLD, 'metal']]);
       links.push(j); p = j;
     }
-    const head = R.joint(links[0], 0, .06, .14);
-    head.add([[0, .14, .08, .56, .34, .28, '#2c3440', 'metal'], [0, .34, .06, .6, .08, .34, c, 'wood'], [0, .46, .02, .13, .18, .13, DARK, 'metal'], [0, .57, .02, .2, .05, .2, IRON, 'metal']]);
-    for (let k = -2; k <= 2; k++) head.add([[k * .12, -.04, .27 - abs(k) * .04, .05, .2, .05, '#c8283a', 'metal', -.55]]);
-    for (const s of [-1, 1]) { head.glow([[s * .15, .18, .23, .16, .16, .02, '#fff2a0'], [s * .15, .18, .23, .16, .16, .018, '#ffb02e', 'plain', 0, 0, .785]]); head.add([[s * .15 - s * .01, .17, .247, .06, .09, .012, DARK], [s * .15, .3, .24, .2, .05, .04, DARK, 'metal', 0, 0, s * .35]]); }
+    // a little engine for a head: round boiler face, cowcatcher teeth, fat chimney
+    const head = R.joint(links[0], 0, .1, .14);
+    head.add([[0, .2, .06, .58, .44, .32, '#54628a', 'metal'], [0, .2, .09, .44, .56, .28, '#54628a', 'metal'], [0, .49, .03, .62, .09, .4, red, 'wood'], [0, .64, .08, .17, .24, .17, iron, 'metal'], [0, .79, .08, .28, .08, .28, GOLD, 'metal'], [0, .39, .23, .2, .07, .04, GOLD, 'metal']]);
+    for (let k = -2; k <= 2; k++) head.add([[k * .135, -.05, .31 - abs(k) * .045, .06, .25, .06, rail, 'metal', -.6]]);
+    head.add([[0, .06, .3, .7, .07, .08, red, 'metal']]);
+    for (const s of [-1, 1]) {
+      head.glow([[s * .16, .23, .235, .22, .22, .02, '#fff6b0'], [s * .16, .23, .236, .22, .22, .018, '#ffc22e', 'plain', 0, 0, .785]]);
+      head.add([[s * .14, .215, .253, .08, .12, .012, DARK], [s * .17, .37, .25, .25, .06, .05, red, 'metal', 0, 0, s * .35]]);
+    }
+    const smoke = R.joint(head, 0, .86, .08);
+    smoke.glow([[0, .08, 0, .17, .15, .17, '#e8f4ff', 'plain', .5, .6], [.08, .28, -.08, .22, .19, .2, '#c8dcf0', 'plain', .2, .3], [-.04, .5, -.2, .14, .12, .14, '#a8c0d8', 'plain', .7, .5]]);
     return (m, t) => {
       const a = m.moving, g = m.gait * 2 + t * 1.4, up = swing(m, 0, 1, -.15), w = ease(clamp(m.wind));
       links.forEach((j, k) => {
-        j.rotation.y = sin(g - k * .9) * (.1 + a * .2) * (k ? 1 : .4);
-        // the front three arch upward when it rears
-        j.rotation.x = k === 0 ? -up * .75 : k < 3 ? up * .2 : k === 3 ? up * .35 : 0;
+        j.rotation.y = sin(g - k * .9) * (.12 + a * .2) * (k ? 1 : .4);
+        // humps run down its back as it inches; the front three arch when it rears
+        j.rotation.x = cos(g * 1.3 - k * 1.5) * .2 * a * (k > 1 ? 1 : 0) + (k === 0 ? -up * .75 : k < 3 ? up * .2 : k === 3 ? up * .35 : 0);
       });
-      links[0].position.y = .14 + up * .62 + abs(sin(g)) * .03 * a + w * .26; links[0].position.z = .28 - up * .15;
-      links[1].position.y = -up * .06; head.rotation.x = up * .5 + sin(t * 2 + m.id) * .05; head.rotation.y = sin(g + .9) * .15;
+      links[0].position.y = .22 + up * .62 + abs(sin(g)) * .05 * a + w * .26; links[0].position.z = .28 - up * .15;
+      links[1].position.y = -up * .06; head.rotation.set(up * .5 + sin(t * 2 + m.id) * .06 - hit(m) * .2, sin(g + .9) * .18, sin(g * .5 + 1) * .08);
+      const puff = (t * (w > 0 ? 3.4 : 1.1) + m.id) % 1;
+      smoke.position.set(0, .86 + puff * .22, .08 - puff * a * .2); smoke.scale.setScalar(.45 + puff * .75 + w * .4); smoke.rotation.y = t * 2;
     };
   }, spell(4.5, 9, (m, ctx, t, time) => {
     for (let k = 1; k <= 4; k++) ctx.warn({ x: m.x + sin(m.face) * k * 1.7, z: m.z + cos(m.face) * k * 1.7, r: .9, time: time + (k - 1) * .18, dmg: 10, knock: 9, color: '#d8a860', fx: 'boom' });
@@ -194,7 +208,7 @@ export function createCrittersF(THREE, kit) {
     const legs = [[0, .3, 0], [-.3, -.22, -1], [.3, -.22, 1]].map(([x, z, s], i) => {
       const hip = R.joint(rig_, x * .2, .86, z * .2);
       // two thin lengths and a shoe, leaning outward
-      hip.add([[x * .2, -.21, z * .2, .08, .46, .08, wood, 'wood', -z * .42, 0, x * .42], [x * .56, -.61, z * .56, .055, .44, .055, BRASS, 'metal', -z * .42, 0, x * .42], [x * .78, -.82, z * .78, .15, .08, .22, black, 'cloth']]);
+      hip.add([[x * .2, -.21, z * .2, .12, .46, .12, '#c88a48', 'wood', -z * .42, 0, x * .42], [x * .56, -.61, z * .56, .08, .44, .08, BRASS, 'metal', -z * .42, 0, x * .42], [x * .39, -.41, z * .39, .14, .09, .14, BRASS, 'metal', -z * .42, 0, x * .42], [x * .78, -.82, z * .78, .19, .1, .27, black, 'cloth']]);
       return hip;
     });
     const box = R.joint(rig_, 0, .98, 0);
@@ -222,7 +236,7 @@ export function createCrittersF(THREE, kit) {
       bellows.scale.z = swing(m, 1 + sin(t * 2 + m.id) * .06, 1.75, .6);
       hood.rotation.x = sin(t * 3 + m.id) * .06 - a * .25; skull.rotation.z = sin(t * 1.3 + m.id) * .18; skull.position.y = .34 + swing(m, 0, -.08, .12);
       arm.rotation.z = swing(m, -.35 + sin(t * 1.7 + m.id) * .05, .12, -.1);
-      flash.visible = m.wind > .7 || k > .35; flash.scale.setScalar(k > 0 ? .6 + sin(clamp((k - .35) / .65) * PI) * 1.6 : .15 + abs(sin(t * 25)) * .25);
+      flash.visible = m.wind > .7 || k > .35; flash.scale.setScalar(k > 0 ? .5 + sin(clamp((k - .35) / .65) * PI) * .9 : .15 + abs(sin(t * 25)) * .25);
     };
   }, spell(4.5, 9, (m, ctx, t, time) => {
     ctx.warn({ x: m.x, z: m.z, dir: m.face, len: 8, width: 2.4, time, dmg: 12, knock: 11, color: '#fff2a0' });
@@ -257,7 +271,9 @@ export function createCrittersF(THREE, kit) {
       jaw.rotation.x = .1 + abs(sin(t * 7)) * .2 * (m.wind > 0 ? .3 : 1) + w * .5;
       ears.forEach((e, k) => { e.rotation.z = (k ? 1 : -1) * (sin(g * 2) * .3 * a + w * .5); });
       tail.rotation.set(0, 0, sin(t * (m.wind > 0 ? 30 : 11) + m.id) * .7);
-      hoop.position.y = .66 + sin(t * 2.6 + m.id) * .06 + w * .45; hoop.rotation.set(w * 1.57, t * (1.5 + w * 12), 0); hoop.scale.setScalar(swing(m, 1, 1.8, 2.4));
+      const flung = m.strike > 0 ? clamp(m.strike * 3) : 0;
+      hoop.position.y = .66 + sin(t * 2.6 + m.id) * .06 + w * .45 + flung * .55; const flat = Math.max(w, flung), spin = t * (1.5 + w * 12);
+      hoop.rotation.set(flat * 1.57, spin * (1 - flat), spin * flat); hoop.scale.setScalar(swing(m, 1, 1.7, 2.1));
     };
   }, spell(4.5, 9, (m, ctx, t, time) => {
     ctx.warn({ x: t.x, z: t.z, r: 2.8, width: 1.3, time, dmg: 12, knock: 9, color: '#ffd84a', fx: 'wave' });
@@ -296,26 +312,34 @@ export function createCrittersF(THREE, kit) {
 
   // a hungry bouquet; with its last breath it throws itself to whoever is next
   mob('wedding', 'bouquet', 'Snapping Bouquet', { hp: 30, speed: 2.8, reach: 4.5, wind: .55, rest: 1.5, dmg: 10, r: .32, xp: 11, leaper: true, colors: ['#ff5a8a', '#8a6aff', '#ffb02e'] }, (R, c) => {
-    const leaf = '#3a8a4a', paper = '#f4ecd8';
+    const leaf = '#3aa050', paper = '#fff8ea', dk = shade(c, .72);
     const stem = R.joint(R.root, 0, .3, 0);
-    for (let k = 0; k < 4; k++) stem.add([[0, .08 + k * .12, 0, .14 + k * .08, .13, .14 + k * .08, k % 2 ? paper : '#e0d4f0', 'cloth', 0, k * .2]]);
-    stem.add([[0, .2, .17, .34, .08, .05, c, 'cloth']]);
-    const tails = [-1, 1].map(s => { const j = R.joint(stem, s * .06, .16, .1); j.add([[s * .06, -.18, .03, .06, .34, .03, c, 'cloth', 0, 0, s * .35], [s * .14, -.38, .03, .06, .14, .03, c, 'cloth', 0, 0, s * .8]]); return j; });
+    // a crisp paper cone with one big bow
+    for (let k = 0; k < 4; k++) stem.add([[0, .06 + k * .13, 0, .14 + k * .1, .135, .14 + k * .1, k === 2 ? '#ffd8e8' : paper, 'cloth']]);
+    stem.add([[-.11, .22, .2, .17, .11, .05, c, 'cloth', 0, 0, .45], [.11, .22, .2, .17, .11, .05, c, 'cloth', 0, 0, -.45], [0, .22, .21, .08, .09, .06, '#ffd23d', 'cloth']]);
+    const tails = [-1, 1].map(s => { const j = R.joint(stem, s * .06, .16, .1); j.add([[s * .07, -.18, .05, .07, .34, .035, c, 'cloth', 0, 0, s * .4], [s * .17, -.39, .07, .15, .07, .17, dk, 'cloth']]); return j; });
     const crown = R.joint(stem, 0, .56, 0);
-    const blooms = ring(5, (x, z, a, k) => { const j = R.joint(crown, x * .25, .06 + (k % 2) * .07, z * .25); const col = [c, WHITE, tint(c, WHITE, .5), c, '#ffd23d'][k]; j.add([...lump(0, 0, 0, .25, .2, .25, col, 'leaf'), [0, .11, 0, .09, .06, .09, '#ffd23d', 'fur'], [x * .13, -.08, z * .13, .1, .05, .16, leaf, 'leaf', 0, a]]); return j; }, PI);
-    const lower = R.joint(crown, 0, .08, .1), upper = R.joint(crown, 0, .12, .1);
-    lower.add([[0, -.04, .16, .36, .09, .3, leaf, 'leaf'], [0, .015, .16, .3, .02, .24, '#8a1e40']]);
-    upper.add([[0, .09, .16, .38, .13, .32, c, 'scale'], [0, .02, .16, .3, .02, .24, '#8a1e40']]);
-    for (let k = -2; k <= 2; k++) { upper.add([[k * .07, -.01, .3, .035, .09, .035, CREAM, 'bone']]); lower.add([[k * .07 + .035, .04, .29, .035, .08, .035, CREAM, 'bone']]); }
-    eye(upper, -.1, .2, .26, .09); eye(upper, .1, .2, .26, .09);
+    crown.add([...ring(6, (x, z, a) => [x * .3, -.02, z * .3, .2, .05, .26, leaf, 'leaf', .3, a], .52)]);
+    // the little flowers make a fan behind the big one
+    const blooms = [[-.4, -.02, WHITE], [-.22, -.25, '#ffd23d'], [.12, -.3, WHITE], [.39, -.08, '#ffd23d']].map(([x, z, col], k) => {
+      const j = R.joint(crown, x, .12 + (k % 3 ? .2 : .04), z);
+      j.add([[0, 0, 0, .25, .14, .2, col, 'leaf'], [0, 0, 0, .15, .24, .18, col, 'leaf'], [0, .02, .11, .09, .09, .03, k % 2 ? WHITE : '#ffb02e', 'fur']]);
+      return j;
+    });
+    // and the big rose is all mouth
+    const lower = R.joint(crown, 0, .1, -.1), upper = R.joint(crown, 0, .15, -.1);
+    lower.add([[0, -.04, .22, .46, .12, .4, c, 'scale'], [0, -.1, .2, .34, .08, .3, dk, 'scale'], [0, .028, .23, .38, .02, .32, '#6a0e2a'], [0, .045, .2, .12, .025, .28, '#ff7aa0', 'cloth']]);
+    upper.add([[0, .12, .2, .5, .17, .42, c, 'scale'], [0, .22, .16, .36, .1, .3, dk, 'scale'], [-.27, .13, .14, .08, .16, .24, dk, 'scale', 0, 0, .35], [.27, .13, .14, .08, .16, .24, dk, 'scale', 0, 0, -.35], [0, .03, .22, .38, .02, .32, '#6a0e2a']]);
+    for (let k = -2; k <= 2; k++) { upper.add([[k * .085, -.01, .395, .05, .11, .045, CREAM, 'bone']]); if (k < 2) lower.add([[k * .085 + .043, .07, .39, .045, .1, .045, CREAM, 'bone']]); }
+    for (const s of [-1, 1]) { eye(upper, s * .12, .24, .34, .15, DARK, WHITE, -s * .1); upper.add([[s * .13, .34, .36, .18, .05, .04, DARK, 'plain', 0, 0, s * .45]]); }
     return (m, t) => {
       const a = m.moving, g = m.gait * 2.1, hop = abs(sin(g)) * a, w = ease(clamp(m.wind));
       stem.position.y = .3 + hop * .3 + (m.leap > 0 ? .25 : 0); stem.scale.set(1 + (1 - hop) * .08 * a + w * .2, 1 - w * .28 + hop * .1, 1 + (1 - hop) * .08 * a + w * .2);
-      stem.rotation.set(m.leap > 0 ? .7 : swing(m, 0, -.3, .5), 0, sin(t * 2.3 + m.id) * .1);
-      crown.rotation.y = sin(t * .9 + m.id) * .2;
-      blooms.forEach((j, k) => { j.scale.setScalar(1 + sin(t * 3 + k * 1.3 + m.id) * .07 + w * .2); });
-      upper.rotation.x = m.leap > 0 ? -.9 : swing(m, -.15 - abs(sin(t * 2.4 + m.id)) * .18, -1.05, .05); lower.rotation.x = m.leap > 0 ? .5 : swing(m, .12, .55, 0);
-      tails.forEach((j, k) => { j.rotation.z = sin(t * 4 + k * 3) * .2 + (k ? 1 : -1) * hop * .6; j.rotation.x = a * .4; });
+      stem.rotation.set(m.leap > 0 ? .6 : swing(m, 0, -.3, .42), sin(t * .9 + m.id) * .16 * (1 - a), sin(t * 2.3 + m.id) * .09 + sin(g) * .12 * a);
+      crown.rotation.x = sin(g * 2 - .8) * .12 * a; crown.rotation.z = sin(t * 1.9 + m.id) * .06;
+      blooms.forEach((j, k) => { j.scale.setScalar(1 + sin(t * 3 + k * 1.3 + m.id) * .1 + w * .25); j.rotation.z = sin(t * 2.4 + k * 2 + m.id) * .2 + sin(g * 2 - k) * .25 * a; j.rotation.x = -hit(m) * .7 - a * .2; });
+      upper.rotation.x = m.leap > 0 ? -.95 : swing(m, -.14 - Math.max(0, sin(t * 2.4 + m.id)) * .22, -1.15, .08); lower.rotation.x = m.leap > 0 ? .5 : swing(m, .14, .6, -.02);
+      tails.forEach((j, k) => { j.rotation.z = sin(t * 4 + k * 3) * .2 + (k ? 1 : -1) * hop * .6; j.rotation.x = a * .4 + (m.leap > 0 ? .8 : 0); });
     };
   }, () => ({
     every: .25,
@@ -329,28 +353,35 @@ export function createCrittersF(THREE, kit) {
 
   // the boot and tin cans off the getaway carriage; cans keep dropping off and going bang
   mob('wedding', 'tincans', 'Just Married', { hp: 34, speed: 3.3, reach: 1.4, wind: .45, rest: 1.1, dmg: 8, r: .32, xp: 10, weave: true, colors: ['#6a4428', '#2a2438', '#8a2c3a'] }, (R, c) => {
-    const tin = '#c8d0e0';
-    const boot = R.joint(R.root, 0, .26, .26);
-    boot.add([[0, -.08, .08, .34, .2, .5, c, 'cloth'], [0, -.2, .08, .37, .05, .54, DARK], [0, .12, -.08, .32, .34, .28, c, 'cloth'], [0, .31, -.08, .36, .06, .32, shade(c, 1.4), 'cloth'], [0, .09, .08, .1, .26, .04, BONE, 'cloth', -.3]]);
-    for (let k = 0; k < 3; k++) boot.add([[0, .02 + k * .08, .11 - k * .03, .22, .025, .02, BONE]]);
-    eye(boot, -.09, .2, .07, .13); eye(boot, .09, .2, .07, .15, DARK, WHITE, .1);
-    const flap = R.joint(boot, 0, -.13, .32); flap.add([[0, -.04, .02, .32, .05, .2, DARK], [0, .0, .03, .2, .02, .14, '#ff6a94']]);
-    for (let k = -1; k <= 1; k++) boot.add([[k * .1, -.16, .34, .045, .09, .03, CREAM, 'bone']]);
-    const sign = R.joint(boot, 0, .42, -.12);
-    sign.add([[0, .06, 0, .03, .18, .03, IRON, 'metal'], [0, .24, 0, .46, .24, .04, CREAM, 'wood']]).glow([[-.12, .25, .024, .09, .08, .008, '#ff3a6a', 'plain', 0, 0, .785], [.12, .25, .024, .09, .08, .008, '#ff3a6a', 'plain', 0, 0, .785], [0, .25, .024, .03, .14, .008, DARK]]);
+    const tin = '#e0e6f4', hide = tint(c, '#f4b060', .45);
+    const all = R.joint(R.root);
+    all.scale.setScalar(1.46);
+    const boot = R.joint(all, 0, .27, .24);
+    boot.add([[0, -.08, .09, .36, .21, .52, hide, 'cloth'], [0, -.2, .09, .4, .06, .57, DARK], [0, .12, -.08, .34, .36, .3, hide, 'cloth'], [0, .32, -.08, .4, .08, .36, '#fff4e8', 'cloth'], [0, -.07, .345, .3, .14, .03, shade(hide, .7), 'cloth'],
+      [-.13, .34, .11, .17, .11, .06, WHITE, 'cloth', 0, 0, .5], [.13, .34, .11, .17, .11, .06, WHITE, 'cloth', 0, 0, -.5], [0, .33, .12, .08, .08, .07, '#ff6a94', 'cloth']]);
+    for (let k = 0; k < 3; k++) boot.add([[0, .02 + k * .08, .12 - k * .03, .24, .03, .025, CREAM]]);
+    eye(boot, -.095, .2, .085, .15); eye(boot, .095, .2, .085, .17, DARK, WHITE, .1);
+    const flap = R.joint(boot, 0, -.13, .34);
+    flap.add([[0, -.045, .02, .34, .055, .22, DARK], [0, -.005, .04, .22, .025, .16, '#ff6a94']]);
+    for (let k = -1; k <= 1; k++) boot.add([[k * .11, -.16, .36, .055, .11, .035, CREAM, 'bone']]);
+    const sign = R.joint(boot, 0, .36, -.18);
+    sign.add([[-.12, .1, 0, .035, .2, .035, IRON, 'metal'], [.12, .1, 0, .035, .2, .035, IRON, 'metal'], [0, .29, 0, .52, .24, .05, '#fff6e0', 'wood'], [0, .42, 0, .56, .045, .07, GOLD, 'metal']]);
+    for (const z of [.03, -.03]) sign.glow([[-.15, .3, z, .1, .09, .008, '#ff2a5a', 'plain', 0, 0, .785], [.15, .3, z, .1, .09, .008, '#ff2a5a', 'plain', 0, 0, .785], [0, .325, z, .11, .03, .008, DARK], [0, .26, z, .11, .03, .008, DARK]]);
     const cans = [];
-    let p = R.joint(R.root, 0, .2, -.06);
+    let p = R.joint(all, 0, .2, -.08);
     for (let k = 0; k < 5; k++) {
-      const j = k ? R.joint(p, 0, 0, -.25) : p;
-      j.add([[0, 0, -.08, .02, .02, .18, BONE], [0, 0, -.2, .2, .2, .17, tin, 'metal'], [0, 0, -.2, .21, .09, .18, ['#e0342e', '#3478e0', '#ffd23d', '#3aa85a', '#ea3a90'][k], 'plain']]);
+      const j = k ? R.joint(p, 0, 0, -.26) : p, col = ['#ff4a42', '#4a92ff', '#ffd23d', '#4ad870', '#ff5ab0'][k];
+      j.add([[0, 0, -.07, .03, .03, .18, WHITE], [0, 0, -.2, .23, .23, .19, tin, 'metal'], [0, 0, -.2, .25, .14, .2, col], [0, 0, -.2, .14, .25, .195, col]]);
       cans.push(j); p = j;
     }
+    cans[4].add([[-.06, .02, -.42, .05, .02, .24, WHITE, 'cloth', .2, .4], [.06, .02, -.42, .05, .02, .24, WHITE, 'cloth', .2, -.4]]);
     return (m, t) => {
       const a = m.moving, g = m.gait * 2.6, w = ease(clamp(m.wind));
-      boot.position.y = .26 + abs(sin(g)) * .16 * a + swing(m, 0, .18, -.02); boot.rotation.set(swing(m, sin(g) * .14 * a, -.55, .5), 0, sin(t * 3 + m.id) * .05);
-      flap.rotation.x = .1 + abs(sin(t * 8 + g)) * .25 * (.3 + a) + swing(m, 0, .7, 0);
-      sign.rotation.z = sin(g * .8 + t) * .2; sign.rotation.x = -a * .25;
-      cans.forEach((j, k) => { j.rotation.y = sin(g - k * 1.1 + t * 2) * (.14 + a * .32); j.position.y = k ? abs(sin(g * 1.6 - k * 1.7)) * .12 * a + abs(sin(t * 20 + k * 2)) * .05 * w : .2 + w * .24; });
+      boot.position.y = .27 + abs(sin(g)) * .18 * a + swing(m, abs(sin(t * 3.2 + m.id)) * .02, .2, .09); boot.position.z = .24 + swing(m, 0, -.14, .24);
+      boot.rotation.set(swing(m, sin(g) * .16 * a, -.6, .55), sin(t * 1.3 + m.id) * .16 * (1 - a), sin(g * .5) * .12 * a + sin(t * 3 + m.id) * .05);
+      flap.rotation.x = .12 + abs(sin(t * 8 + g)) * .25 * (.3 + a) + swing(m, 0, .8, 0);
+      sign.rotation.z = sin(g * .8 + t) * .2; sign.rotation.x = -a * .25 + sin(g * 2 - 1) * .12 * a - hit(m) * .5;
+      cans.forEach((j, k) => { j.rotation.y = [.75, .2, -.4, -.55, -.35][k] + sin(g - k * 1.1 + t * 2) * (.16 + a * .3) * (1 - w * .5); j.rotation.z = sin(g - k + t) * .3; j.position.y = k ? abs(sin(g * 1.6 - k * 1.7)) * .13 * a + abs(sin(t * 20 + k * 2)) * .06 * w : .2 + w * .2; });
     };
   }, () => ({
     every: .2,
@@ -383,7 +414,7 @@ export function createCrittersF(THREE, kit) {
     root.add([[0, -.01, .14, .2, .06, .3, '#ff5a80', 'scale']]); mid.add([[0, -.01, .14, .19, .055, .3, '#ff5a80', 'scale'], [0, .02, .14, .025, .015, .26, '#c83a5a']]); tip.add([[0, -.01, .1, .2, .06, .22, '#ff6a8a', 'scale'], [0, -.01, .24, .12, .055, .08, '#ff6a8a', 'scale']]);
     return (m, t) => {
       const a = m.moving, w = ease(clamp(m.wind)), k = m.strike, bob = sin(t * 2.4 + m.id);
-      float.position.set(sin(t * 1.5 + m.id) * .08 * (1 - w), .9 + bob * .09 + swing(m, 0, .14, -.18), swing(m, 0, -.16, .2));
+      float.position.set(sin(t * 1.5 + m.id) * .08 * (1 - w), 1.06 + bob * .09 + swing(m, 0, .14, -.18), swing(m, 0, -.16, .2));
       float.rotation.set(a * .2 + swing(m, 0, -.25, .2), 0, sin(t * 1.5 + m.id) * .14 * (1 - w));
       upper.rotation.x = swing(m, -.18 - abs(sin(t * 3 + m.id)) * .12, -.85, -.3);
       const s = swing(m, 1, .25, 2.5); root.scale.z = s; mid.scale.z = 1; tip.scale.z = 1 / Math.sqrt(s);
@@ -400,7 +431,7 @@ export function createCrittersF(THREE, kit) {
   // a one-legged umbrella that hops about and, now and then, shakes itself dry in a long spiral
   mob('shrine', 'kasa', 'Hopping Parasol', { hp: 48, speed: 2.2, reach: 1.3, wind: 1, rest: 1.4, dmg: 10, r: .36, xp: 15, colors: ['#7a3aa8', '#2a7a8a', '#b8283a'] }, (R, c) => {
     const skin = '#e8b890', rib = '#3a2418';
-    const hop = R.joint(R.root), leg = R.joint(hop, 0, .62, 0), shin = R.joint(leg, 0, -.26, 0);
+    const hop = R.joint(R.root), leg = R.joint(hop, 0, .62, 0), shin = R.joint(leg, 0, -.26, 0), silk = tint(c, '#ff9ae0', .28);
     leg.add([[0, -.13, 0, .13, .3, .13, skin, 'plain']]);
     shin.add([[0, -.12, 0, .11, .28, .11, skin, 'plain'], [0, -.26, .05, .15, .07, .23, skin], [0, -.31, .04, .24, .05, .34, '#8a5a30', 'wood'], [0, -.35, -.05, .22, .07, .05, rib, 'wood'], [0, -.35, .13, .22, .07, .05, rib, 'wood']]);
     const body = R.joint(hop, 0, .62, 0);
@@ -408,7 +439,7 @@ export function createCrittersF(THREE, kit) {
     eye(body, 0, .3, .165, .24, '#201008', '#fff6c8'); body.add([[0, .46, .17, .28, .05, .04, rib, 'plain', 0, 0, .12], [0, .09, .16, .2, .07, .012, DARK]]);
     const tongue = R.joint(body, 0, .08, .17); tongue.add([[0, -.1, .02, .12, .2, .05, '#ff5a80', 'scale'], [0, -.2, .03, .09, .07, .05, '#ff5a80', 'scale']]);
     const canopy = R.joint(body, 0, .5, 0);
-    canopy.add(ring(8, (x, z, a, k) => [x * .26, .06, z * .26, .34, .05, .48, k % 2 ? c : tint(c, WHITE, .22), 'cloth', .5, a]));
+    canopy.add(ring(8, (x, z, a, k) => [x * .26, .06, z * .26, .34, .05, .48, k % 2 ? silk : tint(c, '#fff2d0', .7), 'cloth', .5, a]));
     canopy.add(ring(8, (x, z, a) => [x * .34, .06, z * .34, .025, .035, .66, rib, 'wood', .5, a], PI / 8));
     canopy.add([[0, .22, 0, .15, .1, .15, rib, 'wood'], [0, .31, 0, .06, .12, .06, GOLD, 'metal']]);
     return (m, t) => {
@@ -472,9 +503,9 @@ export function createCrittersF(THREE, kit) {
 
   // a runaway ball launcher: it lines up a shot off the wall, pulls back the knob and lets fly
   mob('pinball', 'plunger', 'Bank Shot', { hp: 55, speed: 2.1, reach: 1.5, wind: 1.1, rest: 1.5, dmg: 13, r: .46, xp: 17, colors: ['#ff3ad8', '#3affea', '#ffe83a'] }, (R, c) => {
-    const chrome = '#c8d0e8', navy = '#2a2458';
+    const chrome = '#e4ecff', navy = tint(c, '#8a90d8', .62);
     const cart = R.joint(R.root, 0, .36, 0);
-    cart.add([[0, -.06, 0, .56, .08, 1.06, navy, 'metal'], [-.3, .03, .06, .08, .16, .96, c, 'metal'], [.3, .03, .06, .08, .16, .96, c, 'metal'], [0, .1, -.46, .66, .34, .12, navy, 'metal']]);
+    cart.add([[0, -.06, 0, .56, .09, 1.06, chrome, 'metal'], [-.31, .04, .06, .1, .19, .96, c, 'metal'], [.31, .04, .06, .1, .19, .96, c, 'metal'], [0, .1, -.46, .66, .34, .12, navy, 'metal']]);
     cart.glow([[-.35, .04, .06, .02, .05, .8, WHITE], [.35, .04, .06, .02, .05, .8, WHITE]]);
     const wheels = [-.3, .34].map(z => { const w = R.joint(cart, 0, -.18, z); for (const s of [-1, 1]) w.add([[s * .34, 0, 0, .1, .3, .3, DARK, 'cloth'], [s * .34, 0, 0, .11, .3, .3, DARK, 'cloth', .785], [s * .4, 0, 0, .02, .12, .12, chrome, 'metal']]); return w; });
     const spring = R.joint(cart, 0, .1, -.4);
@@ -567,9 +598,10 @@ export function createCrittersF(THREE, kit) {
 
   // a fruit machine that pulls its own arm: it might heal, spray coins, or drop the jackpot on you
   mob('pinball', 'bandit', 'One-Armed Bandit', { hp: 70, speed: 1.6, reach: 1.5, wind: 1, rest: 1.5, dmg: 12, r: .45, xp: 19, colors: ['#8a2ac8', '#c8283a', '#2a6ac8'] }, (R, c) => {
+    const paint = tint(c, '#ff8ae0', .3);
     const legs = [-1, 1].map(s => { const l = R.joint(R.root, s * .22, .34, 0); l.add([[0, -.14, 0, .14, .24, .14, IRON, 'metal'], [0, -.29, .06, .24, .1, .32, shade(c, .6), 'metal']]); return l; });
     const body = R.joint(R.root, 0, .34, 0);
-    body.add([[0, .24, 0, .8, .46, .5, c, 'metal'], [0, .74, -.04, .8, .56, .4, c, 'metal'], [0, 1.06, 0, .86, .1, .52, BRASS, 'metal'], [0, .49, .02, .86, .06, .56, BRASS, 'metal'], [0, .76, .165, .68, .34, .03, '#14101c'], [0, .22, .258, .5, .13, .02, DARK]]);
+    body.add([[0, .24, 0, .8, .46, .5, paint, 'metal'], [0, .74, -.04, .8, .56, .4, paint, 'metal'], [0, 1.06, 0, .86, .1, .52, BRASS, 'metal'], [0, .49, .02, .86, .06, .56, BRASS, 'metal'], [0, .76, .165, .68, .34, .03, '#14101c'], [0, .22, .258, .5, .13, .02, DARK]]);
     for (let k = -2; k <= 2; k++) body.add([[k * .1, .28, .28, .05, .07, .03, WHITE, 'bone']]);
     for (let k = -1; k <= 1; k++) body.add([[k * .08 + .02, .15, .3, .11, .04, .11, GOLD, 'metal', 0, k]]);
     const reels = [-1, 0, 1].map(k => {
@@ -604,27 +636,34 @@ export function createCrittersF(THREE, kit) {
 
   // a marmot and a snowball far bigger than it; when it boots the ball, get out of the groove
   mob('mammoth', 'snowroller', 'Snowball Marmot', { hp: 50, speed: 2, reach: 1.4, wind: 1.1, rest: 1.5, dmg: 14, r: .45, xp: 15, colors: ['#d8483a', '#3a78d8', '#3aa85a'] }, (R, c) => {
-    const fur = '#8a5a3a', belly = '#d8b488', snow = '#eef6ff';
-    const ball = R.joint(R.root, 0, .42, .38), spin = R.joint(ball);
-    spin.add([...lump(0, 0, 0, .8, .8, .8, snow, 'snow'), [-.26, .24, .16, .24, .2, .24, '#d8ecff', 'snow'], [.27, -.18, .2, .2, .2, .2, '#c8e0f8', 'snow'], [.12, .28, -.26, .22, .18, .2, WHITE, 'snow'], [-.36, -.08, -.1, .14, .07, .07, '#8a6a4a', 'wood', 0, .4, .5], [.36, .16, -.04, .14, .1, .14, '#5a8a5a', 'leaf']]);
-    const marmot = R.joint(R.root, 0, .28, -.28);
-    marmot.add([...lump(0, .18, 0, .46, .52, .38, fur, 'fur'), [0, .14, .17, .3, .34, .06, belly, 'fur'], [0, .4, .01, .44, .13, .4, c, 'cloth'], [0, .12, -.24, .17, .14, .22, shade(fur, .7), 'fur', .5]]);
-    const scarf = R.joint(marmot, -.14, .4, -.18); scarf.add([[0, 0, -.14, .14, .08, .3, c, 'cloth'], [0, 0, -.3, .14, .085, .07, WHITE, 'cloth']]);
-    const head = R.joint(marmot, 0, .62, .03);
-    head.add([...lump(0, 0, 0, .4, .32, .32, fur, 'fur'), [0, -.07, .17, .24, .15, .1, belly, 'fur'], [0, -.02, .23, .08, .06, .03, DARK], [-.035, -.15, .2, .06, .09, .03, CREAM, 'bone'], [.035, -.15, .2, .06, .09, .03, CREAM, 'bone'], [-.16, .17, -.03, .1, .1, .07, shade(fur, .8), 'fur'], [.16, .17, -.03, .1, .1, .07, shade(fur, .8), 'fur']]);
-    eye(head, -.1, .05, .165, .09); eye(head, .1, .05, .165, .09);
-    const paws = R.joint(marmot, 0, .3, .12); paws.add([[-.21, 0, .16, .11, .11, .3, fur, 'fur'], [.21, 0, .16, .11, .11, .3, fur, 'fur'], [-.19, 0, .33, .13, .13, .09, DARK, 'fur'], [.19, 0, .33, .13, .13, .09, DARK, 'fur']]);
-    const legs = [-1, 1].map(s => { const l = R.joint(marmot, s * .17, -.04, 0); l.add([[0, -.1, 0, .15, .2, .17, fur, 'fur'], [0, -.2, .07, .17, .09, .28, DARK, 'fur']]); return l; });
+    const fur = '#8a4e2a', belly = '#f0cc9a', snow = '#f4faff';
+    const ball = R.joint(R.root, 0, .31, .46), spin = R.joint(ball);
+    spin.add([...orb(.31, snow, 'snow'), [-.2, .2, .13, .2, .17, .2, '#c8e4ff', 'snow', .4, .6], [.23, -.12, .15, .17, .16, .18, '#b0d4f8', 'snow', .2, .3, .5], [.08, .26, -.17, .18, .15, .17, WHITE, 'snow', .6], [-.3, -.05, -.08, .2, .06, .06, '#8a5a34', 'wood', 0, .4, .5], [.28, .15, -.08, .14, .09, .14, '#4a9a5a', 'leaf', .4, .3]]);
+    const all = R.joint(R.root);
+    all.scale.setScalar(1.22);
+    const marmot = R.joint(all, 0, .3, -.2);
+    marmot.add([...lump(0, .2, 0, .48, .56, .4, fur, 'fur'), [0, .15, .18, .31, .36, .06, belly, 'fur'], [0, .44, .01, .47, .14, .43, c, 'cloth'], [0, .12, -.25, .18, .16, .24, shade(fur, .7), 'fur', .5]]);
+    const scarf = R.joint(marmot, -.15, .44, -.19);
+    scarf.add([[0, 0, -.14, .15, .09, .3, c, 'cloth'], [0, 0, -.31, .155, .095, .08, WHITE, 'cloth']]);
+    const head = R.joint(marmot, 0, .7, .03);
+    head.add([...lump(0, 0, 0, .46, .36, .36, fur, 'fur'), [0, -.08, .19, .27, .16, .11, belly, 'fur'], [0, -.02, .26, .09, .065, .03, DARK], [-.04, -.175, .225, .065, .1, .03, CREAM, 'bone'], [.04, -.175, .225, .065, .1, .03, CREAM, 'bone'], [-.21, .1, -.02, .11, .12, .08, shade(fur, .75), 'fur'], [.21, .1, -.02, .11, .12, .08, shade(fur, .75), 'fur'],
+      // a bobble hat
+      [0, .18, -.01, .42, .1, .36, WHITE, 'cloth'], [0, .28, -.02, .34, .13, .3, c, 'cloth'], [0, .39, -.04, .2, .1, .18, c, 'cloth', -.25], [0, .49, -.07, .15, .14, .15, WHITE, 'fur', .5, .6]]);
+    eye(head, -.11, .045, .19, .11); eye(head, .11, .045, .19, .11);
+    const paws = R.joint(marmot, 0, .3, .13);
+    paws.add([[-.23, 0, .17, .12, .12, .32, fur, 'fur'], [.23, 0, .17, .12, .12, .32, fur, 'fur'], [-.21, 0, .36, .15, .15, .1, '#4a2a1a', 'fur'], [.21, 0, .36, .15, .15, .1, '#4a2a1a', 'fur']]);
+    const legs = [-1, 1].map(s => { const l = R.joint(marmot, s * .17, -.03, 0); l.add([[0, -.1, 0, .16, .2, .18, fur, 'fur'], [0, -.21, .07, .19, .1, .29, '#4a2a1a', 'fur']]); return l; });
     return (m, t) => {
       const a = m.moving, g = m.gait * 2.4, w = ease(clamp(m.wind)), k = m.strike, kick = k > 0 ? sin(clamp((1 - k) * 1.6) * PI) : 0;
-      // the ball grows while it is packed, leaves, then a new one is scraped together
-      const size = k > 0 ? (k > .5 ? 1.4 : .25 + (.5 - k) * 1.5) : 1 + w * .4;
-      ball.scale.setScalar(size); ball.position.set(0, .42 * size, .38 + w * .1 + (k > .5 ? (1 - k) * 4 : 0));
+      // the ball swells while it is packed, is booted away, then a new one is scraped together
+      const size = k > 0 ? (k > .5 ? 1.3 : .25 + (.5 - k) * 1.5) : 1 + w * .3;
+      ball.scale.setScalar(size); ball.position.set(0, .31 * size + abs(sin(g)) * .02 * a, .46 + w * .12 + (k > .5 ? (1 - k) * 4.5 : 0));
       spin.rotation.x = m.gait * 2 - w * 2 + (k > .5 ? (1 - k) * 14 : 0);
-      legs.forEach((l, i) => l.rotation.x = sin(g + i * PI) * .8 * a + (i ? swing(m, 0, .6, -1.5) : 0));
-      marmot.position.set(0, .28 + abs(sin(g)) * .06 * a, -.28 - w * .08 + kick * .2);
-      marmot.rotation.x = swing(m, .18 * a, -.3, .4);
-      paws.rotation.x = swing(m, sin(g) * .15 * a, -.5, -.1); head.rotation.set(swing(m, 0, -.15, .2), sin(t * .9 + m.id) * .2 * (1 - a), 0);
+      legs.forEach((l, i) => l.rotation.x = sin(g + i * PI) * .8 * a + (i ? swing(m, 0, .7, -1.5) : 0));
+      marmot.position.set(0, .3 + abs(sin(g)) * .07 * a, -.2 - w * .1 + kick * .2);
+      marmot.rotation.set(swing(m, .2 * a, -.34, .42), 0, sin(g) * .09 * a);
+      paws.rotation.x = swing(m, sin(g) * .15 * a, -.9, -.1);
+      head.rotation.set(swing(m, sin(t * 1.7 + m.id) * .06, -.2, .24), sin(t * .9 + m.id) * .26 * (1 - a) * (1 - w), sin(t * 1.3 + m.id) * .08 - sin(g) * .08 * a);
       scarf.rotation.set(.1 + a * .3 + sin(t * 7 + m.id) * .12, sin(t * 4) * .2, 0);
     };
   }, spell(4.5, 10, (m, ctx, t, time) => {
@@ -637,7 +676,7 @@ export function createCrittersF(THREE, kit) {
     const cube = R.joint(R.root, 0, .5, 0);
     // only the edges of the cube, so what is inside stays visible
     for (const a of [-.42, .42]) for (const b of [-.4, .4]) { cube.glow([[a, b, 0, .07, .07, .84, ice], [a, 0, b, .07, .8, .07, edge]]); cube.glow([[0, a * .95, b * 1.02, .84, .07, .07, ice]]); }
-    cube.glow([[0, 0, -.43, .8, .76, .02, '#9ccfe8'], [0, -.42, 0, .8, .02, .8, '#c0e6f8']]);
+    cube.glow([[-.18, .06, -.43, .07, .6, .02, '#9ccfe8', 'plain', 0, 0, -.7], [.04, -.04, -.43, .045, .5, .02, '#c0e6f8', 'plain', 0, 0, -.7], [0, -.42, 0, .8, .02, .8, '#c0e6f8']]);
     for (const [x, y, z, s] of [[-.42, .4, .4, .17], [.42, -.4, .4, .14], [.42, .4, -.4, .15], [-.42, -.4, -.4, .13]]) cube.add([[x, y, z, s, s, s, WHITE, 'snow', .6, .7]]);
     cube.glow([[-.22, .2, .43, .05, .3, .012, WHITE, 'plain', 0, 0, -.7], [-.1, .22, .43, .035, .16, .012, WHITE, 'plain', 0, 0, -.7]]);
     const fish = R.joint(cube, 0, -.03, .02), tail = R.joint(fish, -.2, 0, 0), jaw = R.joint(fish, .16, -.1, 0);
@@ -669,8 +708,7 @@ export function createCrittersF(THREE, kit) {
     const block = R.joint(R.root, 0, 0, -.42);
     block.add([[0, .34, -.08, .82, .68, .62, ice, 'snow'], [-.2, .72, -.12, .3, .2, .34, '#d8f0ff', 'snow', 0, .5, .2], [.26, .68, .02, .22, .14, .24, WHITE, 'snow', 0, .2, -.2], [.44, .14, .1, .2, .28, .24, '#d8f0ff', 'snow', 0, .5], [-.45, .1, -.2, .18, .2, .22, WHITE, 'snow', 0, .3], [0, .72, -.34, .1, .24, .1, dark, 'fur', -.5]]);
     block.glow([[-.2, .44, .235, .05, .38, .012, WHITE, 'plain', 0, 0, -.6], [.18, .2, .235, .04, .2, .012, WHITE, 'plain', 0, 0, -.6]]);
-    const waist = R.joint(R.root, 0, .46, -.16);
-    waist.add([[0, 0, .14, .46, .34, .32, c, 'fur'], [0, .18, .14, .16, .03, .3, dark, 'fur']]);
+    const waist = [0, 1, 2].map(() => R.joint(R.root, 0, .46, 0).add([[0, 0, 0, .46, .3, .3, c, 'fur'], [0, 0, 0, .34, .4, .25, c, 'fur'], [0, .19, 0, .13, .06, .17, dark, 'fur'], [-.235, .02, 0, .025, .22, .08, dark, 'fur'], [.235, .02, 0, .025, .22, .08, dark, 'fur']]));
     const front = R.joint(R.root, 0, .5, .22);
     front.add([...lump(0, .02, 0, .6, .52, .48, c, 'fur'), [0, -.18, .1, .34, .14, .3, pale, 'fur'], [-.29, .08, 0, .05, .08, .26, dark, 'fur', .3], [.29, .08, 0, .05, .08, .26, dark, 'fur', .3], [0, .25, -.06, .36, .1, .2, dark, 'fur']]);
     const head = R.joint(front, 0, .16, .3);
@@ -684,7 +722,12 @@ export function createCrittersF(THREE, kit) {
       const reach = swing(m, sin(g) * .14 * a, -.22, 1.35);
       front.position.set(0, .5 + swing(m, 0, -.08, .04) + abs(cos(g)) * .05 * a, .22 + reach);
       front.rotation.x = swing(m, 0, -.18, .1);
-      const len = front.position.z; waist.scale.set(1 - clamp(len - .25) * .4, 1 - clamp(len - .25) * .45, Math.max(.3, (len - .04) / .3));
+      const from = -.24, gap = front.position.z - .14 - from, taut = clamp(front.position.z - .4);
+      waist.forEach((j, i) => {
+        const f = (i + .5) / 3, thin = 1 - taut * sin(f * PI) * .42;
+        j.position.set(sin(g - i * 1.2) * .05 * a + sin(t * 40 + i) * .012 * w, mix(.46, front.position.y, f) - taut * sin(f * PI) * .06 + abs(sin(g - i)) * .03 * a, from + gap * f);
+        j.scale.set(thin, thin, clamp(gap / .82, .55, 1.9));
+      });
       block.position.z = -.42 + clamp(-sin(g)) * .1 * a + (k > 0 ? sin(k * PI) * .14 : 0); block.rotation.y = sin(g) * .06 * a; block.rotation.z = sin(t * 30) * .02 * w;
       head.rotation.set(swing(m, sin(t * 1.3 + m.id) * .05, .2, -.2), sin(t * .8 + m.id) * .2 * (1 - w), sin(g) * .06 * a);
       jaw.rotation.x = .12 + abs(sin(t * 4)) * .06 + swing(m, 0, .75, .1);
@@ -696,29 +739,35 @@ export function createCrittersF(THREE, kit) {
 
   // it cannot see where you are, only where you were
   mob('stairs', 'yesterself', 'Yesterday’s Guest', { hp: 46, speed: 2, reach: 1.4, wind: 1, rest: 1.5, dmg: 9, r: .34, xp: 16, colors: ['#6a3ab8', '#2a5a9a', '#a83a7a'] }, (R, c) => {
-    const cloak = c, pale = tint(c, '#ffffff', .55);
-    const self = R.joint(R.root, 0, .3, 0);
-    self.add([[0, .16, 0, .3, .3, .24, shade(cloak, .7), 'cloth'], [0, .42, 0, .42, .34, .3, cloak, 'cloth'], [0, .72, 0, .52, .3, .34, cloak, 'cloth'], [-.1, -.04, 0, .08, .14, .08, shade(cloak, .55), 'cloth'], [.1, .0, -.04, .08, .12, .08, shade(cloak, .55), 'cloth']]);
-    const head = R.joint(self, 0, 1.06, 0);
-    head.add([[0, .02, -.06, .46, .46, .34, cloak, 'cloth'], [0, .3, -.1, .28, .14, .24, cloak, 'cloth'], [0, .0, .1, .34, .36, .05, DARK]]);
-    head.add([[0, 0, .15, .28, .28, .02, CREAM], [0, 0, .152, .28, .28, .018, CREAM, 'plain', 0, 0, .785], [-.06, -.06, .17, .02, .16, .008, DARK, 'plain', 0, 0, -.8]]);
-    const hourHand = R.joint(head, 0, 0, .178), minuteHand = R.joint(head, 0, 0, .186);
-    hourHand.add([[0, .045, 0, .035, .11, .008, DARK]]); minuteHand.add([[0, .07, 0, .024, .17, .008, '#c8283a']]);
-    const hands = [-1, 1].map(s => { const h = R.joint(self, s * .4, .62, .1); h.add([[0, .08, -.04, .12, .12, .12, cloak, 'cloth'], [0, 0, 0, .11, .12, .11, pale], [-s * .04, -.09, .03, .035, .09, .035, pale], [s * .04, -.09, .03, .035, .09, .035, pale]]); return h; });
+    const cloak = shade(c, .62), deep = shade(c, .38), gold = '#ffd27a', pale = tint(c, '#ffffff', .72);
+    const self = R.joint(R.root, 0, .32, 0);
+    self.add([[0, .12, 0, .3, .24, .24, deep, 'cloth'], [0, .4, 0, .44, .34, .32, cloak, 'cloth'], [0, .72, 0, .6, .32, .36, cloak, 'cloth'], [0, .23, 0, .46, .05, .34, gold, 'cloth'], [0, .86, .19, .62, .07, .03, gold, 'cloth'], [0, .55, .17, .05, .5, .03, gold, 'cloth'],
+      [-.11, -.08, 0, .09, .2, .09, deep, 'cloth'], [.11, -.04, -.05, .09, .16, .09, deep, 'cloth'], [0, -.1, .04, .07, .14, .07, cloak, 'cloth']]);
+    const head = R.joint(self, 0, 1.08, 0);
+    head.add([[0, .03, -.06, .52, .52, .36, cloak, 'cloth'], [0, .33, -.11, .32, .16, .26, cloak, 'cloth'], [0, .46, -.18, .17, .14, .16, deep, 'cloth', -.5], [0, 0, .1, .42, .43, .06, DARK], [0, .24, .14, .46, .06, .06, gold, 'cloth']]);
+    head.glow([[0, 0, .15, .34, .34, .02, '#fff6d8'], [0, 0, .152, .34, .34, .018, '#fff6d8', 'plain', 0, 0, .785], [0, .14, .165, .025, .05, .006, DARK], [0, -.14, .165, .025, .05, .006, DARK], [.14, 0, .165, .05, .025, .006, DARK], [-.14, 0, .165, .05, .025, .006, DARK]]);
+    const hourHand = R.joint(head, 0, 0, .178), minuteHand = R.joint(head, 0, 0, .188);
+    hourHand.add([[0, .05, 0, .05, .13, .008, DARK]]); minuteHand.add([[0, .08, 0, .032, .2, .008, '#e0283a']]);
+    const hands = [-1, 1].map(s => { const h = R.joint(self, s * .42, .62, .1); h.add([[0, .09, -.04, .15, .13, .15, cloak, 'cloth'], [0, .02, -.02, .16, .04, .16, gold, 'cloth'], [0, -.04, 0, .12, .12, .12, pale], [-s * .045, -.14, .03, .04, .11, .04, pale], [s * .045, -.14, .03, .04, .11, .04, pale]]); return h; });
+    // a pendulum that never agrees with the clock
+    const pendulum = R.joint(self, 0, .5, .2);
+    pendulum.add([[0, -.19, 0, .025, .36, .025, gold, 'metal'], [0, -.4, 0, .15, .15, .04, gold, 'metal', 0, 0, .785]]);
     // two earlier copies of itself, still catching up
     const echoes = [1, 2].map(k => {
-      const e = R.joint(R.root, 0, .3, -k * .3), col = tint(c, '#ffffff', k * .22), q = 1 - k * .12;
-      e.glow([[0, .42, 0, .34 * q, .3, .05, col], [0, .72, 0, .46 * q, .24, .06, col], [0, 1.08, 0, .4 * q, .4 * q, .06, col], [0, 1.08, .034, .2 * q, .2 * q, .01, CREAM, 'plain', 0, 0, .785]]);
+      const e = R.joint(R.root, 0, .3, -k * .3), col = tint(c, '#bff4ff', .3 + k * .25), q = 1 - k * .12;
+      // drawn as outlines, so they read as after-images and not as other people
+      e.glow([[-.26 * q, .62, 0, .05, .5, .05, col], [.26 * q, .62, 0, .05, .5, .05, col], [0, .9, 0, .5 * q, .05, .05, col], [-.22 * q, 1.12, 0, .05, .38 * q, .05, col], [.22 * q, 1.12, 0, .05, .38 * q, .05, col], [0, 1.34, 0, .42 * q, .05, .05, col], [0, 1.1, .03, .17 * q, .17 * q, .01, '#fff6d8', 'plain', 0, 0, .785]]);
       return e;
     });
     return (m, t) => {
       const a = m.moving, w = ease(clamp(m.wind)), k = m.strike, beat = t * 2 + m.id;
-      self.position.set(0, .3 + sin(beat) * .07, swing(m, 0, -.12, .18)); self.rotation.set(a * .2 + swing(m, 0, -.2, .02), 0, sin(beat * .5) * .06);
-      echoes.forEach((e, i) => { const lag = (i + 1); e.position.set(-.2 * lag + sin(beat * .5 - lag) * .12 * lag, .3 + sin(beat - lag * .9) * .09, -lag * (.2 + a * .16) + swing(m, 0, lag * .12, 0)); e.rotation.z = sin(beat * .5 - lag) * .06; e.scale.setScalar(1 + w * .12 * lag); });
+      self.position.set(0, .32 + sin(beat) * .07, swing(m, 0, -.14, .22)); self.rotation.set(a * .22 + swing(m, 0, -.24, .1), 0, sin(beat * .5) * .07 + sin(m.gait * 2) * .08 * a);
+      echoes.forEach((e, i) => { const lag = (i + 1); e.position.set(-.24 * lag + sin(beat * .5 - lag) * .14 * lag, .3 + sin(beat - lag * .9) * .1, -lag * (.2 + a * .18) + swing(m, 0, lag * .14, -.03)); e.rotation.z = sin(beat * .5 - lag) * .08; e.scale.setScalar(1 + w * .14 * lag); });
       // the clock face runs backwards
       minuteHand.rotation.z = m.wind > 0 ? w * TAU * 3 : t * 1.6; hourHand.rotation.z = m.wind > 0 ? w * TAU : t * .2;
-      head.rotation.set(0, sin(t * .7 + m.id) * .2 * (1 - w), sin(t * 1.1 + m.id) * .14);
-      hands.forEach((h, i) => { const s = i ? 1 : -1; h.position.set(s * swing(m, .4, .62, .14), .62 + sin(beat + i * 2) * .08 + swing(m, 0, .5, -.05), swing(m, .1, -.05, .44)); h.rotation.z = s * swing(m, .15, 1.9, -.5); });
+      head.rotation.set(swing(m, 0, -.2, .2), sin(t * .7 + m.id) * .24 * (1 - w), sin(t * 1.1 + m.id) * .16);
+      pendulum.rotation.set(-a * .3 - hit(m) * .9, 0, sin(t * 3.2 + m.id) * .5 * (1 - w));
+      hands.forEach((h, i) => { const s = i ? 1 : -1; h.position.set(s * swing(m, .44, .68, .14), .62 + sin(beat + i * 2) * .08 + swing(m, 0, .52, -.05), swing(m, .1, -.08, .5)); h.rotation.set(sin(m.gait * 2 + i * PI) * .5 * a, 0, s * swing(m, .18, 2.0, -.5)); });
     };
   }, s => ({
     every: .1,
@@ -734,35 +783,37 @@ export function createCrittersF(THREE, kit) {
 
   // a flight of stairs that got loose; it inches along like a spring and then unfolds at you
   mob('stairs', 'tumblestair', 'Runaway Flight', { hp: 58, speed: 2.2, reach: 2.4, wind: .65, rest: 1.3, dmg: 14, r: .44, xp: 15, colors: ['#e8d8ff', '#ffd0e0', '#d0ecff'] }, (R, c) => {
-    const under = '#8a70c0', rail = '#ffd27a';
+    const tread = tint(c, '#ffffff', .45), under = '#4a2a8a', rail = '#ffc23a', red = '#e8203a';
     const steps = [0, 1, 2, 3, 4].map(k => {
-      const j = R.joint(R.root, 0, .1 + k * .17, .42 - k * .21);
-      j.add([[0, 0, 0, .76, .11, .26, c, 'brick'], [0, -.1, -.02, .62, .1, .2, under, 'brick'], [-.34, .2, 0, .05, .3, .05, rail, 'wood'], [-.34, .37, -.02, .08, .06, .24, rail, 'wood']]);
+      const j = R.joint(R.root, 0, .11 + k * .18, .42 - k * .21);
+      // pale tread, dark riser, and a red runner down the middle
+      j.add([[0, .01, 0, .8, .09, .27, tread, 'brick'], [0, -.1, -.02, .68, .13, .2, under, 'brick'], [0, .06, .0, .32, .025, .28, red, 'cloth'], [0, -.04, .138, .32, .16, .025, shade(red, .7), 'cloth'], [-.36, .22, 0, .055, .34, .055, rail, 'wood'], [-.36, .42, -.02, .09, .07, .26, rail, 'wood']]);
       return j;
     });
-    const top = R.joint(steps[4], 0, .06, 0);
-    top.add([[.04, .2, 0, .46, .36, .1, rail, 'wood'], [.04, .19, .055, .34, .3, .012, DARK]]);
-    eye(top, -.06, .22, .075, .13, DARK, '#fff6c8'); eye(top, .14, .22, .075, .11, DARK, '#fff6c8');
-    const tongue = R.joint(steps[0], 0, .06, .12);
-    tongue.add([[0, .005, .1, .26, .03, .24, '#c8385a', 'cloth'], [0, -.06, .23, .26, .14, .03, '#c8385a', 'cloth'], [-.14, .005, .1, .02, .034, .24, rail], [.14, .005, .1, .02, .034, .24, rail]]);
-    for (const s of [-1, 1]) steps[0].add([[s * .24, -.02, .15, .07, .12, .06, CREAM, 'bone']]);
+    const top = R.joint(steps[4], 0, .07, 0);
+    top.add([[.04, .23, 0, .54, .42, .12, rail, 'wood'], [.04, .22, .064, .42, .31, .012, DARK], [.04, .47, 0, .18, .1, .1, rail, 'wood', 0, 0, .785]]);
+    eye(top, -.07, .24, .084, .17, DARK, '#fff6c8'); eye(top, .16, .25, .084, .14, DARK, '#fff6c8');
+    top.add([[-.08, .37, .085, .2, .045, .02, rail, 'wood', 0, 0, -.35], [.17, .36, .085, .17, .045, .02, rail, 'wood', 0, 0, .35]]);
+    const tongue = R.joint(steps[0], 0, .075, .12);
+    tongue.add([[0, .005, .12, .32, .035, .28, red, 'cloth'], [0, -.07, .28, .32, .16, .035, red, 'cloth'], [-.17, .005, .12, .025, .04, .28, rail], [.17, .005, .12, .025, .04, .28, rail]]);
+    for (const s of [-1, 1]) steps[0].add([[s * .27, -.03, .16, .085, .15, .07, CREAM, 'bone']]);
     return (m, t) => {
       const g = m.gait * 2 + m.id, a = m.moving, w = ease(clamp(m.wind)), k = m.strike;
-      const hump = sin(g) * a, stretch = swing(m, 1 + hump * .3, .45, 1.8), rise = swing(m, 1 + cos(g) * .25 * a + sin(t * 2 + m.id) * .04, 1.55, .45);
+      const hump = sin(g) * a, stretch = swing(m, 1 + hump * .34, .45, 1.8), rise = swing(m, 1 + cos(g) * .28 * a + sin(t * 2 + m.id) * .05, 1.55, .45);
       steps.forEach((j, i) => {
-        const arc = sin(i / 4 * PI) * clamp(-hump) * .28 + abs(sin(g - i * .7)) * .05 * a;
+        const arc = sin(i / 4 * PI) * clamp(-hump) * .32 + abs(sin(g - i * .7)) * .06 * a;
         // stretching pushes the low steps out ahead while the top stays put
-        j.position.set(sin(t * 1.7 + i * .8 + m.id) * .025 * i * (1 - w), .1 + i * .17 * rise + arc, -.42 + (4 - i) * .21 * stretch);
-        j.rotation.x = swing(m, 0, -.09, .03) * i; j.rotation.y = sin(g * .5 + i * .5) * .08 * a; j.scale.z = Math.max(1, stretch * .82);
+        j.position.set(sin(t * 1.7 + i * .8 + m.id) * .028 * i * (1 - w), .11 + i * .18 * rise + arc, -.42 + (4 - i) * .21 * stretch);
+        j.rotation.x = swing(m, 0, -.09, .03) * i; j.rotation.y = sin(g * .5 + i * .5) * .1 * a; j.scale.z = Math.max(1, stretch * .82);
       });
-      tongue.rotation.x = .1 + sin(t * 4 + m.id) * .12 + swing(m, 0, -.8, .1); tongue.scale.z = swing(m, 1, .5, 1.8);
-      top.rotation.set(swing(m, 0, -.2, .35), sin(t * .8 + m.id) * .4 * (1 - w), 0);
+      tongue.rotation.x = .1 + sin(t * 4 + m.id) * .14 + swing(m, 0, -.8, .1); tongue.scale.z = swing(m, 1, .5, 1.8);
+      top.rotation.set(swing(m, 0, -.24, .4), sin(t * .8 + m.id) * .4 * (1 - w), sin(g - 2) * .14 * a);
     };
   });
 
   // somebody's gran's rocking chair, still knitting; you look away and it is behind you
   mob('stairs', 'armchair', 'Empty Chair', { hp: 62, speed: 1.7, reach: 1.6, wind: 1, rest: 1.3, dmg: 13, r: .46, xp: 17, colors: ['#a8485a', '#3a7a6a', '#5a5aa8'] }, (R, c) => {
-    const wood = '#8a5a34', dk = shade(wood, .65), ghost = '#d8e8ff';
+    const wood = '#c4844a', dk = shade(wood, .68), ghost = '#e8f4ff';
     const chair = R.joint(R.root, 0, .06, 0);
     for (const s of [-1, 1]) chair.add([[s * .36, .02, 0, .08, .07, .8, dk, 'wood'], [s * .36, .08, .47, .08, .07, .2, dk, 'wood', -.55], [s * .36, .08, -.47, .08, .07, .2, dk, 'wood', .55],
       [s * .36, .27, .22, .07, .46, .07, wood, 'wood'], [s * .36, .7, -.3, .08, 1.3, .08, wood, 'wood'], [s * .38, .74, .0, .1, .07, .62, wood, 'wood'], [s * .36, .62, .24, .06, .2, .06, wood, 'wood'], [s * .36, 1.4, -.3, .13, .13, .13, BRASS, 'metal', 0, .785]]);
@@ -875,29 +926,31 @@ export function createCrittersF(THREE, kit) {
 
   // left in peace it stops for a snack and grows back; do not leave it in peace
   mob('seed', 'munchworm', 'Munchworm', { hp: 90, speed: 1.7, reach: 1.6, wind: .7, rest: 1.4, dmg: 12, r: .52, xp: 18, colors: ['#7ad83a', '#e8b02a', '#4ac8a8'] }, (R, c) => {
-    const spot = '#ffe86a', foot = shade(c, .5);
+    const lime = tint(c, '#f4ff40', .42), gold = tint(c, '#ffc81a', .75), face = tint(c, '#ff3a20', .8), foot = '#6a2a8a', spot = '#fff6c0';
     const segs = [0, 1, 2, 3].map(k => {
-      const j = R.joint(R.root, 0, .3, .12 - k * .34), s = 1 - k * .11;
-      j.add([...lump(0, 0, 0, .56 * s, .48 * s, .4, k % 2 ? tint(c, '#f4ff90', .3) : c, 'fur'), [-.2 * s, -.24 * s, 0, .12, .12, .14, foot], [.2 * s, -.24 * s, 0, .12, .12, .14, foot], [0, .25 * s, 0, .1, .08, .1, spot, 'fur']]);
+      const j = R.joint(R.root, 0, .3, .12 - k * .34), s = 1.04 - k * .1;
+      j.add([...lump(0, 0, 0, .56 * s, .5 * s, .4, k % 2 ? gold : lime, 'fur'), [-.21 * s, -.24 * s, 0, .13, .13, .15, foot], [.21 * s, -.24 * s, 0, .13, .13, .15, foot], [0, .28 * s, -.02, .08, .15, .08, spot, 'fur', -.4]]);
       return j;
     });
-    const neck = R.joint(R.root, 0, .42, .3), head = R.joint(neck, 0, .16, .08);
-    neck.add([...lump(0, .02, 0, .46, .42, .34, c, 'fur')]);
-    head.add([...lump(0, .06, 0, .56, .48, .42, c, 'fur'), [-.19, -.06, .17, .18, .16, .1, '#ff8a7a', 'fur'], [.19, -.06, .17, .18, .16, .1, '#ff8a7a', 'fur']]);
-    eye(head, -.12, .13, .22, .14); eye(head, .12, .13, .22, .14);
-    const feelers = [-1, 1].map(s => { const f = R.joint(head, s * .12, .28, .02); f.add([[0, .1, 0, .035, .22, .035, foot]]).glow([[0, .23, 0, .09, .09, .09, spot]]); return f; });
-    const jaw = R.joint(head, 0, -.1, .2); jaw.add([[0, -.02, .0, .18, .08, .1, DARK], [-.05, .02, .055, .05, .05, .03, WHITE, 'bone'], [.05, .02, .055, .05, .05, .03, WHITE, 'bone']]);
-    const snack = R.joint(neck, 0, -.04, .46); snack.add([[0, 0, 0, .36, .04, .3, '#3aaa4a', 'leaf', -.5, .3], [0, .02, .01, .03, .03, .34, '#c8f088', 'plain', -.5, .3], [-.19, -.07, -.1, .1, .1, .14, foot], [.19, -.07, -.1, .1, .1, .14, foot]]);
+    const neck = R.joint(R.root, 0, .42, .3), head = R.joint(neck, 0, .18, .08);
+    neck.add([...lump(0, .02, 0, .46, .42, .34, lime, 'fur'), [0, .12, .02, .54, .1, .36, WHITE, 'fur']]);
+    head.add([...lump(0, .08, 0, .62, .54, .46, face, 'fur'), [-.22, -.05, .2, .17, .15, .1, '#ff9a8a', 'fur'], [.22, -.05, .2, .17, .15, .1, '#ff9a8a', 'fur']]);
+    eye(head, -.13, .16, .245, .18); eye(head, .13, .16, .245, .18);
+    const feelers = [-1, 1].map(s => { const f = R.joint(head, s * .14, .3, .02); f.add([[0, .13, 0, .045, .28, .045, foot]]).glow([[0, .3, 0, .13, .13, .13, '#ffe03a']]); return f; });
+    const jaw = R.joint(head, 0, -.09, .22);
+    jaw.add([[0, -.04, .0, .24, .1, .1, DARK], [-.07, .01, .057, .065, .07, .03, WHITE, 'bone'], [.07, .01, .057, .065, .07, .03, WHITE, 'bone'], ]);
+    const snack = R.joint(neck, 0, -.04, .46);
+    snack.add([[0, 0, 0, .4, .045, .34, '#b8f04a', 'leaf', -.5, .3], [0, .025, .01, .035, .035, .38, '#2a8a3a', 'plain', -.5, .3], [-.2, -.07, -.1, .11, .11, .14, foot], [.2, -.07, -.1, .11, .11, .14, foot]]);
     return (m, t) => {
       const a = m.moving, g = m.gait * 2.2, w = ease(clamp(m.wind)), rear = swing(m, 0, 1, -.1);
       // a hump travels from tail to head as it crawls
-      segs.forEach((j, k) => { const h = clamp(sin(g + k * 1.3)) * a; j.position.y = .3 - k * .025 + h * .2 + abs(sin(t * 1.8 + k + m.id)) * .015 + w * k * .09; j.position.z = .12 - k * .34 + h * .05; j.scale.y = 1 + h * .12; });
-      neck.position.set(0, .42 + rear * .36 + clamp(sin(g - 1.3)) * .1 * a, .3 - rear * .14); neck.rotation.x = swing(m, 0, -.55, .5);
+      segs.forEach((j, k) => { const h = clamp(sin(g + k * 1.3)) * a; j.position.y = .3 - k * .025 + h * .24 + abs(sin(t * 1.8 + k + m.id)) * .018 + w * k * .09; j.position.z = .12 - k * .34 + h * .06; j.position.x = sin(t * 1.3 + k * 1.1 + m.id) * .03 * k; j.scale.y = 1 + h * .14; });
+      neck.position.set(0, .42 + rear * .4 + clamp(sin(g - 1.3)) * .1 * a, .3 - rear * .16); neck.rotation.x = swing(m, 0, -.6, .55);
       const still = a < .3 && m.wind <= 0 && m.strike <= 0;
       snack.visible = still; snack.position.y = -.04 + sin(t * 3 + m.id) * .02;
       jaw.scale.y = 1 + (still ? abs(sin(t * 11)) * 1.1 : 0) + swing(m, 0, 2.2, .3);
-      head.rotation.set((still ? sin(t * 11) * .05 : 0) + swing(m, 0, -.2, .3), 0, sin(t * 1.5 + m.id) * .08);
-      feelers.forEach((f, k) => f.rotation.set(-a * .3 + swing(m, 0, -.6, .7), 0, (k ? -1 : 1) * (.35 + sin(t * 3 + k * 2) * .15 + w * .4)));
+      head.rotation.set((still ? sin(t * 11) * .05 : 0) + swing(m, 0, -.24, .34), sin(t * .7 + m.id) * .2 * (1 - w), sin(t * 1.5 + m.id) * .1);
+      feelers.forEach((f, k) => f.rotation.set(-a * .3 + swing(m, 0, -.7, .8) + sin(g * 2 - 1) * .2 * a, 0, (k ? -1 : 1) * (.38 + sin(t * 3 + k * 2) * .18 + w * .45)));
     };
   }, () => ({
     every: 1,
@@ -916,7 +969,7 @@ export function createCrittersF(THREE, kit) {
 
   // Gertie's prize pepper has got legs; it breathes in three directions at once
   mob('volcano', 'pepper', 'Pepper Imp', { hp: 38, speed: 3, reach: 1.3, wind: .85, rest: 1.2, dmg: 10, r: .32, xp: 13, colors: ['#e8281a', '#f09a10', '#c81a5a'] }, (R, c) => {
-    const skin = c, stem = '#3a8a2a';
+    const skin = tint(c, '#ffa040', .26), stem = '#5ac838';
     const hips = R.joint(R.root, 0, .4, 0), body = R.joint(hips);
     body.add([...lump(0, .42, 0, .5, .46, .42, skin), [0, .16, -.02, .36, .2, .32, skin], [.05, .0, -.08, .24, .18, .22, skin, 'plain', .4, 0, -.2], [.12, -.1, -.2, .13, .13, .18, shade(skin, .8), 'plain', .8, 0, -.4], [-.17, .52, .17, .07, .16, .04, tint(skin, WHITE, .55), 'plain', 0, 0, -.3]]);
     const cap = R.joint(body, 0, .66, 0);
@@ -926,7 +979,7 @@ export function createCrittersF(THREE, kit) {
     top.add([[0, .0, .01, .3, .03, .04, DARK], [-.09, -.035, .02, .05, .07, .03, WHITE, 'bone'], [.09, -.035, .02, .05, .07, .03, WHITE, 'bone']]);
     jaw.add([[0, -.04, .07, .3, .09, .14, shade(skin, .75)]]).glow([[0, .01, .08, .24, .02, .1, '#ffd23d']]);
     const fire = R.joint(body, 0, .32, .28);
-    fire.glow([[0, 0, .1, .14, .14, .2, '#ffd23d', 'plain', 0, 0, .785], [0, 0, .28, .22, .2, .2, '#ff8a1f', 'plain', .4], [-.14, .02, .26, .1, .1, .22, '#ff5a1f', 'plain', 0, -.5], [.14, .02, .26, .1, .1, .22, '#ff5a1f', 'plain', 0, .5]]);
+    fire.glow([[0, 0, .07, .12, .11, .14, '#fff2a0', 'plain', 0, 0, .785], [0, .01, .2, .15, .13, .12, '#ffd23d', 'plain', .5, .3, .6], [-.11, -.02, .32, .11, .11, .12, '#ff8a1f', 'plain', .3, -.5, .9], [.12, .04, .34, .12, .1, .11, '#ff8a1f', 'plain', -.4, .6], [.0, -.03, .45, .1, .1, .1, '#ff5a1f', 'plain', .8, .4], [-.2, .05, .46, .06, .06, .1, '#ff5a1f', 'plain', .4, -.6], [.21, -.04, .48, .06, .06, .09, '#ffd23d', 'plain', .2, .7]]);
     const arms = [-1, 1].map(s => { const u = R.joint(body, s * .24, .34, 0); u.add([[s * .09, -.03, 0, .2, .06, .06, stem, 'bark', 0, 0, s * -.4], [s * .19, -.09, .02, .1, .1, .1, stem, 'leaf']]); return u; });
     const legs = [-1, 1].map(s => { const l = R.joint(hips, s * .13, -.02, 0); l.add([[0, -.17, 0, .06, .34, .06, stem, 'bark'], [0, -.35, .06, .14, .06, .22, DARK]]); return l; });
     return (m, t) => {
@@ -936,7 +989,7 @@ export function createCrittersF(THREE, kit) {
       body.rotation.set(swing(m, a * .3, -.45, .3), sin(t * 3 + m.id) * .12 * (1 - w), sin(g) * .14 * a + sin(t * 44) * .08 * w);
       body.scale.set(swing(m, 1, 1.3, .9), swing(m, 1 + sin(t * 5 + m.id) * .025, 1.05, .95), swing(m, 1, 1.3, .9));
       jaw.rotation.x = swing(m, abs(sin(t * 6 + m.id)) * .15, .1, .8); top.position.y = .36 + swing(m, 0, -.02, .05);
-      fire.visible = m.wind > .5 || k > .2; fire.scale.setScalar(k > 0 ? sin(clamp(k) * PI * .8) * 1.9 + .4 : w * .5);
+      fire.visible = m.wind > .5 || k > .2; fire.scale.setScalar(k > 0 ? sin(clamp(k) * PI * .8) * .9 + .5 : w * .5); fire.scale.z *= k > 0 ? 1.7 : 1; fire.rotation.z = sin(t * 23) * .5;
       arms.forEach((u, i) => { const s = i ? 1 : -1; u.rotation.z = s * swing(m, sin(t * 8 + i * 3) * .3, 1.1, -.5); });
       cap.rotation.z = sin(t * 4 + m.id) * .1 - sin(g) * .2 * a;
     };
@@ -950,26 +1003,37 @@ export function createCrittersF(THREE, kit) {
 
   // a tortoise with a volcano of its own, lobbing rocks over its head
   mob('volcano', 'caldera', 'Caldera Tortoise', { hp: 105, speed: 1.3, reach: 1.5, wind: 1.1, rest: 1.8, dmg: 12, r: .62, xp: 22, guard: true, colors: ['#3a2a3e', '#4a2c2a', '#2a3440'] }, (R, c) => {
-    const rock = c, lit = tint(c, '#c8a0a0', .22), skin = '#8a4a3a', lava = '#ff7a1f';
-    const shell = R.joint(R.root, 0, .44, -.04);
-    shell.add([...disc(0, 0, 0, .58, .18, lit, 'stone'), ...disc(0, .18, 0, .5, .22, rock, 'crack'), ...disc(0, .38, 0, .37, .2, rock, 'stone'), ...disc(0, .55, 0, .25, .17, lit, 'crack'), ...disc(0, .68, 0, .17, .11, rock, 'stone')]);
-    shell.glow([...disc(0, .75, 0, .11, .04, lava), [-.03, .46, .36, .06, .34, .03, lava, 'plain', -.6, 0, .25], [.2, .3, .44, .05, .26, .03, '#ffb02e', 'plain', -.45, 0, -.5], [-.45, .2, .14, .03, .05, .3, lava, 'plain', .3], [.43, .24, -.16, .03, .05, .26, lava, 'plain', -.4], [-.2, .28, -.44, .05, .24, .03, '#ffb02e', 'plain', .5, 0, .4]]);
-    const blow = R.joint(shell, 0, .82, 0);
-    blow.glow([[0, .04, 0, .17, .12, .17, '#ffb02e', 'plain', 0, .785], [-.08, .16, .03, .09, .12, .09, lava], [.08, .2, -.04, .08, .14, .08, '#ffe08a'], [0, .3, 0, .07, .07, .07, lava, 'plain', .785, .785]]);
-    const neck = R.joint(R.root, 0, .42, .44), head = R.joint(neck, 0, .04, .2);
-    neck.add([[0, 0, .08, .23, .2, .3, skin, 'scale']]);
-    head.add([[0, .04, .1, .34, .26, .32, skin, 'scale'], [0, .18, .11, .4, .09, .34, rock, 'stone'], [0, -.01, .28, .26, .14, .08, lit, 'stone'], [-.05, .02, .325, .03, .03, .012, DARK], [.05, .02, .325, .03, .03, .012, DARK]]);
-    for (const s of [-1, 1]) head.glow([[s * .12, .09, .268, .09, .06, .012, '#ffd23d', 'plain', 0, 0, s * .3]]);
-    const jaw = R.joint(head, 0, -.09, .02); jaw.add([[0, -.03, .14, .28, .08, .28, skin, 'scale']]).glow([[0, .015, .14, .2, .015, .22, lava]]);
-    const legs = [[-.42, .3], [.42, .3], [-.42, -.34], [.42, -.34]].map(([x, z]) => { const l = R.joint(R.root, x, .34, z); l.add([[0, -.13, 0, .24, .3, .26, skin, 'scale'], [0, -.29, .02, .29, .1, .31, rock, 'stone']]); return l; });
+    const rock = tint(c, '#d0a8a0', .54), deep = tint(c, '#b08890', .34), rim = '#d8a878', skin = '#d87a4a', lava = '#ff7a1f';
+    const shell = R.joint(R.root, 0, .46, -.06);
+    shell.add([...disc(0, -.04, 0, .52, .12, deep, 'stone'), ...disc(0, .14, 0, .48, .24, rock, 'crack'), ...disc(0, .36, 0, .38, .22, deep, 'stone'), ...disc(0, .53, 0, .29, .14, rock, 'crack'),
+      // pale plates round the edge, and a broken crater lip
+      ...ring(6, (x, z, a) => [x * .57, -.01, z * .57, .34, .16, .13, rim, 'bone', 0, a], .52),
+      ...ring(5, (x, z, a, k) => [x * .23, .66 + (k % 2) * .05, z * .23, .22, .14 + (k % 2) * .08, .11, rock, 'stone', 0, a], .3)]);
+    shell.glow([...disc(0, .63, 0, .19, .05, lava), [.02, .66, -.03, .18, .03, .16, '#ffd23d', 'plain', 0, .4],
+      ...[.55, 2.6, 4.6].flatMap((a, k) => [[sin(a) * .36, .48, cos(a) * .36, .09, .3, .05, lava, 'plain', -.6, a], [sin(a + .12) * .5, .24, cos(a + .12) * .5, .07, .24, .05, k % 2 ? '#ffb02e' : lava, 'plain', -.3, a]])]);
+    const blow = R.joint(shell, 0, .72, 0);
+    blow.glow([[0, .06, 0, .2, .14, .2, '#ffb02e', 'plain', 0, .785], [-.09, .2, .03, .1, .14, .1, lava], [.1, .25, -.05, .09, .16, .09, '#ffe08a'], [0, .38, 0, .08, .08, .08, lava, 'plain', .785, .785]]);
+    const neck = R.joint(R.root, 0, .42, .46), head = R.joint(neck, 0, .06, .2);
+    neck.add([[0, 0, .08, .26, .23, .3, skin, 'scale']]);
+    head.add([[0, .04, .1, .42, .3, .34, skin, 'scale'], [0, .21, .08, .46, .1, .34, rock, 'stone'], [0, -.02, .29, .32, .15, .08, rim, 'stone'], [-.07, .02, .335, .04, .04, .012, DARK], [.07, .02, .335, .04, .04, .012, DARK]]);
+    for (const s of [-1, 1]) { eye(head, s * .13, .1, .28, .13, DARK, '#fff2a0', -s * .08); head.add([[s * .14, .19, .3, .19, .055, .05, deep, 'stone', 0, 0, s * .32]]); }
+    const jaw = R.joint(head, 0, -.1, .02);
+    jaw.add([[0, -.03, .15, .34, .09, .3, skin, 'scale']]).glow([[0, .018, .15, .24, .015, .23, lava]]);
+    const legs = [[-.46, .31], [.46, .31], [-.46, -.37], [.46, -.37]].map(([x, z]) => {
+      const l = R.joint(R.root, x, .34, z);
+      l.add([[0, -.11, 0, .24, .28, .26, skin, 'scale'], [0, -.28, .02, .3, .12, .32, deep, 'stone'], [0, -.3, .2, .2, .07, .05, rim, 'bone']]);
+      return l;
+    });
     return (m, t) => {
       const a = m.moving, g = m.gait * 2, w = ease(clamp(m.wind)), k = m.strike;
-      legs.forEach((l, i) => { const p = g + [0, PI, PI, 0][i]; l.rotation.x = sin(p) * .45 * a; l.position.y = .34 + clamp(cos(p)) * .1 * a; });
-      shell.position.y = .44 + abs(sin(g)) * .04 * a + swing(m, 0, -.1, .1); shell.rotation.set(swing(m, 0, -.14, .12), 0, sin(g) * .05 * a + sin(t * 36) * .03 * w);
-      shell.scale.set(swing(m, 1, 1.06, .96), swing(m, 1 + sin(t * 1.6 + m.id) * .015, .9, 1.14), swing(m, 1, 1.06, .96));
-      blow.scale.setScalar(k > 0 ? 1 + sin(k * PI) * 2 : .45 + abs(sin(t * 3 + m.id)) * .25 + w * .9); blow.rotation.y = t * 2;
-      neck.position.z = .44 - w * .12; head.position.z = .2 - w * .1; head.rotation.set(swing(m, sin(t * 1.1 + m.id) * .06, .25, -.3), sin(t * .7 + m.id) * .22 * (1 - w), 0);
-      jaw.rotation.x = .06 + swing(m, 0, .2, .6);
+      legs.forEach((l, i) => { const p = g + [0, PI, PI, 0][i]; l.rotation.x = sin(p) * .5 * a; l.position.y = .34 + clamp(cos(p)) * .11 * a; });
+      shell.position.y = .46 + abs(sin(g)) * .05 * a + swing(m, 0, -.12, .12); shell.rotation.set(swing(m, sin(t * 1.6 + m.id) * .012, -.16, .14), 0, sin(g) * .07 * a + sin(t * 36) * .035 * w);
+      shell.scale.set(swing(m, 1, 1.07, .95), swing(m, 1 + sin(t * 1.6 + m.id) * .02, .88, 1.16), swing(m, 1, 1.07, .95));
+      const boom = k > 0 ? sin(k * PI) : 0;
+      blow.scale.setScalar(k > 0 ? 1 + boom * .6 : .55 + abs(sin(t * 3 + m.id)) * .3 + w * .9); blow.scale.y *= 1 + boom * 1.3; blow.rotation.y = t * 2 + boom * 3; blow.position.y = .72 + ((t * .7 + m.id) % 1) * .08 + (k > 0 ? (1 - k) * .5 : 0);
+      neck.position.z = .46 - w * .14 + hit(m) * .08;
+      head.position.z = .2 - w * .1; head.rotation.set(swing(m, sin(t * 1.1 + m.id) * .07 + sin(g * 2) * .05 * a, .28, -.34), sin(t * .7 + m.id) * .26 * (1 - w), sin(g - .8) * .06 * a);
+      jaw.rotation.x = .08 + Math.max(0, sin(t * 2.2 + m.id)) * .08 + swing(m, 0, .22, .65);
     };
   }, spell(5.5, 11, (m, ctx, t, time) => {
     const turn = Math.random() * TAU;
@@ -979,7 +1043,7 @@ export function createCrittersF(THREE, kit) {
 
   // a walking lava lamp whose blobs drift off at a lazy, very hot pace
   mob('volcano', 'lavalamp', 'Lava Lamp', { hp: 58, speed: 1.7, reach: 1.4, wind: .9, rest: 1.6, dmg: 10, r: .36, xp: 16, colors: ['#ff5a1f', '#ff2a8a', '#c8e81a'] }, (R, c) => {
-    const metal = '#8a7a94', deep = '#4a3a58', hot = tint(c, '#ffffff', .4);
+    const metal = '#c8b8d8', deep = '#8a74a8', hot = tint(c, '#ffffff', .4);
     const legs = [[0, .24], [-.22, -.12], [.22, -.12]].map(([x, z]) => { const l = R.joint(R.root, x, .24, z); l.add([[0, -.1, 0, .09, .22, .09, deep, 'metal'], [0, -.21, .03, .15, .07, .18, metal, 'metal']]); return l; });
     const lamp = R.joint(R.root, 0, .24, 0);
     lamp.add([...disc(0, .06, 0, .31, .14, deep, 'metal'), ...disc(0, .2, 0, .26, .16, metal, 'metal'), ...disc(0, .34, 0, .19, .13, metal, 'metal'),
@@ -1008,30 +1072,44 @@ export function createCrittersF(THREE, kit) {
 
   // a salamander that pays the toll with its tail: at half health it leaves it behind, ticking
   mob('volcano', 'cindernewt', 'Cinder Newt', { hp: 40, speed: 3.2, reach: 1.4, wind: .45, rest: 1.1, dmg: 10, r: .36, xp: 12, weave: true, colors: ['#ff8a1f', '#ffd21f', '#ff3a6a'] }, (R, c) => {
-    const skin = '#2a1c24';
-    const body = R.joint(R.root, 0, .28, 0);
-    body.add([[0, 0, .08, .4, .22, .34, skin, 'scale'], [0, -.01, -.2, .34, .2, .3, skin, 'scale'], [0, -.1, .0, .28, .06, .56, c, 'scale']]);
-    body.glow([[-.1, .115, .12, .11, .012, .1, c], [.09, .115, -.06, .09, .012, .12, c], [-.06, .105, -.24, .08, .012, .08, c]]);
-    const head = R.joint(body, 0, .04, .3);
-    head.add([[0, .03, .14, .46, .2, .32, skin, 'scale'], [0, .0, .32, .34, .13, .1, skin, 'scale'], [-.07, .04, .375, .03, .025, .012, c], [.07, .04, .375, .03, .025, .012, c]]);
-    for (const s of [-1, 1]) eye(head, s * .17, .14, .24, .14, DARK, '#ffe86a', s * .06);
-    head.glow([[-.11, .14, .02, .1, .012, .1, c], [.11, .14, .02, .1, .012, .1, c]]);
-    const jaw = R.joint(head, 0, -.07, .06); jaw.add([[0, -.02, .14, .4, .06, .28, c, 'scale'], [0, .015, .14, .32, .015, .22, '#8a1e2a']]);
+    const skin = c, dk = '#2a1420', belly = tint(c, '#fff0a0', .6), flame = '#ffb02e';
+    const all = R.joint(R.root);
+    all.scale.setScalar(1.24);
+    const body = R.joint(all, 0, .33, 0);
+    body.add([[0, 0, .08, .44, .25, .36, skin, 'scale'], [0, -.01, -.2, .37, .23, .3, skin, 'scale'], [0, -.11, 0, .34, .07, .6, belly, 'scale'],
+      [-.14, .128, .14, .13, .02, .13, dk], [.13, .128, .02, .11, .02, .16, dk], [-.09, .118, -.2, .15, .02, .12, dk], [.19, .0, -.18, .02, .13, .13, dk]]);
+    // a mane of live flame down the spine
+    const crest = R.joint(body, 0, .11, -.02);
+    [[.2, .2], [.02, .27], [-.17, .23], [-.33, .15]].forEach(([z, h]) => crest.glow([[0, h * .45, z, .1, h, .11, '#ff5a1f', 'plain', -.45], [0, h * .95, z - .07, .055, h * .6, .06, '#ffe08a', 'plain', -.7]]));
+    const head = R.joint(body, 0, .05, .3);
+    head.add([[0, .03, .14, .5, .21, .32, skin, 'scale'], [0, .0, .32, .36, .14, .1, skin, 'scale'], [0, .15, .08, .16, .03, .2, dk], [-.08, .04, .375, .035, .03, .012, dk], [.08, .04, .375, .035, .03, .012, dk], [0, -.045, .37, .3, .025, .012, dk]]);
+    for (const s of [-1, 1]) {
+      eye(head, s * .18, .16, .24, .17, DARK, '#fff6b0', s * .08);
+      head.add([[s * .18, .26, .25, .2, .05, .08, dk, 'scale', 0, 0, s * .3], [s * .27, .08, .02, .07, .16, .1, belly, 'scale', 0, s * .5, s * -.6]]);
+    }
+    const jaw = R.joint(head, 0, -.07, .06);
+    jaw.add([[0, -.02, .14, .42, .06, .28, belly, 'scale'], [0, .015, .14, .34, .015, .22, '#a81e3a']]);
     const tail = R.joint(body, 0, .0, -.34), mid = R.joint(tail, 0, .02, -.24), tip = R.joint(mid, 0, .02, -.22);
-    tail.add([[0, 0, -.12, .22, .15, .28, skin, 'scale'], [0, .08, -.12, .08, .012, .1, c]]); mid.add([[0, 0, -.11, .15, .12, .26, skin, 'scale'], [0, .065, -.11, .06, .012, .09, c]]);
-    tip.glow([[0, 0, -.1, .11, .11, .2, c], [0, .08, -.2, .14, .2, .14, '#ff5a1f', 'plain', .785, .785], [0, .19, -.22, .07, .12, .07, '#ffe08a', 'plain', 0, .785]]);
-    const legs = [[-1, .18], [1, .18], [-1, -.24], [1, -.24]].map(([s, z]) => { const l = R.joint(body, s * .18, -.04, z); l.add([[s * .1, -.02, 0, .2, .08, .1, skin, 'scale'], [s * .2, -.14, .02, .09, .22, .09, skin, 'scale'], [s * .21, -.23, .08, .15, .04, .17, c, 'scale']]); return { l, s, front: z > 0 }; });
+    tail.add([[0, 0, -.12, .24, .17, .28, skin, 'scale'], [0, .09, -.12, .2, .015, .09, dk]]);
+    mid.add([[0, 0, -.11, .17, .14, .26, skin, 'scale'], [0, .075, -.11, .14, .015, .08, dk]]);
+    tip.glow([[0, 0, -.1, .13, .13, .2, '#ff5a1f'], [0, .09, -.2, .17, .24, .17, '#ff8a1f', 'plain', .785, .785], [0, .24, -.23, .09, .14, .09, '#ffe08a', 'plain', 0, .785]]);
+    const legs = [[-1, .18], [1, .18], [-1, -.24], [1, -.24]].map(([s, z]) => {
+      const l = R.joint(body, s * .19, -.03, z);
+      l.add([[s * .11, .0, 0, .22, .1, .11, skin, 'scale'], [s * .23, -.12, .02, .1, .24, .1, skin, 'scale'], [s * .25, -.23, .08, .17, .05, .19, dk, 'scale']]);
+      return { l, s, front: z > 0 };
+    });
     return (m, t) => {
       const a = m.moving, g = m.gait * 2.4, w = ease(clamp(m.wind)), wig = sin(g) * a;
       legs.forEach(({ l, s, front }) => { const p = g + (front ? 0 : PI) + (s > 0 ? PI : 0); l.rotation.set(0, sin(p) * .65 * a * s, s * clamp(cos(p)) * .3 * a); });
-      body.position.set(0, .28 + swing(m, 0, .12, .08), swing(m, 0, -.16, .24)); body.rotation.set(swing(m, 0, -.2, .12), wig * .22, 0);
-      head.rotation.set(swing(m, sin(t * 2 + m.id) * .05, -.3, .15), -wig * .3 + sin(t * .9 + m.id) * .2 * (1 - a), 0);
-      jaw.rotation.x = .05 + swing(m, clamp(sin(t * 1.7 + m.id) * 4 - 3) * .4, .8, .05);
+      body.position.set(0, .33 + swing(m, 0, .12, .08) + abs(sin(g)) * .02 * a, swing(m, 0, -.18, .28)); body.rotation.set(swing(m, sin(t * 2.6 + m.id) * .025, -.24, .14), wig * .24, 0);
+      head.rotation.set(swing(m, sin(t * 2 + m.id) * .06, -.36, .18), -wig * .34 + sin(t * .9 + m.id) * .24 * (1 - a), 0);
+      jaw.rotation.x = .05 + swing(m, clamp(sin(t * 1.7 + m.id) * 4 - 3) * .4, .85, .05);
+      crest.scale.set(1, 1 + sin(t * 13 + m.id) * .14 + sin(t * 7) * .08 + w * .9 + (m.strike > 0 ? m.strike * .5 : 0), 1); crest.position.x = wig * -.04;
       // the stump is all that is left once it has paid
       const paid = m.max > 0 && m.hp < m.max * .5;
       mid.visible = !paid; tail.scale.z = paid ? .5 : 1;
-      tail.rotation.set(swing(m, .16, .5, -.05), -wig * .5 + sin(t * 2.6 + m.id) * .2, 0); mid.rotation.y = -sin(g - 1) * .5 * a + sin(t * 2.6 + m.id - 1) * .3; tip.rotation.y = -sin(g - 2) * .6 * a + sin(t * 2.6 + m.id - 2) * .35;
-      tip.scale.setScalar(1 + sin(t * 9 + m.id) * .12 + w * .3);
+      tail.rotation.set(swing(m, .2, .55, -.05), -wig * .5 + sin(t * 2.6 + m.id) * .25, 0); mid.rotation.y = -sin(g - 1) * .5 * a + sin(t * 2.6 + m.id - 1) * .35; tip.rotation.y = -sin(g - 2) * .6 * a + sin(t * 2.6 + m.id - 2) * .4;
+      tip.scale.setScalar(1 + sin(t * 9 + m.id) * .14 + w * .35);
     };
   }, () => ({
     every: .2,

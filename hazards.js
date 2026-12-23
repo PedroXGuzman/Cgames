@@ -1,4 +1,6 @@
 // The dangers of the strange places: twelve kinds, each dressed for its floor.
+// A danger belongs to one area: it only aims at and hurts goblins in there, and when the job is done (stop)
+// every strike already warned or queued is called off, on every device.
 // Beats come from ctx.time() so every device agrees. Only the host places damage markers; the big
 // visuals ride on those markers (ctx.warningFx) and pushes and gaze judging run on every device.
 // Make createHazards before warnings are mirrored: it registers the 'hz...' visuals.
@@ -55,13 +57,25 @@ export function createHazards(ctx) {
     g.traverse(o => { if (o.material?.userData.own) o.material.dispose(); if (o.userData.ownGeo) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
   }
 
+  /* ---------- whose business a strike is ---------- */
+  const inside = (p, pad = .75) => !!S && p.x > S.box.x0 - pad && p.x < S.box.x1 + pad && p.z > S.box.z0 - pad && p.z < S.box.z1 + pad;
+  const spare = w => { if (S && !inside(ctx.me)) w.dmg = 0; };          // judged on each device, just before it lands
+  const callOff = w => { w.dmg = 0; w.knock = 0; w.fx = ''; w.time = w.t; if (w.g) w.g.visible = false; };
+  // rings and floods are marked with the engine's own markers: follow the running hazard's ones too
+  for (const name of ['wave', 'safe']) ctx.warningFx?.(name, w => {
+    if (!S || w.color !== S.color || !inside(w) || !(name === 'safe' ? S.type === 'tide' : S.type === 'rings' || S.look === 'hammer')) return null;
+    const item = { g: new THREE.Group(), w, f: 0, seen: now() };
+    live.add(item);
+    return { step() { item.seen = now(); }, end(hit) { if (hit) spare(w); live.delete(item); } };
+  });
+
   /* ---------- visuals that ride on danger markers ---------- */
   // build(w, args, g) -> { step(f, dt, secs), impact(), linger, after(k, dt) }
   function visual(name, build) {
     ctx.warningFx?.(name, (w, arg) => {
       const g = group(stageRoot, w.x, ground(w.x, w.z), w.z);
       const v = build(w, String(arg ?? '').split(','), g) ?? {};
-      const item = { g, f: (w.t ?? 0) / (w.time || 1), seen: now() };
+      const item = { g, w, f: (w.t ?? 0) / (w.time || 1), seen: now() };
       live.add(item); v.step?.(item.f, 0, item.f * w.time);
       return {
         step(f, dt = .016) {
@@ -69,7 +83,8 @@ export function createHazards(ctx) {
           if (!g.parent) { stageRoot.add(g); live.add(item); }
           item.f = f; item.seen = now(); v.step?.(f, dt, f * w.time);
         },
-        end() {
+        end(hit) {
+          if (hit) spare(w);
           if (item.gone) return; item.gone = true; live.delete(item);
           if (item.f < .8 || !g.parent) return remove(g);        // called off before it landed
           v.impact?.();
@@ -541,8 +556,9 @@ export function createHazards(ctx) {
   /* ---------- the running hazard ---------- */
   const open = (x, z) => { const i = ctx.toCell(x), j = ctx.toCell(z); return (!S.cells.size || S.cells.has(i * 1000 + j)) && !ctx.solid(i, j); };
   const roomy = (x, z, d = 1.5) => open(x, z) && open(x + d, z) && open(x - d, z) && open(x, z + d) && open(x, z - d);
-  const inArea = (p, pad = 3) => p.x > S.box.x0 - pad && p.x < S.box.x1 + pad && p.z > S.box.z0 - pad && p.z < S.box.z1 + pad;
-  const crew = () => ctx.party().filter(p => p.alive && inArea(p));
+  const crew = () => ctx.party().filter(p => p.alive && inside(p));
+  // on a puzzle job the middle of the area is for thinking: no props there, and no nagging about them
+  const thinking = p => S.quiet && Math.abs(p.x - S.mid.x) < 9.5 && Math.abs(p.z - S.mid.z) < 9.5;
   const onArea = (x, z) => open(x, z) ? { x, z } : nearest(x, z);
   function nearest(x, z) {
     let best = S.spots[0], far = 1e9;
@@ -567,10 +583,18 @@ export function createHazards(ctx) {
   function mark(o) {
     if (!ctx.isHost()) return;
     const m = { time: 1.3, dmg: 0, knock: 9, color: S.color, ...o, x: r1(o.x), z: r1(o.z) };
+    if (!m.r && m.len) {                             // a lane stops at the edge of its own area
+      const B = S.box, sx = Math.sin(m.dir), sz = Math.cos(m.dir);
+      let out = m.len;
+      if (Math.abs(sx) > .01) out = Math.min(out, ((sx > 0 ? B.x1 + .75 : B.x0 - .75) - m.x) / sx);
+      if (Math.abs(sz) > .01) out = Math.min(out, ((sz > 0 ? B.z1 + .75 : B.z0 - .75) - m.z) / sz);
+      m.len = r1(Math.max(1, out));
+    }
     ctx.warn(m);
   }
   const later = (secs, f) => { if (ctx.isHost()) S.queue.push({ at: now() + secs, f }); };
   function announce() {
+    if (!inside(ctx.me) || thinking(ctx.me)) return;
     const key = `${ctx.floor?.() ?? 0}:${S.name}`;
     if (said === key) return; said = key;
     ctx.callout?.(S.name); ctx.toast?.(S.type === 'tide' && S.spec.safe ? S.spec.safe : HAZARD_HINTS[S.type]);
@@ -593,7 +617,7 @@ export function createHazards(ctx) {
     const out = [], list = S.spots.map((q, i) => [hash(seed + i * 131), q]).sort((a, b) => a[0] - b[0]);
     for (const [, q] of list) {
       if (out.length >= count) break;
-      if (!roomy(q.x, q.z) || out.some(o => dist(o.x, o.z, q.x, q.z) < gap) || avoid.some(([p, d]) => dist(p.x, p.z, q.x, q.z) < d)) continue;
+      if (!roomy(q.x, q.z) || thinking(q) || out.some(o => dist(o.x, o.z, q.x, q.z) < gap) || avoid.some(([p, d]) => dist(p.x, p.z, q.x, q.z) < d)) continue;
       out.push(q);
     }
     return out;
@@ -615,10 +639,10 @@ export function createHazards(ctx) {
         const { n, t } = cycle(8.5, 3.8), dir = hash(S.seed + n * 17) < .5 ? -1 : 1, me = ctx.me;
         const warn = t >= 3.8 && t < 5.2, blow = t >= 5.2 && t < 8.2, list = crew();
         const force = blow ? Math.min(1, (t - 5.2) * 3, (8.2 - t) * 2) : warn ? (t - 3.8) * .12 : 0;
-        S.air.visible = force > 0;
+        S.air.visible = force > 0 && inside(me);
         if (beat(8.5, 3.8) !== null && list.length) {
           announce();
-          ctx.floatText?.(me.x, me.y + 2.6, me.z, dir > 0 ? `${S.name} >>>` : `<<< ${S.name}`, S.color);
+          if (inside(me)) ctx.floatText?.(me.x, me.y + 2.6, me.z, dir > 0 ? `${S.name} >>>` : `<<< ${S.name}`, S.color);
           ctx.tone?.(120, 420, 1.2, S.kind === 'z' ? 'sawtooth' : 'triangle', .1);
           const lanes = [];
           for (const p of [...list].sort(() => Math.random() - .5)) if (lanes.length < 3 && lanes.every(z => Math.abs(z - p.z) > 3.4)) lanes.push(p.z + rand(-.4, .4));
@@ -630,7 +654,7 @@ export function createHazards(ctx) {
             mark({ x: x0, z: clamp(z, S.box.z0 + 1, S.box.z1 - 1), dir: dir * 1.57, len: 16, width: 1.7, time: 2, dmg: 9, knock: 12, fx: 'hzfly:' + S.kind });
           }
         }
-        if (blow && me.dead <= 0 && inArea(me, 1)) me.kx += dir * 2.1 * 9 * force * dt;       // walkable against: 2.1 of 4.3
+        if (blow && me.dead <= 0 && inside(me)) me.kx += dir * 2.1 * 9 * force * dt;       // walkable against: 2.1 of 4.3
         if (force <= 0) return;
         const flat = S.kind === 'book' || S.kind === 'paper' || S.kind === 'log', secs = now();
         for (let i = 0; i < 110; i++) {
@@ -641,7 +665,7 @@ export function createHazards(ctx) {
           else if (S.kind === 'snow') put(S.streaks, i, x, y, z, .16 * show, .1 * show, .1 * show);
           else put(S.streaks, i, x, y, z, (.5 + hash(i + 31)) * show * (blow ? 1 : .5), .035 * show, .035 * show);
         }
-        if (blow && Math.random() < dt * 14 && me.dead <= 0) ctx.emit(me.x - dir * .4, me.y + .1, me.z, ['#ffffff', S.color], { n: 1, speed: 1, up: 1, life: .4, size: .1 });
+        if (blow && Math.random() < dt * 14 && me.dead <= 0 && inside(me)) ctx.emit(me.x - dir * .4, me.y + .1, me.z, ['#ffffff', S.color], { n: 1, speed: 1, up: 1, life: .4, size: .1 });
       }
     },
 
@@ -679,7 +703,7 @@ export function createHazards(ctx) {
         } else {
           const q = onArea(p.x + rand(-.5, .5), p.z + rand(-.5, .5));
           land(q, 3, flip);
-          if (S.look === 'hammer') later(2.1, () => { for (let k = 0; k < 5; k++) ctx.bolt?.(q.x, ground(q.x, q.z) + .7, q.z, k / 5 * TAU + n, 3.6, '#ff8a1f', 7, .26); });
+          if (S.look === 'hammer') later(2.1, () => mark({ x: q.x, z: q.z, r: 5.6, width: 3.2, time: .9, dmg: 7, knock: 7, fx: 'wave' }));
         }
       }
     },
@@ -839,10 +863,10 @@ export function createHazards(ctx) {
         S.open += (want - S.open) * Math.min(1, dt * (watch ? 14 : 6));
         S.watching = (watch || (stir && t > 6.2)) && list.length > 0;
         if (beat(9, 5) !== null && list.length) {
-          announce(); ctx.callout?.('DON’T MOVE...'); ctx.tone?.(60, 180, 1.5, 'sawtooth', .13);
+          announce(); if (inside(me)) ctx.callout?.('DON’T MOVE...'); ctx.tone?.(60, 180, 1.5, 'sawtooth', .13);
           for (const e of S.near) { const x = me.x + e.side * rand(3, 4), z = me.z - rand(3.5, 5); e.g.position.set(x, me.y + rand(2.4, 3.2), z); }
         }
-        if (watch && !S.was && list.length) { ctx.flash?.(S.color); ctx.tone?.(880, 870, .35, 'square', .09); ctx.floatText?.(me.x, me.y + 2.5, me.z, 'HOLD STILL!', '#ffffff'); }
+        if (watch && !S.was && list.length && inside(me)) { ctx.flash?.(S.color); ctx.tone?.(880, 870, .35, 'square', .09); ctx.floatText?.(me.x, me.y + 2.5, me.z, 'HOLD STILL!', '#ffffff'); }
         S.was = watch;
         for (const [k, e] of [...S.eyes, ...S.near].entries()) {
           const o = clamp(S.open * (1 + .1 * Math.sin(now() * 3 + k)) - (watch ? 0 : e.delay * .2), .04, 1);
@@ -850,14 +874,14 @@ export function createHazards(ctx) {
           const dx = me.x - e.g.position.x, dz = me.z - e.g.position.z;
           e.pupil.position.x = watch ? clamp(dx * .06, -.45, .45) : Math.sin(now() * .7 + k) * .35;
           e.pupil.position.y = watch ? clamp(-dz * .02, -.2, .1) : 0;
-          if (e.side) e.g.visible = stir || watch || S.open > .15;
+          if (e.side) e.g.visible = inside(me) && (stir || watch || S.open > .15);
         }
         // judging my own goblin
         S.cool = Math.max(0, (S.cool ?? 0) - dt);
         const last = S.last ?? { x: me.x, z: me.z, a: -1 };
         const speed = Math.hypot(me.x - last.x, me.z - last.z) / Math.max(.001, dt), swung = me.attackT >= 0 && (last.a < 0 || me.attackT < last.a);
         S.last = { x: me.x, z: me.z, a: me.attackT ?? -1 };
-        const judged = watch && t > 6.95 && me.dead <= 0 && inArea(me, 1);
+        const judged = watch && t > 6.95 && me.dead <= 0 && inside(me);
         S.mine.visible = judged; S.mine.position.set(me.x, me.y + .12, me.z);
         S.mine.children[0].material.color.set(S.cool > 0 ? '#ff2a3d' : '#8affb0');
         const shoved = Math.hypot(me.kx ?? 0, me.kz ?? 0) > .8;                 // being knocked about is not your fault
@@ -884,10 +908,10 @@ export function createHazards(ctx) {
       update(dt) {
         const { n, t } = cycle(10.5, 6.5), me = ctx.me, stop = t >= 6.5 && t < 9.7, tick = t >= 5 && t < 6.5, list = crew();
         const stopped = stop && list.length > 0;
-        if (stopped !== !!S.stopped) { S.stopped = stopped; ctx.flash?.(stopped ? S.color : '#ffd9a0'); ctx.tone?.(stopped ? 900 : 120, stopped ? 80 : 900, .7, 'sine', .15); if (stopped) ctx.ring(me.x, me.y, me.z, S.color, 9, .6); }
+        if (stopped !== !!S.stopped) { S.stopped = stopped; if (inside(me)) ctx.flash?.(stopped ? S.color : '#ffd9a0'); ctx.tone?.(stopped ? 900 : 120, stopped ? 80 : 900, .7, 'sine', .15); if (stopped) ctx.ring(me.x, me.y, me.z, S.color, 9, .6); }
         if (tick && list.length && Math.floor(t * 2) !== S.ticked) { S.ticked = Math.floor(t * 2); ctx.tone?.(S.ticked % 2 ? 1100 : 800, 700, .05, 'square', .07); }
         if (beat(10.5, 6.5) !== null && list.length) {
-          announce(); ctx.callout?.('TIME STOPS');
+          announce(); if (inside(me)) ctx.callout?.('TIME STOPS');
           for (const q of volley(list, 6 + list.length, 3.2)) mark({ x: q.x, z: q.z, r: 1.6, time: 3.2, dmg: 14, knock: 10, fx: 'hzsand' });
         }
         if (!stop) { S.flow += dt; S.dial += dt * (tick ? 2.4 : .8); }
@@ -938,7 +962,7 @@ export function createHazards(ctx) {
         for (const o of S.bumpers) {
           o.hit = Math.max(0, o.hit - dt * 3);
           const d = dist(me.x, me.z, o.x, o.z), k = o.hit;
-          if (d < 1.45 && me.dead <= 0 && k < .6) {
+          if (d < 1.45 && me.dead <= 0 && k < .6 && inside(me)) {
             const a = d > .05 ? Math.atan2(me.x - o.x, me.z - o.z) : rand(0, TAU);
             me.kx = Math.sin(a) * 16; me.kz = Math.cos(a) * 16; o.hit = 1;
             ctx.floatText?.(o.x, o.g.position.y + 2, o.z, pick(['+100', '+500', '+1000', 'BOING']), o.c);
@@ -964,10 +988,10 @@ export function createHazards(ctx) {
       update() {
         const n = beat(11.5, 4); if (n === null) return;
         const list = crew(); if (!list.length) return;
-        announce(); ctx.callout?.(S.name);
+        announce(); if (inside(ctx.me)) ctx.callout?.(S.name);
         ctx.tone?.(70, 200, 2, 'sawtooth', .1);
         if (!ctx.isHost()) return;
-        const all = ctx.party().filter(p => p.alive && inArea(p, 14));          // everyone the flood could reach
+        const all = list;                                                      // everyone the flood can reach
         const cands = S.spots.filter(q => roomy(q.x, q.z) && all.some(p => dist(p.x, p.z, q.x, q.z) < 13));
         if (!cands.length) return;
         // two islands: the pair whose farthest goblin is nearest, with a walk of a few steps
@@ -998,7 +1022,7 @@ export function createHazards(ctx) {
     const W = ctx.toWorld, B = { x0: W(box.i0), x1: W(box.i1), z0: W(box.j0), z1: W(box.j1) };
     const cell = p => Array.isArray(p) ? { x: W(p[0]), z: W(p[1]) } : null;
     S = {
-      type, spec: o, area, name: o.name ?? type.toUpperCase(), color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#ff3b4f', box: B,
+      type, spec: o, area, quiet: !!area.quiet, name: o.name ?? type.toUpperCase(), color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#ff3b4f', box: B,
       cells: new Set(list.map(([i, j]) => i * 1000 + j)), t0: now(), beats: {}, queue: [], props: [], eyes: [],
       seed: (ctx.floor?.() ?? 1) * 7919 + (area.k ?? 0) * 613 + (list[0]?.[0] ?? 0) * 61 + (list[0]?.[1] ?? 0),
       // open points for placing things, sorted so every device reads the same list
@@ -1022,7 +1046,10 @@ export function createHazards(ctx) {
   function stop() {
     for (const e of lingering) remove(e.g);
     lingering.length = 0;
-    for (const item of live) item.g.parent?.remove(item.g);      // a marker still counting down brings its picture back
+    for (const item of live) {
+      if (!S) { item.g.parent?.remove(item.g); continue; }       // nothing was running: a marker brings its picture back
+      item.gone = true; callOff(item.w); remove(item.g);         // the job is over: this strike never lands
+    }
     live.clear();
     if (S) for (const g of S.props) remove(g);
     S = null;

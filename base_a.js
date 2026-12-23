@@ -31,6 +31,10 @@ export function createBaseA(THREE, kit) {
 
   // the engine tips a striking mob forward; level weapons and long bodies lean back by this much
   const dip = m => m.strike > 0 ? sin(m.strike * PI) * .42 : 0;
+  // the engine's whole tip: back on the wind-up, forward on the strike, a little while walking
+  const lean = m => -.28 * ease(clamp(m.wind)) + dip(m) + .09 * (m.moving ?? 0);
+  // eyes painted on lit blocks, for rigs that need to save a draw call
+  const paint = (j, x, y, z, w, h, c) => j.add([[x, y, z, w, h, .02, c], [x, y - h * .05, z + .014, w * .42, h * .8, .014, DARK]]);
   const make = build => color => { const R = kit.rig(), pose = build(R, color); R.done(); return { ...R, pose }; };
   const A = {};
   const mob = (key, name, stats, fits, build, hooks) => { A[key] = { name, stats, rig: make(build), ...(hooks && { hooks }), fits }; };
@@ -74,6 +78,7 @@ export function createBaseA(THREE, kit) {
     // call last: stands the lower foot on the floor, whatever the legs are doing (and however the engine tips the body)
     const [sole, heel, toe] = o.foot, kz = o.kz ?? 0;
     function ground(m, lift = 0) {
+      chest.rotation.x -= dip(m) * .65;
       const slope = Math.tan(-.28 * ease(clamp(m.wind)) + dip(m) + .09 * m.moving);
       let y = -9;
       for (const l of legs) {
@@ -125,7 +130,7 @@ export function createBaseA(THREE, kit) {
       b.walk(m, t);
       const [l, r] = b.arms, br = sin(t * 2.3 + m.id);
       r.up.rotation.set(swing(m, r.up.rotation.x * .5 - .2, -2.7, -.62), 0, swing(m, .24 + br * .02, .62, -.2));
-      r.fore.rotation.x = swing(m, -.85, -.8, -.08); axe.rotation.set(swing(m, -.28 + br * .04, -.45, .42), 0, 0);
+      r.fore.rotation.x = swing(m, -.85, -.8, -.08);
       l.up.rotation.x = swing(m, l.up.rotation.x, -1.25, .55); l.up.rotation.z = swing(m, -.24 - br * .02, -.55, -.5);
       l.fore.rotation.x = swing(m, l.fore.rotation.x, -.9, -.7);
       b.chest.rotation.x += swing(m, 0, -.42, .58); b.chest.rotation.y += swing(m, 0, -.62, .7);
@@ -135,6 +140,7 @@ export function createBaseA(THREE, kit) {
       b.legs[1].thigh.rotation.x += swing(m, 0, -.3, .35); b.legs[1].shin.rotation.x += swing(m, 0, .35, .1);
       jaw.rotation.x = .05 + ease(clamp(m.wind)) * .55 + (m.strike > .4 ? .45 : 0) + max(0, sin(t * .9 + m.id) - .9) * 2.5;
       b.ground(m);
+      axe.rotation.set(swing(m, -1 + br * .05, -2.6, .34) - r.up.rotation.x - r.fore.rotation.x - b.chest.rotation.x - lean(m), 0, 0);
     };
   });
 
@@ -191,7 +197,7 @@ export function createBaseA(THREE, kit) {
   /* =================== 3. gnoll: it thinks you are hilarious =================== */
   mob('gnoll', 'Gnoll Cackler', { hp: 45, speed: 3.2, reach: 1.9, wind: .5, rest: 1.1, dmg: 12, r: .36, xp: 13, weave: true, colors: ['#d8502c', '#3a9a7a', '#7a4ac8'] },
     ['hourglass', 'eyes', 'boneyard', 'railway', 'dungeon'], (R, c) => {
-    const fur = '#cf9e58', pale = '#ead0a0', spot = '#5a3822', dark = '#2e2024';
+    const fur = '#f0b85c', pale = '#fff0c4', spot = '#6a3a1c', dark = '#3a2226';
     const b = frame(R, { foot: [.45, -.09, .18], hip: .7, t: .25, kz: .13, gap: .15, waist: .05, neck: .46, nz: .2, sh: .29, shy: .36, upper: .28, stride: .66, knee: .95, lean: .34, hang: .18 });
     b.hips.add([[0, 0, -.02, .32, .18, .28, fur, 'fur'], [0, .05, -.02, .37, .08, .32, LEATHER, 'cloth'], [0, -.14, .15, .18, .28, .04, c, 'cloth'], [.04, -.32, .15, .08, .1, .035, shade(c, .7), 'cloth'], [0, -.1, -.17, .26, .2, .04, shade(c, .7), 'cloth']]);
     for (const l of b.legs) {
@@ -228,7 +234,7 @@ export function createBaseA(THREE, kit) {
       const couch = swing(m, 0, 1, 1);
       r.up.rotation.set(swing(m, r.up.rotation.x * .4 - .25, .75, -1.45), 0, swing(m, .18, .3, -.12));
       r.fore.rotation.x = swing(m, -.95, -1.55, -.06);
-      spear.rotation.set(mix(-.02 + sin(t * 2 + m.id) * .05, -(r.up.rotation.x + r.fore.rotation.x) - b.chest.rotation.x - swing(m, 0, -.2, .42) - dip(m), couch), 0, 0);
+      spear.rotation.set(mix(-.02 + sin(t * 2 + m.id) * .05, -(r.up.rotation.x + r.fore.rotation.x) - b.chest.rotation.x - swing(m, 0, -.2, .42) - dip(m) * .35, couch), 0, 0);
       l.up.rotation.x = swing(m, l.up.rotation.x, -1.4, .5); l.up.rotation.z = swing(m, -.2, -.35, -.5); l.fore.rotation.x = swing(m, -.6 - fit * .7, -.8, -.5);
       b.chest.rotation.y += swing(m, 0, .7, -.55); b.chest.rotation.x += swing(m, 0, -.22, .42);
       b.head.rotation.y += swing(m, 0, -.6, .45); b.head.rotation.x += swing(m, 0, .05, -.3) - fit * (.35 + hee * .12); b.head.rotation.z += fit * sin(t * 9) * .14;
@@ -257,7 +263,7 @@ export function createBaseA(THREE, kit) {
       ...both(s => [bar(s * .14, .15, -.02, s * .44, .3, -.08, .11, skin, 'scale'), bar(s * .2, .18, .03, s * .38, .27, -.02, .05, pale), [s * .06, .045, .265, .025, .05, .025, CREAM, 'bone']]),
       // a miner's helmet and a candle
       [0, .29, -.01, .37, .1, .33, '#c89a30', 'metal'], [0, .36, -.02, .27, .08, .25, '#c89a30', 'metal'], [0, .26, .02, .41, .04, .39, '#8a6a20', 'metal'], [0, .31, .165, .1, .09, .03, IRON, 'metal'], [0, .45, .02, .065, .11, .065, CREAM]]);
-    eye(b.head, -.09, .165, .15, .11, .09, '#fff06a'); eye(b.head, .09, .165, .15, .11, .09, '#fff06a');
+    paint(b.head, -.09, .165, .15, .11, .09, '#fff06a'); paint(b.head, .09, .165, .15, .11, .09, '#fff06a');
     for (const r of b.arms) {
       r.up.add([[0, -.09, 0, .1, .2, .11, skin, 'scale'], [0, -.03, 0, .13, .09, .14, c, 'cloth']]);
       r.fore.add([[0, -.08, 0, .085, .16, .09, skin, 'scale'], [0, -.17, .01, .12, .09, .12, LEATHER, 'cloth']]);
@@ -376,7 +382,8 @@ export function createBaseA(THREE, kit) {
       l.thigh.add([[0, -.12, 0, .22, .28, .25, c]]);
       l.shin.add([[0, -.11, 0, .19, .24, .21, deep], [0, -.19, 0, .23, .07, .25, LEATHER, 'cloth'], [0, -.25, .06, .26, .1, .38, c], ...[-.08, .02, .11].map(x => [x, -.27, .265, .07, .06, .05, BONE, 'bone'])]);
     }
-    b.chest.add([...lump(0, .12, .02, .64, .38, .52, c), [0, .09, .27, .09, .07, .03, deep], [0, .36, -.02, .76, .26, .46, c], [0, .38, .22, .56, .2, .04, pale], [-.2, .3, .27, .15, .62, .05, pelt, 'fur', 0, 0, -.55], [-.3, .45, .3, .06, .06, .012, spot], [-.18, .26, .3, .065, .06, .012, spot], [-.07, .1, .3, .05, .05, .012, spot]]);
+    b.chest.add([...lump(0, .12, .02, .64, .38, .52, c), [0, .09, .27, .09, .07, .03, deep], [0, .36, -.02, .76, .26, .46, c], [0, .38, .22, .56, .2, .04, pale], [-.2, .3, .27, .15, .62, .05, pelt, 'fur', 0, 0, -.55], [-.3, .45, .3, .06, .06, .012, spot], [-.18, .26, .3, .065, .06, .012, spot], [-.07, .1, .3, .05, .05, .012, spot],
+      [.06, .27, -.265, .2, .72, .05, pelt, 'fur', 0, 0, .6], [-.12, .38, -.294, .07, .07, .012, spot], [.04, .26, -.294, .06, .06, .012, spot], [.2, .14, -.294, .065, .065, .012, spot], ...[0, 1, 2].map(k => [0, .5 - k * .15, -.29 - k * .01, .09, .09, .09, deep, 'plain', .6])]);
     b.head.add([...lump(0, .28, .02, .64, .56, .54, c), [0, .5, .22, .52, .12, .12, deep], [0, .06, .14, .46, .16, .34, c], [0, .075, .315, .28, .03, .02, '#4a1a20'], [-.09, .11, .32, .075, .1, .05, CREAM, 'bone'],
       ...both(s => [bar(s * .29, .26, -.02, s * .45, .34, -.06, .12, c), [s * .46, .28, -.05, .04, .08, .04, GOLD, 'metal']]),
       bar(0, .52, .06, 0, .72, .1, .13, BONE, 'bone'), bar(0, .72, .1, 0, .84, .19, .075, '#6a5040', 'bone'),
@@ -385,7 +392,7 @@ export function createBaseA(THREE, kit) {
     const eyeball = R.joint(b.head, 0, .31, .3);
     eyeball.glow([[0, 0, 0, .34, .24, .03, '#fff8e8'], [0, 0, 0, .26, .3, .026, '#fff8e8']]);
     const iris = R.joint(eyeball, 0, 0, .02);
-    iris.glow([[0, 0, .004, .16, .17, .012, '#e8782a'], [-.035, .042, .02, .04, .04, .008, WHITE]]).add([[0, 0, .012, .07, .11, .01, DARK]]);
+    iris.glow([[0, 0, .004, .16, .17, .012, '#e8782a'], [0, 0, .012, .07, .11, .01, DARK], [-.035, .042, .02, .04, .04, .008, WHITE]]);
     const rage = R.joint(eyeball, 0, 0, .03);
     rage.glow([[0, 0, .008, .2, .2, .012, '#ff2a1a'], [0, 0, .016, .1, .1, .012, '#ffe86a', 'plain', 0, 0, .785], ...[0, 1, 2, 3, 4, 5].map(k => [sin(k * 1.047) * .25, cos(k * 1.047) * .25, .06, .05, .05, .05, k % 2 ? '#ffb02e' : '#ff5a2a', 'plain', .7, .7])]);
     const lid = R.joint(b.head, 0, .48, .325);
@@ -441,7 +448,7 @@ export function createBaseA(THREE, kit) {
     head.add([[0, .13, 0, .24, .26, .23, skin], [0, .24, -.02, .28, .1, .27, mane, 'fur'], [0, .09, -.11, .28, .28, .08, mane, 'fur'], ...both(s => [[s * .135, .13, -.02, .05, .24, .2, mane, 'fur'], bar(s * .12, .14, -.02, s * .2, .24, -.05, .045, skin)]),
       [0, .05, .09, .2, .1, .08, mane, 'fur'], bar(0, .04, .12, 0, -.09, .14, .07, mane, 'fur'), [0, .11, .125, .05, .09, .04, shade(skin, .9)], [0, .2, .122, .25, .035, .02, GOLD, 'metal'],
       bar(0, .26, -.08, 0, .36, -.26, .08, mane, 'fur'), bar(0, .36, -.26, 0, .14, -.34, .07, mane, 'fur')]);
-    eye(head, -.06, .15, .118, .055, .04, '#fff8e0'); eye(head, .06, .15, .118, .055, .04, '#fff8e0');
+    paint(head, -.06, .15, .118, .055, .04, '#fff8e0'); paint(head, .06, .15, .118, .055, .04, '#fff8e0');
     // bow arm, straight; the bow stands upright when the arm points forward
     const bowArm = R.joint(torso, .26, .43, .02);
     bowArm.add([[0, -.1, 0, .12, .24, .13, skin], [0, -.33, 0, .1, .24, .11, skin], [0, -.35, 0, .125, .12, .135, LEATHER, 'cloth'], [0, -.5, .01, .1, .1, .11, skin],
@@ -572,7 +579,7 @@ export function createBaseA(THREE, kit) {
         q.up.rotation.set(0, q.s * mix(mix(0, -.18, w), .85, dive), q.s * (dive ? .45 : mix(swing(m, idle, 1.15 + f * .12, -.75), -.95, land)));
         q.end.rotation.set(0, q.s * (dive ? .45 : 0), q.s * (dive ? .1 : mix(swing(m, lag, .45 + f2 * .2, -.4), .75, land)));
       }
-      body.position.set(0, dive ? .95 : 1.02 - f * .075 + swing(m, 0, .32, -.2) - land * .5 + sin(t * 1.7 + m.id) * .04, swing(m, 0, -.18, .2));
+      body.position.set(0, dive ? .95 : 1.02 - f * .075 + swing(m, 0, .32, -.2) - land * .32 + sin(t * 1.7 + m.id) * .04, swing(m, 0, -.18, .2));
       body.rotation.set(dive ? .85 : swing(m, .12 + m.moving * .26, -.38, .45) + land * .25, 0, sin(t * 1.3 + m.id) * .06);
       head.rotation.set(dive ? -.65 : -body.rotation.x * .7 + swing(m, sin(t * 1.9 + m.id) * .08, -.35, .25), sin(t * .9 + m.id) * .35 * (1 - w), sin(t * 2.3) * .06 + swing(m, 0, sin(t * 38) * .08, 0));
       beak.rotation.x = .08 + w * .75 + (dive ? .55 : 0) + max(0, sin(t * .8 + m.id) - .93) * 8;
@@ -591,7 +598,7 @@ export function createBaseA(THREE, kit) {
   /* =================== 10. werewolf: howls, then pounces =================== */
   mob('werewolf', 'Moonlit Werewolf', { hp: 75, speed: 3.3, reach: 5, wind: .65, rest: 1.6, dmg: 16, r: .42, xp: 19, leaper: true, colors: ['#b03a3a', '#3a68a8', '#6a8a3a'] },
     ['moon', 'eyes', 'carnival'], (R, c) => {
-    const fur = '#8a82a4', deep = '#554e6c', pale = '#cec6dc';
+    const fur = '#aea6d6', deep = '#645a8e', pale = '#f4eeff';
     const b = frame(R, { foot: [.465, -.085, .21], hip: .72, t: .26, kz: .14, gap: .19, waist: .06, neck: .52, nz: .26, sh: .46, shy: .44, upper: .38, stride: .66, knee: .95, lean: .42, hang: .22 });
     b.hips.add([[0, 0, 0, .34, .2, .28, c, 'cloth'], [0, .08, 0, .38, .07, .32, LEATHER, 'cloth'], [0, .08, .17, .08, .07, .02, IRON, 'metal'], [-.1, -.13, .14, .1, .14, .03, shade(c, .75), 'cloth'], [.12, -.1, -.14, .11, .1, .03, shade(c, .75), 'cloth']]);
     for (const l of b.legs) {
@@ -695,13 +702,13 @@ export function createBaseA(THREE, kit) {
       r.fore.rotation.x = swing(m, -1.05, -.35, -.25);
       // the butt taps the floor between steps
       const tap = max(0, sin(t * 3.2 + m.id)) * .1 * (1 - m.moving) * (m.wind > 0 || k > 0 ? 0 : 1);
-      staff.rotation.set(-(r.up.rotation.x + r.fore.rotation.x) - b.chest.rotation.x + swing(m, .06 * sin(t * 1.3), -.25, .85), 0, -r.up.rotation.z + .06);
       staff.position.y = -.31 + tap;
       l.up.rotation.x = swing(m, l.up.rotation.x, -2.6, -.9); l.up.rotation.z = swing(m, -.34 - br * .03, -.75, -.3); l.fore.rotation.x = swing(m, l.fore.rotation.x, -.55 + sin(t * 20) * .2, -.3);
       b.chest.rotation.x += swing(m, br * .02, -.3, .42); b.head.rotation.x += swing(m, sin(t * 1.6 + m.id) * .05, -.28, -.18); b.head.rotation.z += swing(m, 0, sin(t * 24) * .12, 0);
       for (const leg of b.legs) { leg.thigh.rotation.x += swing(m, 0, .05, -.35); leg.shin.rotation.x += swing(m, 0, -.05, .65); }
       hexes.visible = m.wind > .05 || k > .5;
       b.ground(m);
+      staff.rotation.set(swing(m, .06 * sin(t * 1.3), -.35, .8) - r.up.rotation.x - r.fore.rotation.x - b.chest.rotation.x - lean(m), 0, -r.up.rotation.z + .06);
       hexes.rotation.y = t * (3 + w * 6); hexes.position.set(0, 1.35 + w * .75, .2 + (k > 0 ? (1 - k) * 2 : 0)); hexes.scale.setScalar(k > 0 ? .3 + k * .4 : 1.2 - w * .55);
     };
   }, {
@@ -809,7 +816,7 @@ export function createBaseA(THREE, kit) {
       // pike held tall, then dropped level and driven home
       const level = swing(m, 0, 1, 1);
       pike.position.set(swing(m, .46, .42, .24), swing(m, .14 + abs(cos(p)) * .05 * m.moving, .24, .22), swing(m, .14, -.45, .72));
-      pike.rotation.set(mix(-1.5 + sin(t * 1.4 + m.id) * .03, -b.chest.rotation.x - swing(m, 0, -.08, .2) - dip(m), level), 0, mix(.05, 0, level));
+      pike.rotation.set(mix(-1.5 + sin(t * 1.4 + m.id) * .03, -b.chest.rotation.x - swing(m, 0, -.08, .2) - dip(m) * .35, level), 0, mix(.05, 0, level));
       r.up.rotation.set(swing(m, -.3, .85, -1.45), 0, swing(m, .14, .3, -.1)); r.fore.rotation.x = swing(m, -1.25, -1.9, -.15);
       b.chest.rotation.y += swing(m, 0, .6, -.5); b.chest.rotation.x += swing(m, 0, -.08, .2); b.head.rotation.y += swing(m, 0, -.55, .45); b.head.rotation.x += swing(m, 0, .05, -.25);
       b.squat(swing(m, 0, .22, .3)); b.hips.position.z = swing(m, 0, -.08, .18);
@@ -857,7 +864,7 @@ export function createBaseA(THREE, kit) {
       // hop: push off, fly, squash
       const p = (m.gait * 1.9) % TAU, hop = air ? 0 : max(0, sin(p)) * m.moving, sit = air ? 0 : max(0, -sin(p)) * m.moving;
       const stretch = air ? 1 : hop;
-      body.position.set(0, .52 + hop * .42 - sit * .06 - w * .14 - land * .13 + br * .008 + (air ? .12 : 0), swing(m, 0, -.08, .1));
+      body.position.set(0, .52 + hop * .42 - sit * .02 - w * .05 - land * .06 + br * .008 + (air ? .12 : 0), swing(m, 0, -.08, .1));
       body.rotation.x = air ? -.25 + (1 - m.leap / .45) * .65 : -cos(p) * .3 * m.moving * clamp(hop * 3) + w * .06 + land * .12;
       body.scale.set(1 + land * .14, 1 - land * .2 - sit * .08 + w * .02, 1 + land * .06);
       for (const l of legs) { l.thigh.rotation.set(stretch * .95 - w * .12 - land * .2, 0, l.s * (w * .12 + land * .2)); l.shin.rotation.x = stretch * .65 + w * .12 + land * .2; }
@@ -876,7 +883,7 @@ export function createBaseA(THREE, kit) {
   /* =================== 15. ratkin: there is never just one =================== */
   mob('ratkin', 'Ratkin Scrounger', { hp: 24, speed: 3.8, reach: 1.3, wind: .38, rest: .85, dmg: 7, r: .28, xp: 7, weave: true, colors: ['#7a5a9a', '#9a4a2a', '#3a7a6a'] },
     ['leviathan', 'toybox', 'library', 'kitchen', 'railway', 'dungeon'], (R, c) => {
-    const fur = '#b8a4b4', deep = '#7a6882', pink = '#ff9caa', pale = '#e8dae0';
+    const fur = '#e0c4bc', deep = '#94707c', pink = '#ff8a9c', pale = '#fff0e8', cloak = tint(c, '#ffe8b0', .35);
     const b = frame(R, { foot: [.27, -.07, .15], size: 1.18, hip: .42, t: .15, kz: .09, gap: .12, waist: .03, neck: .28, nz: .22, sh: .2, shy: .26, upper: .17, stride: .8, knee: .9, lean: .55, swing: .7 });
     b.hips.add([...lump(0, .01, -.04, .3, .24, .3, fur, 'fur'), [0, .07, -.02, .3, .05, .28, LEATHER, 'cloth'], [-.14, .02, .08, .09, .11, .08, '#e8c860', 'sand']]);
     for (const l of b.legs) {
@@ -884,8 +891,8 @@ export function createBaseA(THREE, kit) {
       l.shin.add([bar(0, 0, 0, 0, -.13, -.11, .07, deep, 'fur'), bar(0, -.13, -.11, 0, -.24, -.04, .055, pink), [0, -.245, .03, .12, .05, .2, pink], ...[-.04, .04].map(x => [x, -.25, .14, .025, .025, .05, CREAM, 'bone'])]);
     }
     b.chest.add([[0, .14, 0, .29, .3, .25, fur, 'fur'], [0, .12, .13, .17, .22, .02, pale, 'fur'], ...lump(0, .22, -.08, .34, .24, .24, deep, 'fur'),
-      // a patched cloak
-      [0, .24, -.16, .36, .28, .06, c, 'cloth', .12], [-.08, .06, -.19, .16, .14, .035, shade(c, .7), 'cloth', .2], [.11, .09, -.2, .12, .1, .03, '#c8a870', 'cloth', .2], [0, .31, .02, .34, .07, .3, c, 'cloth']]);
+      // a patched cloak, in a loud stolen colour
+      [0, .24, -.16, .36, .28, .06, cloak, 'cloth', .12], [-.08, .06, -.19, .16, .14, .035, c, 'cloth', .2], [.11, .09, -.2, .12, .1, .03, '#ffd860', 'cloth', .2], [0, .31, .02, .34, .07, .3, cloak, 'cloth']]);
     b.head.add([[0, .09, 0, .25, .21, .23, fur, 'fur'], [0, .06, .16, .15, .12, .17, fur, 'fur'], [0, .04, .27, .09, .08, .11, pale, 'fur'], [0, .075, .335, .065, .055, .04, pink], [-.022, -.015, .29, .035, .08, .02, '#ffe08a', 'bone'], [.022, -.015, .29, .035, .08, .02, '#ffe08a', 'bone'],
       ...both(s => [...lump(s * .19, .26, -.05, .23, .23, .06, deep, 'fur'), [s * .19, .26, -.012, .14, .14, .015, pink], bar(s * .05, .06, .26, s * .27, .1, .22, .011, '#f4ecf0'), bar(s * .05, .035, .26, s * .26, .0, .21, .011, '#f4ecf0')]),
       // a thimble for a helmet
@@ -912,7 +919,7 @@ export function createBaseA(THREE, kit) {
       l.up.rotation.x = swing(m, mix(l.up.rotation.x - .5, -.95, sniff), -1.5, .45); l.fore.rotation.x = swing(m, mix(-.9, -1.3 + twitch * .12, sniff), -.6, -.4); l.up.rotation.z = swing(m, -.18, -.4, -.5);
       r.up.rotation.set(swing(m, r.up.rotation.x * .5 - .35, .7, -1.5), 0, swing(m, .2, .25, -.1)); r.fore.rotation.x = swing(m, -.8, -1.55, -.05);
       const level = swing(m, 0, 1, 1);
-      fork.rotation.set(mix(-.55 + sin(p * 2) * .1 * m.moving, -(r.up.rotation.x + r.fore.rotation.x) - b.chest.rotation.x - swing(m, 0, -.15, .2) - dip(m), level), 0, 0);
+      fork.rotation.set(mix(-.55 + sin(p * 2) * .1 * m.moving, -(r.up.rotation.x + r.fore.rotation.x) - b.chest.rotation.x - swing(m, 0, -.15, .2) - dip(m) * .35, level), 0, 0);
       b.chest.rotation.y += swing(m, 0, .65, -.45); b.head.rotation.y += swing(m, 0, -.55, .4); b.chest.rotation.x += swing(m, 0, -.3, .25);
       b.squat(swing(m, 0, .3, .25)); b.hips.position.z = swing(m, 0, -.08, .22);
       b.legs[0].thigh.rotation.x += swing(m, 0, -.2, -.7); b.legs[0].shin.rotation.x += swing(m, 0, .3, .55); b.legs[1].thigh.rotation.x += swing(m, 0, .25, .65); b.legs[1].shin.rotation.x += swing(m, 0, .2, -.2);
@@ -938,23 +945,23 @@ export function createBaseA(THREE, kit) {
   /* =================== 16. yeti: heaves a boulder of snow =================== */
   mob('yeti', 'Yeti', { hp: 110, speed: 2.2, reach: 8, wind: 1, rest: 2.2, dmg: 16, r: .6, xp: 28, ranged: '#dff4ff', colors: ['#6aa8e8', '#a484e0', '#48bcbc'] },
     ['charge', 'mammoth'], (R, c) => {
-    const white = '#f0fcff', shag = '#c8f0ff', deep = '#98d0f4';
+    const white = '#eef8ff', shag = '#9ed4ff', deep = '#5c96d8';
     const b = frame(R, { foot: [.335, -.11, .32], hip: .62, t: .28, gap: .25, waist: .06, neck: .56, nz: .28, sh: .58, shy: .52, shz: .04, upper: .46, crouch: .24, stride: .58, lean: .46, splay: .12, swing: .7, hang: .14 });
-    b.hips.add([...lump(0, 0, 0, .56, .34, .44, white, 'fur'), [0, -.14, .2, .26, .16, .06, shag, 'fur'], [0, -.12, -.21, .36, .22, .08, shag, 'fur']]);
+    b.hips.add([...lump(0, 0, 0, .56, .34, .44, white, 'snow'), [0, -.14, .2, .26, .16, .06, shag, 'fur'], [0, -.12, -.21, .36, .22, .08, shag, 'fur']]);
     for (const l of b.legs) {
-      l.thigh.add([[0, -.13, 0, .27, .32, .3, white, 'fur'], [l.s * .09, -.2, 0, .14, .18, .26, shag, 'fur']]);
-      l.shin.add([[0, -.11, 0, .23, .26, .26, white, 'fur'], [0, -.22, 0, .29, .1, .32, shag, 'fur'], [0, -.29, .09, .3, .09, .4, c, 'plain'], ...[-.09, .02, .12].map(x => [x, -.3, .31, .07, .07, .07, CREAM, 'bone'])]);
+      l.thigh.add([[0, -.13, 0, .27, .32, .3, white, 'snow'], [l.s * .09, -.2, 0, .14, .18, .26, shag, 'fur']]);
+      l.shin.add([[0, -.11, 0, .23, .26, .26, white, 'snow'], [0, -.22, 0, .29, .1, .32, shag, 'fur'], [0, -.29, .09, .3, .09, .4, c, 'plain'], ...[-.09, .02, .12].map(x => [x, -.3, .31, .07, .07, .07, CREAM, 'bone'])]);
     }
-    b.chest.add([...lump(0, .14, 0, .6, .4, .48, white, 'fur'), ...lump(0, .48, 0, .96, .54, .68, white, 'fur'), [0, .4, .34, .44, .34, .03, tint(c, '#ffffff', .35)], [0, .42, .36, .03, .3, .012, c],
+    b.chest.add([...lump(0, .14, 0, .6, .4, .48, white, 'snow'), ...lump(0, .48, 0, .96, .54, .68, white, 'snow'), [0, .4, .34, .44, .34, .03, tint(c, '#ffffff', .35)], [0, .42, .36, .03, .3, .012, c],
       ...lump(0, .72, -.16, .72, .3, .42, shag, 'fur'), ...[-2, -1, 0, 1, 2].map(k => bar(k * .13, .3, .32, k * .15, .1, .37, .11, k % 2 ? white : shag, 'fur', .05)),
       bar(-.2, .8, -.24, -.3, .98, -.34, .13, shag, 'fur'), bar(.14, .82, -.26, .2, 1.02, -.36, .12, shag, 'fur'), bar(.0, .5, -.34, .02, .5, -.52, .16, deep, 'fur')]);
-    b.head.add([[0, .12, -.02, .42, .34, .34, white, 'fur'], [0, .3, -.04, .3, .12, .28, shag, 'fur'], [0, .1, .16, .32, .24, .05, c], [0, .19, .2, .36, .07, .06, shade(c, .65)], [0, .09, .2, .11, .08, .05, shade(c, .75)],
-      [0, .01, .19, .2, .075, .02, '#3a1020'], ...both(s => [[s * .075, .04, .205, .04, .065, .025, CREAM, 'bone'], [s * .06, -.02, .205, .03, .035, .025, CREAM, 'bone'], bar(s * .18, .08, .06, s * .28, -.1, .08, .11, white, 'fur'),
-        ...chain([[s * .17, .28, 0], [s * .36, .34, -.04], [s * .42, .2, .02], [s * .36, .14, .1]], .12, .06, ['#6a6070', '#8a8090', '#b8b0b8'], 'bone')]), bar(0, -.02, .12, 0, -.2, .16, .12, shag, 'fur')]);
+    b.head.add([[0, .12, -.02, .42, .34, .34, white, 'snow'], [0, .3, -.04, .3, .12, .28, shag, 'fur'], [0, .1, .16, .32, .24, .05, c], [0, .19, .2, .4, .09, .08, '#1e3560'], [0, .09, .2, .11, .08, .05, shade(c, .75)],
+      [0, .01, .19, .2, .075, .02, '#3a1020'], ...both(s => [[s * .075, .04, .205, .04, .065, .025, CREAM, 'bone'], [s * .06, -.02, .205, .03, .035, .025, CREAM, 'bone'], bar(s * .18, .08, .06, s * .28, -.1, .08, .11, white, 'snow'),
+        ...chain([[s * .17, .28, 0], [s * .36, .34, -.04], [s * .42, .2, .02], [s * .36, .14, .1]], .12, .06, ['#3a3048', '#54486a', '#7a6c90'], 'bone')]), bar(0, -.02, .12, 0, -.2, .16, .12, shag, 'fur')]);
     eye(b.head, -.085, .14, .192, .07, .045, '#e8ffff'); eye(b.head, .085, .14, .192, .07, .045, '#e8ffff');
     for (const r of b.arms) {
-      r.up.add([...lump(0, -.04, 0, .36, .32, .38, white, 'fur'), [0, -.3, 0, .24, .34, .27, white, 'fur'], [r.s * .08, -.2, -.04, .16, .26, .22, shag, 'fur']]);
-      r.fore.add([[0, -.12, 0, .26, .28, .29, white, 'fur'], [0, -.3, 0, .32, .18, .34, shag, 'fur'], [0, -.46, .02, .29, .2, .3, c], ...[-.09, 0, .09].map(x => [x, -.55, .15, .075, .09, .08, shade(c, .75)])]);
+      r.up.add([...lump(0, -.04, 0, .36, .32, .38, white, 'snow'), [0, -.3, 0, .24, .34, .27, white, 'snow'], [r.s * .08, -.2, -.04, .16, .26, .22, shag, 'fur']]);
+      r.fore.add([[0, -.12, 0, .26, .28, .29, white, 'snow'], [0, -.3, 0, .32, .18, .34, shag, 'fur'], [0, -.46, .02, .29, .2, .3, c], ...[-.09, 0, .09].map(x => [x, -.55, .15, .075, .09, .08, shade(c, .75)])]);
     }
     const ball = R.joint(R.root, 0, 1.2, .5);
     ball.add([...lump(0, 0, 0, .56, .56, .56, '#f4f8ff', 'snow'), [.18, .16, .14, .2, .2, .2, '#cfe4ff', 'snow', .5, .6], [-.2, -.1, .12, .18, .18, .18, '#cfe4ff', 'snow', .7, .3], [0, .1, -.26, .14, .2, .12, '#8ac8f0', 'crack', .4, .4]]);
@@ -1050,7 +1057,7 @@ export function createBaseA(THREE, kit) {
       ...both(s => [bar(s * .02, .24, .14, s * .2, .29, .11, .05, WHITE, 'fur'), bar(s * .16, .27, .12, s * .27, .19, .1, .04, WHITE, 'fur'), bar(s * .06, .055, .14, s * .17, -.04, .12, .05, WHITE, 'fur'), [s * .16, .11, -.02, .05, .09, .08, red]]),
       bar(0, .03, .11, 0, -.19, .12, .13, WHITE, 'fur'), bar(0, -.17, .12, 0, -.28, .1, .07, WHITE, 'fur'),
       [0, .25, -.05, .32, .1, .25, black, 'fur'], [0, .1, -.13, .31, .24, .07, black, 'fur'], [0, .33, .1, .12, .1, .1, black, 'cloth'], [0, .39, .1, .07, .05, .06, GOLD, 'metal']]);
-    eye(b.head, -.08, .17, .132, .07, .05, '#ffe83a'); eye(b.head, .08, .17, .132, .07, .05, '#ffe83a');
+    paint(b.head, -.08, .17, .132, .07, .05, '#ffe83a'); paint(b.head, .08, .17, .132, .07, .05, '#ffe83a');
     for (const r of b.arms) {
       r.up.add([[0, -.1, 0, .14, .24, .16, robe, 'cloth']]);
       r.fore.add([[0, -.09, 0, .16, .2, .18, robe, 'cloth'], [0, -.17, -.03, .19, .1, .2, robe, 'cloth'], [0, -.19, 0, .17, .035, .19, c, 'cloth'], [0, -.27, .01, .1, .1, .11, red]]);
@@ -1058,10 +1065,10 @@ export function createBaseA(THREE, kit) {
     const fan = R.joint(b.arms[1].fore, 0, -.27, .03);
     fan.add([[0, 0, .06, .05, .05, .2, LEATHER, 'cloth'], [0, 0, .17, .09, .06, .06, GOLD, 'metal'], ...[-3, -2, -1, 0, 1, 2, 3].map(k => bar(k * .018, 0, .18, sin(k * .36) * .44, 0, .18 + cos(k * .36) * .44, .095, k % 2 ? '#3a9a4a' : '#62c058', 'leaf', .02)), [0, .014, .3, .2, .012, .05, red]]);
     const wings = [-1, 1].map(s => {
-      const up = R.joint(b.chest, s * .14, .38, -.17), end = R.joint(up, s * .34, .08, -.02);
-      up.add([bar(0, 0, 0, s * .34, .08, -.02, .09, black, 'fur'), ...[0, 1, 2].map(k => bar(s * (.08 + k * .11), .01 + k * .025, -.02, s * (.1 + k * .15), -.32 + k * .03, -.04, .11, k % 2 ? sheen : black, 'fur', .025))]);
-      end.add([bar(0, 0, 0, s * .2, .1, 0, .07, sheen, 'fur'), ...[0, 1, 2, 3].map(k => bar(s * (.01 + k * .065), .02 + k * .03, 0, s * (.08 + k * .17), -.42 + k * .14, -.02, .095 - k * .008, k % 2 ? black : sheen, 'fur', .02))]);
-      return { s, up, end };
+      const up = R.joint(b.chest, s * .14, .38, -.17);
+      up.add([bar(0, 0, 0, s * .34, .08, -.02, .09, black, 'fur'), ...[0, 1, 2].map(k => bar(s * (.08 + k * .11), .01 + k * .025, -.02, s * (.1 + k * .15), -.32 + k * .03, -.04, .11, k % 2 ? sheen : black, 'fur', .025)),
+        bar(s * .34, .08, -.02, s * .54, .18, -.02, .07, sheen, 'fur'), ...[0, 1, 2, 3].map(k => bar(s * (.35 + k * .065), .1 + k * .03, -.02, s * (.42 + k * .17), -.34 + k * .14, -.04, .095 - k * .008, k % 2 ? black : sheen, 'fur', .02))]);
+      return { s, up };
     });
     return (m, t) => {
       b.walk(m, t);
@@ -1082,8 +1089,7 @@ export function createBaseA(THREE, kit) {
       const flick = clamp((sin(t * 1.7 + m.id * 2) - .85) * 7) * (1 - busy);
       for (const q of wings) {
         const open = swing(m, .06 + flick * .3 + m.moving * .14, 1, .45);
-        q.up.rotation.set(0, q.s * mix(.85, 0, open), q.s * (mix(-.5, .34, open) + br * .03 + (k > 0 ? sin(k * PI) * -.5 : 0)));
-        q.end.rotation.set(0, q.s * mix(1.1, 0, open), q.s * mix(-.7, .1, open));
+        q.up.rotation.set(0, q.s * mix(1.15, 0, open), q.s * (mix(-.6, .34, open) + br * .03 + (k > 0 ? sin(k * PI) * -.5 : 0)));
       }
     };
   });
@@ -1103,11 +1109,11 @@ export function createBaseA(THREE, kit) {
       [.3, .48, 0, .2, .13, .33, '#8a6a3a', 'bone', 0, 0, -.3], [0, .3, .235, .06, .62, .02, LEATHER, 'cloth', 0, 0, -.75]]);
     b.head.add([[0, .11, 0, .3, .22, .28, c, 'scale'], [0, .09, .22, .23, .12, .22, c, 'scale'], [0, .085, .36, .17, .09, .09, deep, 'scale'], [-.05, .13, .39, .03, .025, .025, DARK], [.05, .13, .39, .03, .025, .025, DARK], [0, .2, .06, .34, .06, .16, deep, 'scale'],
       ...[-.09, -.045, .045, .09].map((x, i) => [x, .02, i % 3 ? .37 : .27, .03, .055, .03, CREAM, 'bone']), ...[0, 1, 2].map(k => bar(0, .2, .02 - k * .08, 0, .34 - k * .03, -.08 - k * .1, .06, frill, 'bone'))]);
-    b.head.glow([[-.158, .15, .08, .012, .08, .09, '#ffe02a'], [.158, .15, .08, .012, .08, .09, '#ffe02a'], [-.105, .165, .143, .07, .05, .012, '#ffe02a'], [.105, .165, .143, .07, .05, .012, '#ffe02a']]).add([[-.105, .165, .152, .022, .05, .01, DARK], [.105, .165, .152, .022, .05, .01, DARK]]);
+    b.head.add([[-.158, .15, .08, .012, .08, .09, '#ffe02a'], [.158, .15, .08, .012, .08, .09, '#ffe02a']]);
+    paint(b.head, -.105, .165, .143, .07, .05, '#ffe02a'); paint(b.head, .105, .165, .143, .07, .05, '#ffe02a');
     const jaw = R.joint(b.head, 0, .03, .08);
     jaw.add([[0, -.045, .17, .2, .065, .3, c, 'scale'], [0, -.07, .13, .17, .035, .24, belly, 'scale'], [0, -.008, .17, .15, .02, .26, '#c04a5a'], ...both(s => [[s * .07, .012, .27, .028, .05, .028, CREAM, 'bone']])]);
-    const ruff = R.joint(b.head, 0, .09, -.1);
-    ruff.add([...[-3, -2, -1, 1, 2, 3].map(k => { const a = k * .52; return bar(sin(a) * .1, cos(a) * .08, 0, sin(a) * .36, cos(a) * .32, -.04, .14 - abs(k) * .012, k % 2 ? frill : '#ffc23a', 'scale', .02); }), bar(0, .08, 0, 0, .34, -.04, .14, '#ffc23a', 'scale', .02)]);
+    b.head.add([...[-3, -2, -1, 1, 2, 3].map(k => { const a = k * .52; return bar(sin(a) * .1, .09 + cos(a) * .08, -.1, sin(a) * .36, .09 + cos(a) * .32, -.14, .14 - abs(k) * .012, k % 2 ? frill : '#ffc23a', 'scale', .02); }), bar(0, .17, -.1, 0, .43, -.14, .14, '#ffc23a', 'scale', .02)]);
     for (const r of b.arms) {
       r.up.add([[0, -.05, 0, .18, .2, .2, c, 'scale'], [0, -.2, 0, .13, .18, .15, c, 'scale']]);
       r.fore.add([[0, -.1, 0, .14, .2, .16, c, 'scale'], [0, -.16, 0, .17, .1, .19, LEATHER, 'cloth'], [0, -.28, .01, .14, .12, .15, deep, 'scale']]);
@@ -1135,7 +1141,7 @@ export function createBaseA(THREE, kit) {
       tip.rotation.set(mix(.08 + br * .06, -.18, spread), sin(t * 1.9 + m.id - 1) * .45 * (1 - busy) + sin(p - 1.2) * .5 * m.moving + swing(m, 0, .75, -.7), 0);
       // tongue-out flare of the ruff
       const hiss = clamp((sin(t * 1.1 + m.id * 1.7) - .86) * 8) * (1 - busy);
-      ruff.scale.set(.55 + w * .65 + (k > .3 ? .55 : 0) + hiss * .5, .55 + w * .65 + (k > .3 ? .55 : 0) + hiss * .5, 1); ruff.rotation.z = sin(t * 30) * .04 * (w + hiss);
+      b.head.rotation.z += sin(t * 30) * .07 * (w + hiss); b.head.rotation.x -= hiss * .25;
       jaw.rotation.x = .06 + br * .03 + w * .45 + (k > .3 ? .5 : 0) + hiss * .35;
       b.ground(m);
     };
@@ -1179,7 +1185,6 @@ export function createBaseA(THREE, kit) {
       const strop = clamp((sin(t * .7 + m.id) - .2) * 2.5) * (1 - m.moving) * (1 - busy), slide = sin(t * 10);
       r.up.rotation.set(swing(m, mix(r.up.rotation.x * .5 - .25, -.75 + slide * .12, strop), -3.1, -.7), 0, swing(m, mix(.26, -.22, strop), .45, -.1));
       r.fore.rotation.x = swing(m, mix(-.7, -1.15 - slide * .22, strop), -.85, -.1);
-      cleaver.rotation.set(swing(m, mix(.25, .05, strop), -.55, .35), swing(m, -strop * .5, 0, 0), 0);
       l.up.rotation.x = swing(m, mix(l.up.rotation.x, -.8, strop), -1.3, .5); l.up.rotation.z = swing(m, mix(-.28, .26, strop), -.75, -.55); l.fore.rotation.x = swing(m, mix(l.fore.rotation.x, -1.1 + slide * .16, strop), -.8, -.6);
       hook.rotation.set(-(l.up.rotation.x + l.fore.rotation.x) * .7 + sin(t * 3 + m.id) * .15 + sin(p) * .3 * m.moving, 0, sin(t * 2.2) * .1);
       b.chest.rotation.x += swing(m, br * .02, -.34, .46); b.chest.rotation.y += swing(m, 0, -.5, .55);
@@ -1187,6 +1192,7 @@ export function createBaseA(THREE, kit) {
       b.squat(swing(m, 0, .15, .32));
       b.legs[0].thigh.rotation.x += swing(m, 0, .15, -.5); b.legs[0].shin.rotation.x += swing(m, 0, .05, .5); b.legs[1].thigh.rotation.x += swing(m, 0, -.25, .35); b.legs[1].shin.rotation.x += swing(m, 0, .4, .1);
       b.ground(m);
+      cleaver.rotation.set(swing(m, mix(-.75, -1.05, strop), -2.55, .3) - r.up.rotation.x - r.fore.rotation.x - b.chest.rotation.x - lean(m), swing(m, -strop * .5, 0, 0), 0);
     };
   }, {
     // a chop so hard it runs along the floor

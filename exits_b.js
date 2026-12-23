@@ -40,6 +40,29 @@ export function createExitsB(THREE, kit, { emit, fx, tone, shake } = {}) {
         g.show = v => { const q = v * (1 - .8 * seg(u, .3, .6)); g.visible = q > .01; outer.material.opacity = sat(op * q); core.material.opacity = sat(op * 1.5 * q); };   // thins out so a flyer stays visible
         g.show(0); return g;
       },
+      // for exits whose own colours melt into the floor: a wide column of a contrasting colour and a big arrow bobbing over the spot
+      marker(color, { at = [0, 2.9, 0], r = 1.3, h = 24 } = {}) {
+        const g = new THREE.Group(); group.add(g);
+        for (const [q, o, c, foot] of [[1, .5, color, .3], [.3, .6, '#ffffff', .15]]) {
+          const geo = new THREE.CylinderGeometry(r * q, r * q, h, 14, 12, true), p = geo.attributes.position, a = [];
+          for (let i = 0; i < p.count; i++) { const py = p.getY(i) + h / 2; a.push(1, 1, 1, mix(foot, 1, sat((py - 2) / 4)) * (1 - sat((py / h - .6) * 2.5))); }
+          geo.setAttribute('color', new THREE.Float32BufferAttribute(a, 4));
+          const m = s.mat(c, o, false); m.vertexColors = true; s.mesh(geo, m, [0, h / 2, 0], g);
+        }
+        const arrow = new THREE.Group(), b = kit.builder(1); g.add(arrow);
+        for (const [grow, deep, c] of [[.26, .22, '#14102a'], [0, .4, color]]) {      // a dark rim round the face, seen from either side
+          b.box(0, .72, 0, .62 + grow, 1 + grow, deep, c);
+          for (const q of [-1, 1]) b.box(q * .42, -.02, 0, .46 + grow, 1.3 + grow, deep + (q > 0 ? .02 : 0), c, 'plain', 0, 0, -q * .75);
+        }
+        b.mesh(arrow, kit.MATS.glow);
+        g.show = v => {                                                             // gone once the ride starts
+          g.visible = v > .01 && u < 0;
+          g.scale.y = v || .01;
+          arrow.position.set(at[0], (at[1] + Math.abs(Math.sin(t * 2.6)) * .6) / (v || 1), at[2]);
+          arrow.scale.y = 1 / (v || 1); arrow.rotation.y = Math.sin(t * 1.4) * .5;
+        };
+        g.show(0); return g;
+      },
       ring(color, r, w = .14, at = [0, .08, 0], op = .8, parent = group, add = true) { const m = s.mesh(new THREE.RingGeometry(r - w, r, 36), s.mat(color, op, add), at, parent); m.rotation.x = -PI / 2; return m; },
       disc(color, r, at = [0, .06, 0], op = 1, parent = group, add = false) { const m = s.mesh(new THREE.CircleGeometry(r, 32), s.mat(color, op, add), at, parent); m.rotation.x = -PI / 2; return m; },
       // stretch a 1-long stick between two local points
@@ -221,7 +244,7 @@ export function createExitsB(THREE, kit, { emit, fx, tone, shake } = {}) {
       glow.push(s.part((b, l) => { l.box(0, 1.6, 0, 1, .3, 1, hot); l.box(0, 2, 0, .5, .8, .5, '#ffd23d', 'plain', 0, .785); }, [px, 0, pz]));
     }
     s.part(b => { b.box(0, .7, 0, 2, 1.4, 1.5, dark, 'metal'); b.box(0, 1.8, 0, 1.2, .8, 1, iron, 'metal'); b.box(0, 2.8, 0, 3.6, 1.2, 1.6, iron, 'metal'); b.box(-2.2, 2.95, 0, 1, .7, 1, iron, 'metal'); b.box(-2.9, 3.05, 0, .6, .4, .6, iron, 'metal'); }, [-3.8, 0, -3.6]);
-    const light = s.beam('#ff7a1f', { r: 1.5, h: 24, at: [-1, 0, -3.4], op: .2, top: .6 });
+    const light = s.marker('#2ae8ff');
     s.onOpen(0, () => { s.sound(120, 60, .5, 'sawtooth', .12); s.puff([3, 1, 0], ['#8a8a96', '#ffd23d'], { n: 30, speed: 6, up: 4 }); s.shake(.3); });
     for (const [at, f] of [[.6, 300], [1, 360], [1.4, 430]]) s.onOpen(at, () => { s.sound(f, f * .8, .12, 'square', .1); s.puff([3.1, 6.4, 0], '#ffd23d', { n: 8, speed: 3, up: 2 }); });
     s.onRide(.34, () => { s.sound(160, 35, .7, 'sawtooth', .2); s.sound(1600, 500, .4, 'square', .08); s.shake(1); s.puff([2.9, .6, 0], ['#ffb02e', '#ffe08a', '#ff5a1f'], { n: 80, speed: 9, up: 7, life: .9 }); s.puff([0, .5, 0], ['#ffb02e', '#ffffff'], { n: 40, speed: 5, up: 8 }); s.shock([2.9, .5, 0], '#ff8a2a', 3.4, .4); s.flash([0, 0, 0], '#ffb02e', 1.1, 12, .5); });
@@ -401,7 +424,7 @@ export function createExitsB(THREE, kit, { emit, fx, tone, shake } = {}) {
       for (let c = 0; c < 3; c++) strings.push(s.part(b => { for (let i = 0; i < 8 - c; i++) { const col = [red, '#ffd23d', blue, '#3aa85a', '#b85ac8'][(i + c) % 5]; b.box(0, -.3 - i * .66, 0, .34, .2, .34, col, 'cloth', 0, .785); for (const w of [-1, 1]) b.box(w * .32, -.18 - i * .66, 0, .44, .07, .28, col, 'cloth', 0, 0, w * .5); } b.box(0, -2.6 + c * .3, 0, .04, 5.2 - c * .6, .04, '#8a5a3a'); }, [q * (4.8 - c * 1.15), 7.4, -3.6]));
     }
     const flock = [0, 1, 2, 3].map(i => s.part(b => { const c = [red, blue, '#ffd23d', '#b85ac8'][i]; b.box(0, 0, 0, .4, .3, 1.1, c, 'cloth'); for (const q of [-1, 1]) b.box(q * .75, .25, 0, 1.3, .08, .7, c, 'cloth', 0, 0, q * .35); b.box(0, .5, -.7, .14, .7, .14, c, 'cloth', -.6); }, [0, -9, 0]));
-    const light = s.beam('#ff4a3a', { r: 1.5, h: 22, at: [0, 0, -3.4], op: .2, add: false, top: .5 });
+    const light = s.marker('#2a3ae0');
     s.onOpen(0, () => { for (let i = 0; i < 5; i++) s.sound(900 + Math.random() * 500, 200, .06, 'sawtooth', .06, i * .09); s.puff([0, .5, 0], [paper, red], { n: 30, speed: 5, up: 4, g: 5, life: 1 }); });
     s.onOpen(1.2, () => s.tune([587, 784, 880, 1175], .12, 'triangle'));
     for (const at of [.04, .12, .2]) s.onRide(at, () => { s.sound(1400, 300, .09, 'sawtooth', .08); s.puff([0, 1, 0], [paper, '#ffb0a0'], { n: 12, speed: 3, up: 2, life: .5 }); });
@@ -561,7 +584,7 @@ export function createExitsB(THREE, kit, { emit, fx, tone, shake } = {}) {
     const blob = s.part((b, l) => { l.box(-.42, .42, .72, .2, .34, .06, '#fff4c0', 'plain', 0, -.5, -.6); l.box(-.62, .08, .74, .1, .12, .05, '#fff4c0'); }, [0, -9, 0]);
     s.mesh(new THREE.SphereGeometry(1, 14, 10), honey, [0, 0, 0], blob);
     const bees = [0, 1, 2].map(() => s.part((b, l) => { b.box(0, 0, 0, .34, .3, .44, yellow, 'fur'); b.box(0, 0, -.06, .36, .32, .12, black); for (const q of [-1, 1]) l.box(q * .24, .2, 0, .34, .04, .22, '#e8f8ff', 'plain', 0, 0, q * .5); }, [0, -9, 0]));
-    const light = s.beam('#ffc820', { r: 1.6, h: 22, at: [0, 6, HZ - .8], op: .22, top: .6 });
+    const light = s.marker('#1ab4ff', { at: [0, 2.6, .9], r: 1 });
     s.onOpen(.15, () => { s.sound(200, 800, .2, 'square', .1); s.puff(MOUTH, ['#ffd84a', '#ffffff'], { n: 30, speed: 5, up: 1, g: 6 }); s.shake(.25); });
     s.onOpen(.7, () => s.sound(500, 120, 1.1, 'sine', .11));
     s.onOpen(1.9, () => { s.sound(100, 260, .2, 'sine', .14); s.puff([0, .3, 0], ['#ffb000', yellow], { n: 30, speed: 4, up: 3, g: 9, life: .7, size: .2 }); });
@@ -1005,7 +1028,7 @@ export function createExitsB(THREE, kit, { emit, fx, tone, shake } = {}) {
       horns.push(s.part((b, l) => { for (let i = 0; i < 5; i++) l.box(Math.sin(i * 1.3) * .1, -i * 1.05, .1, .34 - i * .02, 1.1, .1, i % 2 ? lava : hot); }, [q * 5.2, 5.4, -3.75]));
     }
     const globs = []; for (let i = 0; i < 10; i++) globs.push(s.part((b, l) => l.box(0, 0, 0, .4, .4, .4, i % 2 ? lava : hot, 'plain', .6, .6), [0, -9, 0], s.group, true));
-    const light = s.beam(lava, { r: 2.2, h: 26, at: [0, 0, -5], op: .2, top: .5 });
+    const light = s.marker('#2ae8ff', { at: [0, 3.2, .4] });
     s.onOpen(0, () => { s.sound(60, 35, 2, 'sawtooth', .16); s.shake(.7); });
     s.onOpen(.4, () => { s.sound(100, 420, .9, 'sawtooth', .1); s.puff([0, .5, Z], [lava, hot, '#ffe08a'], { n: 70, speed: 7, up: 7, life: 1.2 }); });
     s.onOpen(1.5, () => { s.sound(1200, 300, .15, 'square', .12); s.puff([0, .6, 0], ['#8a8a96', hot], { n: 24, speed: 5, up: 3 }); });

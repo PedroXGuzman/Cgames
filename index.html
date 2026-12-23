@@ -38,7 +38,8 @@ body.menu :is(#crawlTop,#bossBar,#arrow){visibility:hidden}
 #crawlStats{font-size:calc(12px*var(--u));color:var(--gold)}
 .xp{width:calc(170px*var(--u));height:6px;margin:2px auto;background:var(--edge);border-radius:9px;overflow:hidden}
 .xp i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7ef9ff,#b06bff)}
-#crawlGoal{font-size:calc(11px*var(--u));color:var(--mute)}
+#crawlGoal{font-size:calc(14px*var(--u));line-height:1.25;color:#fff;white-space:normal;width:max-content;max-width:min(92vw,620px);margin:5px auto 0;padding:2px 11px 3px;background:rgba(14,9,28,.8);border:2px solid var(--edge);border-radius:13px;box-shadow:0 0 0 1px rgba(255,255,255,.18)}
+#crawlGoal:empty{display:none}
 body.crawl #feed{display:none}
 #bossBar{left:50%;bottom:calc(var(--sb) + 8px);transform:translateX(-50%);width:min(52vw,520px);text-align:center;text-shadow:0 2px 0 var(--edge)}
 #bossName{font:calc(19px*var(--u)) var(--display);color:#ff8a96}
@@ -66,7 +67,11 @@ body:not(.crawl) #points,body.menu #points{display:none}
 #relicList button{background:linear-gradient(#4a3478,#261a44);border:3px solid var(--edge);border-radius:14px;padding:12px 8px;box-shadow:0 0 0 2px var(--line) inset}
 #relicList b{display:block;font:400 16px var(--display);color:var(--gold);margin-bottom:4px}
 #relicList span{font-size:11px;line-height:1.35;display:block}
-@media (orientation:portrait){#bossBar{bottom:auto;top:calc(var(--st) + 150px);width:80vw} #crawlTop{top:calc(var(--st) + 62px)}}
+@media (orientation:portrait){#bossBar{bottom:auto;top:calc(var(--st) + 66px + 50px*var(--u));width:80vw} #crawlTop{top:calc(var(--st) + max(62px, 53px*var(--u)))}}
+@media (orientation:landscape){#crawlGoal{max-width:min(620px,calc(100vw - 224px*var(--u)))}}      /* between the stat buttons and the corner */
+@media (min-width:700px) and (min-height:600px) and (orientation:landscape){#crawlGoal{margin-top:9px}}      /* just under the health bar */
+body.bossing #crawlGoal{display:none}          /* the boss bar says it all, and the goal would sit on his face */
+@media (orientation:landscape){#bossBar{width:min(52vw,520px,calc(100vw - 408px*var(--u) - 2*var(--sr)))}}      /* clear of Roll and attack */
 @media (max-height:500px){.crawlgo{margin-top:6px;padding:2px;font-size:15px} #menu .pick button{height:26px} #menu .fine{display:none} #menu claude-share{margin-top:4px}}
 #lockButton.on{border-color:var(--gold);background:#4a3478}
 @media (pointer:coarse){#lockButton{display:none}}
@@ -178,6 +183,11 @@ claude-share{display:flex;justify-content:center;margin-top:8px}
 #menu{justify-content:flex-end;background:linear-gradient(90deg,transparent 35%,rgba(8,5,16,.75))}
 @media (orientation:portrait){#menu{align-items:flex-end;justify-content:center;background:linear-gradient(transparent 35%,rgba(8,5,16,.75))} #menu .card{max-height:64%}}
 @media (max-height:500px){#camSheet .card h2{display:none} #cams button{min-height:28px;padding:3px 2px} .slide input{height:19px} #camSheet .row{padding:4px} #camSheet .rows{margin-top:5px} #practice{padding:2px;font-size:11px} .go{margin-top:6px} .awards span{font-size:10px} .card{padding:8px 16px} h1{font-size:28px;text-shadow:0 3px 0 var(--gold-dark)} #nick{margin-top:8px;padding:4px 8px} .tabs{margin:7px 0 6px} .tabs button{padding:3px} .pane{min-height:128px} #colors{margin-bottom:6px} .pick button{height:24px} .big{margin-top:6px;padding:5px;font-size:20px} .fine{margin-top:8px}}
+/* short screens (small phones): squeeze the menu until both Play and Dungeon crawl show without scrolling */
+@media (max-height:420px){#menu .card{padding:5px 14px} #menu h1{font-size:22px} #menu #nick{margin-top:3px;padding:2px 8px} #menu .tabs{margin:4px 0;padding:3px} #menu .tabs button{padding:1px} #menu .pane{min-height:0} #menu #colors{margin-bottom:3px;gap:5px} #menu #colors button{aspect-ratio:auto;height:22px} #menu #looks{gap:3px} #menu .pick{padding:2px} #menu .pick button{height:21px} #menu #maps{gap:4px} #menu #maps button{min-height:46px;padding:3px} #menu .big{margin-top:4px;padding:3px;font-size:18px} #menu .go{margin-top:4px}}
+@media (max-height:340px){#menu h1{display:none} #menu #maps button small{display:none} #menu #maps button{min-height:34px}}
+@media (orientation:portrait) and (max-height:760px){#menu .card{max-height:82%;padding:8px 14px} #menu h1{font-size:28px} #menu #nick{margin-top:6px;padding:4px 8px} #menu .tabs{margin:6px 0 5px;padding:3px} #menu .tabs button{padding:3px} #menu .pane{min-height:0} #menu #colors{margin-bottom:5px} #menu .pick button{height:24px} #menu #maps button{min-height:50px;padding:5px 3px} #menu .big{margin-top:6px;padding:5px;font-size:20px} #menu .go{margin-top:6px} #menu .fine{display:none} #menu claude-share{margin-top:4px}}
+@media (orientation:portrait) and (max-height:600px){#menu .card{max-height:100%} #menu h1{display:none} #menu #nick{margin-top:0}}
 @media (min-width:700px) and (min-height:600px){#menu .card,.veil .card{zoom:1.25}}
 @media (max-height:370px){.card h1{display:none} #nick{margin-top:0} .pane{min-height:118px} .pick button{height:22px} .fine{margin-top:6px}}
 #status{font:700 11px var(--ui);color:var(--mute);margin-top:10px;font-variant-numeric:tabular-nums}
@@ -197,8 +207,24 @@ claude-share{display:flex;justify-content:center;margin-top:8px}
 body.bossing #speech{bottom:calc(var(--sb) + 8px + 42px*var(--u))}
 body.talking #banner.low{bottom:auto;top:24%}
 @media (max-height:420px){#speech{padding:4px 8px 5px 6px;gap:7px} #speech p{font-size:11px;line-height:1.22} #speech b{font-size:12px} #speech canvas{width:30px;height:30px}}
+/* phones on their side: a slim header leaves the sky and the floor's great sight clear; in a boss fight the talk moves off your goblin */
+@media (orientation:landscape) and (max-height:500px){
+  body.crawl #crawlTop{top:calc(var(--st) + 2px)} body.crawl #crawlFloor{font-size:13px;line-height:1.15} body.crawl #crawlStats{font-size:10px;line-height:1.15}
+  body.crawl #crawlTop .xp{height:3px;margin:0 auto} body.crawl #crawlGoal{font-size:11px;line-height:1.15;margin-top:2px;padding:1px 9px}
+  body.bossing #speech{left:auto;right:calc(var(--sr) + 10px);bottom:auto;top:calc(var(--st) + 54px);transform:none;width:clamp(190px,27vw,250px)}
+  /* small phones have no room between the health bar and the corner buttons: the objective goes just below them */
+  body.crawl #crawlGoal{position:absolute;left:50%;top:54px;transform:translateX(-50%);margin:0;max-width:calc(100vw - 228px - 2 * max(var(--sl), var(--sr)))}
+  #points{gap:3px} #points i{display:inline;margin-left:4px}
+}
+/* wide enough for the place and your lives side by side */
+@media (orientation:landscape) and (max-height:500px) and (min-width:780px){
+  body.crawl #crawlFloor,body.crawl #crawlStats{display:inline-block;vertical-align:baseline;margin:0 4px}
+  body.crawl #crawlGoal{top:23px;max-width:min(620px,calc(100vw - 2 * (228px + max(var(--sl), var(--sr)))))}      /* this wide, it fits in the gap */
+}
 /* tall screens: up top, clear of your goblin in the middle and the controls below */
-@media (orientation:portrait){#speech{bottom:auto;top:calc(var(--st) + 122px*var(--u));width:min(94vw,540px)} body.bossing #speech{bottom:auto;top:calc(var(--st) + 200px)} body.talking #banner.low{top:auto;bottom:calc(var(--sb) + 240px*var(--u))}}
+/* and the level-up buttons sit in a row under the talk, not down the side where they covered it */
+@media (orientation:portrait){#points{left:50%;transform:translateX(-50%);top:calc(var(--st) + 268px*var(--u));width:min(96vw,420px*var(--u));grid-template-columns:repeat(4,1fr)} #points small{grid-column:1/-1;text-align:center} #points button{text-align:center;padding:3px 1px}}
+@media (orientation:portrait){#speech{bottom:auto;top:calc(var(--st) + 178px*var(--u));width:min(94vw,540px)} body.bossing #speech{bottom:auto;top:calc(var(--st) + 66px + 92px*var(--u))} body.bossing #toast{top:56%} body.talking #banner.low{top:auto;bottom:calc(var(--sb) + 240px*var(--u))}}
 body.menu #speech,body.intro #speech{visibility:hidden}
 .floorpick{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:12px;color:var(--mute);text-align:left}
 .floorpick select{flex:1;min-width:0;font:800 14px var(--ui);color:var(--ink);background:var(--edge);border:2px solid var(--line);border-radius:10px;padding:6px 8px;touch-action:auto}
@@ -500,7 +526,7 @@ function followSun(x, y, z, dt) {
   sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 40);
   if ((shadowSweep -= dt) <= 0) {          // scenery added by the world, chests and so on starts casting too
     shadowSweep = 0.6;
-    scene.traverse(o => { if (o.isMesh && !o.castShadow && (o.material === kit.MATS.world || o.material === kit.MATS.body)) o.castShadow = true; });
+    scene.traverse(o => { if (o.isMesh && !o.castShadow && !o.userData.noShadow && (o.material === kit.MATS.world || o.material === kit.MATS.body || o.material === kit.MATS.prop || o.material === kit.MATS.exit)) o.castShadow = true; });
   }
 }
 
@@ -783,10 +809,7 @@ const leafTex = base => tex((g, r) => {
   for (let k = 0; k < 26; k++) speckle(g, r, base.map(v => v + r() * 50 - 20), 24, r() * 13 | 0, r() * 13 | 0, 3, 3);
 }, 71);
 function dissolve(material) {             // kit's see-through, cleared completely: tall arena walls leave no speckle
-  kit.seeThrough(material);
-  const first = material.onBeforeCompile, key = material.customProgramCacheKey;
-  material.onBeforeCompile = (shader, r) => { first(shader, r); shader.fragmentShader = shader.fragmentShader.replace('cut * 0.9 > bayer', 'cut * 1.02 > bayer'); };
-  material.customProgramCacheKey = () => key() + '|full';
+  kit.seeThrough(material, 1.02);
 }
 function outerGround() {                    // follows the rolling ground outward, fading into the distance
   const half = N * T / 2 - 1.4, far = half + 110, b = Builder();
@@ -801,10 +824,11 @@ function outerGround() {                    // follows the rolling ground outwar
     if (x0 >= -half - 0.01 && x1 <= half + 0.01 && z0 >= -half - 0.01 && z1 <= half + 0.01) continue;
     b.quad([x0, y(x0, z1), z1], [x1, y(x1, z1), z1], [x1, y(x1, z0), z0], [x0, y(x0, z0), z0], [0, 1, 0], [worldUV(x0, z1), worldUV(x1, z1), worldUV(x1, z0), worldUV(x0, z0)], shade);
   }
-  return b.mesh(groundTex(theme.pattern, theme.floor));
+  return b.mesh(own(groundTex(theme.pattern, theme.floor)));
 }
+const own = t => (t.userData.own = true, t);     // made for one level only
 function buildLevel(id, def = MAPS[id]) {
-  if (level) { scene.remove(level); level.traverse(o => { if (o.geometry && o.geometry !== cube) o.geometry.dispose(); o.material && o.geometry !== cube && o.material.dispose(); }); }
+  if (level) { scene.remove(level); level.traverse(o => { if (o.geometry && o.geometry !== cube) o.geometry.dispose(); o.material && o.geometry !== cube && o.material.dispose(); if (o.material?.map?.userData.own) o.material.map.dispose(); }); }
   mapId = def.custom ? -1 : id; layout(id, def); theme = def.theme;
   const dress = def.custom ? def.dress : id;
   scene.fog.near = def.custom ? 20 : 16; scene.fog.far = def.custom ? 46 : 34;
@@ -889,8 +913,8 @@ function buildLevel(id, def = MAPS[id]) {
   dressArena(dress, propB);
   if (def.custom && !theme.noOuter && (theme.wallH || theme.leaf || dress === 2 || dress === 'desert')) level.add(outerGround());     // open country carries on past the edge
   if (def.custom) bulbs = null; else stringLights(id);
-  const floorMesh = floorB.mesh(groundTex(theme.pattern, theme.floor));
-  const solids = [propB.mesh(null), wallB.mesh((theme.leaf ? leafTex : brickTex)(theme.brick)), woodB.mesh(woodTex)];
+  const floorMesh = floorB.mesh(own(groundTex(theme.pattern, theme.floor)));
+  const solids = [propB.mesh(null), wallB.mesh(own((theme.leaf ? leafTex : brickTex)(theme.brick))), woodB.mesh(woodTex)];
   for (const m of solids) dissolve(m.material);              // walls and posts in the way dissolve
   if (bulbs) dissolve(bulbs.material);
   level.add(...solids, floorMesh, lavaB.mesh(lavaTex), iceB.mesh(iceTex), deckB.mesh(woodTex), waterB.mesh(waterTex));
@@ -1208,12 +1232,15 @@ function ambience(dt) {                  // each map has its own weather
 }
 const vf = new THREE.Vector3();
 function placeFloats(dt) {
+  const bar = mode === 'crawl' && !$('bossBar').hidden ? $('bossBar').getBoundingClientRect() : null;    // words stay off the boss's name
   for (let i = floats.length - 1; i >= 0; i--) {
     const f = floats[i]; f.t += dt;
     if (f.t > 0.9) { f.el.remove(); floats.splice(i, 1); continue; }
     vf.set(f.x, f.y + f.t * 1.2, f.z).project(camera);
     f.el.style.display = vf.z > 1 ? 'none' : '';
-    f.el.style.left = (vf.x + 1) / 2 * canvas.clientWidth + 'px'; f.el.style.top = (1 - vf.y) / 2 * canvas.clientHeight + 'px';
+    let top = (1 - vf.y) / 2 * canvas.clientHeight;
+    if (bar && top > bar.top - 16 && top < bar.bottom + 16) top = bar.top > canvas.clientHeight / 2 ? bar.top - 16 : bar.bottom + 16;
+    f.el.style.left = (vf.x + 1) / 2 * canvas.clientWidth + 'px'; f.el.style.top = top + 'px';
     f.el.style.opacity = String(Math.min(1, (0.9 - f.t) * 3));
   }
 }
@@ -1484,7 +1511,11 @@ for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.add
 let toastTimer;
 let shakeScale = 1;
 try { shakeScale = Number(localStorage.getItem('lg-shake') ?? 1) || 0; } catch {}
+let bannerUntil = 0, toastLater = 0;
 function toast(msg) {
+  clearTimeout(toastLater);                  // a dungeon banner is up: say it once the banner has gone, not on top of it
+  const wait = bannerUntil - performance.now();
+  if (wait > 0) return void (toastLater = setTimeout(() => { const tint = $('toast').style.color; toast(msg); $('toast').style.color = tint; }, wait + 50));
   if ($('toast')) $('toast').style.color = '';
   const el = $('toast'); el.textContent = msg; el.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 1800);
@@ -2173,7 +2204,7 @@ function netUpdate(dt, now) {
   for (const [peer, o] of remotes) {
     if (!o.bot && !here.has(peer)) { o.goblin.remove(); o.tag.remove(); remotes.delete(peer); continue; }
     const st = o.state;
-    o.visible = !!st && now - o.at < NET.silentMs && (mode === 'crawl') === !!o.c;
+    o.visible = !!st && now - o.at < NET.silentMs && (mode === 'crawl') === !!o.c && !(mode === 'crawl' && crawl.elsewhere(o.c));
     o.tag.hidden = !o.visible || !!(st.flags & (FLAG.dead | FLAG.ghost));
     if (!o.visible) o.goblin.root.visible = o.goblin.shadow.visible = false;
     if (!o.visible) { o.pending.length = 0; o.goblin.root.visible = o.goblin.shadow.visible = false; continue; }
@@ -2513,9 +2544,11 @@ function worldVisuals(dt, time) {
 
 /* ---------- talking to the room ---------- */
 const r2 = v => Math.round(v * 100) / 100;
+// the shield bubble to draw: the spell of safety on the ride off a floor is not shown
+const bubbled = () => me.shield || me.shieldT > 0 && !(mode === 'crawl' && crawl.run.ride);
 function myFlags() {
   return (me.moving ? FLAG.moving : 0) | (me.dodgeT > 0 ? FLAG.dodge : 0) | (me.flat > 0 ? FLAG.flat : 0) | (me.bubble > 0 ? FLAG.bubble : 0)
-    | (me.shrunk > 0 ? FLAG.shrunk : 0) | (me.shield || me.shieldT > 0 ? FLAG.shield : 0) | (me.dead > 0 ? FLAG.dead : 0) | (me.boots > 0 ? FLAG.boots : 0)
+    | (me.shrunk > 0 ? FLAG.shrunk : 0) | (bubbled() ? FLAG.shield : 0) | (me.dead > 0 ? FLAG.dead : 0) | (me.boots > 0 ? FLAG.boots : 0)
     | (me.giant > 0 ? FLAG.giant : 0) | (me.frozen > 0 ? FLAG.frozen : 0) | (me.ghost > 0 ? FLAG.ghost : 0) | (me.formT > 0 ? me.form * FORM_SHIFT : 0);
 }
 function send() {
@@ -2527,17 +2560,18 @@ function send() {
   for (const o of remotes.values()) if (o.t !== null) echo[o.peer] = [o.t, Math.round(now - o.at)];
   const crawling = mode === 'crawl';
   const state = {
-    v: 9, c: crawling ? crawl.pack() : null, n: $('nick').value.trim().slice(0, 12), t: Math.round(now), j: Math.round(now - joinedAt), e: echo, r: G.r,
+    v: 9, c: null, n: $('nick').value.trim().slice(0, 12), t: Math.round(now), j: Math.round(now - joinedAt), e: echo, r: G.r,
     s: [r2(me.x), r2(me.y), r2(me.z), r2(angleDiff(me.face, 0)), myFlags(), r2(me.attackT), weaponId(), Math.round(me.hp), me.color, me.coins, ...look, me.emoteT > 0 ? me.emote : 0, stats.bites, stats.lava, stats.rolls],
     a: myAttacks.filter(a => now - a.born < NET.keepMs).map(a => [a.id, a.w, r2(a.x), r2(a.y), r2(a.z), r2(a.dx), r2(a.dz), Math.round(now - a.born), r2(a.extra)]),
     h: myHits.filter(h => now - h.born < NET.keepMs).map(h => [h.from, h.id]),
     d: myDeaths, k: myKo, dr: myDrop && now - myDrop[5] < 3000 ? myDrop.slice(0, 5) : null,
     q: request ? (request.c ? { c: request.c } : { i: request.i }) : null,
-    g: (crawling ? crawl.isHost() : amHost) ? { r: G.r, m: G.m, intro: Math.round(G.intro), left: Math.round(G.left), over: Math.round(G.over), legend: Math.round(Math.max(0, G.legend)), c: G.c, i: G.i, win: G.win } : null
+    g: (crawling ? crawl.isHost() && !document.hidden : amHost) ? { r: G.r, m: G.m, intro: Math.round(G.intro), left: Math.round(G.left), over: Math.round(G.over), legend: Math.round(Math.max(0, G.legend)), c: G.c, i: G.i, win: G.win } : null
   };
-  if (crawling) {                          // the room carries at most 4 KiB: drop the least vital first
-    const c = state.c, trim = [() => c.bo?.splice(0, Math.ceil(c.bo.length / 2)), () => state.a.splice(0, Math.ceil(state.a.length / 2)), () => c.bo?.splice(0), () => c.w?.splice(0, Math.ceil(c.w.length / 2)), () => c.m?.splice(16), () => state.g?.i.splice(8), () => c.m?.splice(10)];
-    for (let i = 0; i < trim.length && JSON.stringify(state).length > 3900; i++) trim[i]();
+  if (crawling) {                          // the room carries at most 4 KiB: the dungeon packs into what is left
+    state.c = crawl.pack(Math.max(1800, 3900 - JSON.stringify(state).length));
+    const trim = [() => state.a.splice(0, Math.ceil(state.a.length / 2)), () => state.c.hit?.splice(0, 8), () => { if (state.g) state.g.i = state.g.i.slice(-12); }, () => { if (state.g) state.g.i = state.g.i.slice(-6); }];
+    for (let i = 0; i < trim.length && JSON.stringify(state).length > 3950; i++) trim[i]();
   }
   room.presence(state).catch(() => {});
 }
@@ -2578,7 +2612,7 @@ function placeTags(lead) {
 const wantDist = () => view().dist * cam.zoom * (shiftLock ? 0.78 : 1) * (mode === 'crawl' && cam.mode === 0 ? crawl.pull() : 1) * bossZoom();
 function bossZoom() {                      // step back further the further away the boss is
   const b = mode === 'crawl' && crawl ? crawl.lock() : null;
-  return b ? 1.45 + Math.min(0.4, Math.max(0, Math.hypot(b.x - me.x, b.z - me.z) - 8) / 30) : 1;
+  return b && !b.custom ? 1.45 + Math.min(0.4, Math.max(0, Math.hypot(b.x - me.x, b.z - me.z) - 8) / 30) : 1;
 }
 let dragged = 0;                          // while you are turning by hand, the boss camera leaves you alone
 const focus = { x: 0, y: 0, z: 0 };
@@ -2594,10 +2628,10 @@ function onScreen(p, x, low = camera.aspect < 1 ? -0.4 : -0.5, high = 0.5) {    
 }
 const playerPoint = out => out.set(me.x, me.y + (me.formT > 0 ? 1.1 : me.shrunk > 0 ? 0.4 : 0.75), me.z);
 function lookFrom(target) { camera.lookAt(target); camera.updateMatrixWorld(); }
-function keepInFrame(target) {             // swing the aim toward the player just far enough
+function keepInFrame(target, low) {        // swing the aim toward the player just far enough
   const p = playerPoint(mid);
   lookFrom(target);
-  if (onScreen(p)) return;
+  if (onScreen(p, undefined, low)) return;
   // aim along the blend of the two directions, so it works however far behind or beside the player is
   toA.copy(target).sub(camera.position).normalize(); toB.copy(p).sub(camera.position);
   const far = toB.length(); toB.normalize();
@@ -2605,7 +2639,7 @@ function keepInFrame(target) {             // swing the aim toward the player ju
   for (let n = 0; n < 12; n++) {
     const k = (lo + hi) / 2;
     lookFrom(aimAt.copy(toA).lerp(toB, k).normalize().multiplyScalar(far).add(camera.position));
-    if (onScreen(p)) hi = k; else lo = k;
+    if (onScreen(p, undefined, low)) hi = k; else lo = k;
   }
   lookFrom(aimAt.copy(toA).lerp(toB, hi).normalize().multiplyScalar(far).add(camera.position));
 }
@@ -2630,17 +2664,26 @@ function frameShot() {                     // boss entrances and deaths: back th
   seeOther = true;
   keepInFrame(aimAt);                       // if both cannot fit, the goblin wins
 }
+// the last boss's entrance keeps its own pan, but is always filmed from behind and above your goblin
+function filmFromBehind() {
+  camera.getWorldDirection(flatBack);
+  aimAt.copy(camera.position).addScaledVector(flatBack, 24);
+  camera.position.z = Math.max(camera.position.z, me.z + 9); camera.position.y = Math.max(camera.position.y, me.y + 4.5);
+  keepInFrame(aimAt, -0.3);                  // higher than usual: his welcome speech sits along the bottom
+}
 function updateCamera(dt, snap) {
   seeOther = false;
-  if (mode === 'crawl' && crawl.cameraShot(camera)) { frameShot(); camDist = camera.position.distanceTo(playerPoint(mid)); return; }
+  if (mode === 'crawl' && crawl.cameraShot(camera)) { if (crawl.run.boss?.custom && crawl.run.boss.intro > .5) filmFromBehind(); else frameShot(); camDist = camera.position.distanceTo(playerPoint(mid)); return; }
   // the camera trails the goblin a little and peeks toward where you are heading
   const boss = mode === 'crawl' ? crawl.lock() : null;
-  if (boss && !firstPerson() && !shiftLock && performance.now() - dragged > 2500) {      // turn to keep the boss ahead of you
+  const big = mode === 'crawl' && !firstPerson() ? crawl.bossCam() : null;     // the last boss brings his own framing
+  if (big) { if (!shiftLock && performance.now() - dragged > 2500) yawGoal += angleDiff(0, yawGoal) * Math.min(1, dt * 2.5); }
+  else if (boss && !firstPerson() && !shiftLock && performance.now() - dragged > 2500) {      // turn to keep the boss ahead of you
     const face = Math.atan2(me.x - boss.x, me.z - boss.z);
     if (Math.hypot(me.x - boss.x, me.z - boss.z) > 2.5) yawGoal += angleDiff(face, yawGoal) * Math.min(1, dt * 1.8);
   }
   const toward = d => Math.max(-3.2, Math.min(3.2, d * 0.35));              // lean toward a boss without leaving you behind
-  const goalX = me.x + me.vx * 0.16 + (boss ? toward(boss.x - me.x) : 0), goalZ = me.z + me.vz * 0.16 + (boss ? toward(boss.z - me.z) : 0);
+  const goalX = me.x + me.vx * 0.16 + (boss && !big ? toward(boss.x - me.x) : 0), goalZ = me.z + me.vz * 0.16 + (boss && !big ? toward(boss.z - me.z) : 0);
   if (snap || Math.hypot(goalX - focus.x, goalZ - focus.z) > 9) { focus.x = goalX; focus.y = me.y; focus.z = goalZ; }
   const q = 1 - Math.exp(-11 * dt);
   focus.x += (goalX - focus.x) * q; focus.z += (goalZ - focus.z) * q; focus.y += (me.y - focus.y) * (1 - Math.exp(-7 * dt));
@@ -2651,15 +2694,17 @@ function updateCamera(dt, snap) {
     camDist = 0; return;
   }
   const tx = focus.x, ty = focus.y + 1.25, tz = focus.z;
-  const vista = mode === 'crawl' && cam.mode === 0 ? crawl.tilt() : 0;            // look out to the horizon in wide places
-  const pitch = Math.max(0.12, Math.min(1.52, view().pitch + cam.tilt + vista));
+  const vista = mode === 'crawl' && cam.mode === 0 ? crawl.tilt(camera.aspect) : 0;            // look out to the horizon in wide places
+  // a tall boss pokes out of a short, wide screen: film him flatter and from a little further off
+  const squat = boss && !big && cam.mode === 0 ? Math.max(0, Math.min(1, (camera.aspect - 1.2) / 0.6)) : 0;
+  const pitch = Math.max(0.12, Math.min(1.52, (big ? big.pitch : view().pitch + vista - 0.22 * squat) + cam.tilt)), want = big ? big.dist * cam.zoom : wantDist() * (1 + 0.18 * squat);
   camPitch += (pitch - camPitch) * (snap ? 1 : Math.min(1, dt * 12));
-  camDist = snap || !camDist ? wantDist() : camDist + (wantDist() - camDist) * Math.min(1, dt * 4);
+  camDist = snap || !camDist ? want : camDist + (want - camDist) * Math.min(1, dt * 4);
   camera.position.set(tx + Math.sin(camYaw) * Math.cos(camPitch) * camDist, ty + Math.sin(camPitch) * camDist, tz + Math.cos(camYaw) * Math.cos(camPitch) * camDist);
   const lead = CFG.camera.lead * Math.min(1.3, camDist / CFG.camera.dist) * (view().pitch > 1.3 ? 0.2 : 1);
-  const lift = mode === 'crawl' && cam.mode === 0 ? crawl.lift() : 0;
+  const lift = big ? big.lift : mode === 'crawl' && cam.mode === 0 ? crawl.lift(camera.aspect) : 0;
   aimAt.set(tx - Math.sin(camYaw) * lead, ty - 0.3 + lift, tz - Math.cos(camYaw) * lead);
-  const side = (shiftLock ? 1.1 : view().side) ?? 0;          // over the shoulder
+  const side = (big ? 0 : shiftLock ? 1.1 : view().side) ?? 0;          // over the shoulder
   if (side) { const sx = Math.cos(camYaw) * side, sz = -Math.sin(camYaw) * side; camera.position.x += sx; camera.position.z += sz; aimAt.x += sx; aimAt.z += sz; }
   // never under rising ground
   camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 0.9);
@@ -2845,12 +2890,18 @@ function g_restore() { scene.background = sky; sky.set(theme.sky); }
 const sky = new THREE.Color();
 
 /* ---------- talking: lines queue up, type themselves out, and a tap skips ahead ---------- */
-const speech = { queue: [], line: null, t: 0, shown: -1 };
-function say(speaker, text, color = '#ffc83d') {
-  speech.queue.push({ speaker: String(speaker ?? ''), text: String(text ?? ''), color });
-  if (speech.queue.length > 8) speech.queue.shift();
+const speech = { queue: [], line: null, t: 0, shown: -1, clock: 0 };
+function say(speaker, text, color = '#ffc83d', first, ttl) {     // first: what to do now, ahead of the chatter still waiting. ttl: seconds it may wait before it is old news
+  const line = { speaker: String(speaker ?? ''), text: String(text ?? ''), color, first, until: ttl ? speech.clock + ttl : Infinity }, at = first ? speech.queue.findIndex(l => !l.first) : -1;
+  if (at < 0) speech.queue.push(line); else speech.queue.splice(at, 0, line);
+  if (speech.queue.length > 8) speech.queue.splice(Math.max(0, speech.queue.findIndex(l => !l.first)), 1);
 }
 function hush() { speech.queue.length = 0; speech.line = null; $('speech').hidden = true; document.body.classList.remove('talking'); }
+function unsay(keep) {                   // the job they were about is over: drop the lines that are not worth hearing now
+  speech.queue = speech.queue.filter(l => keep(l.text));
+  if (speech.line && !keep(speech.line.text)) speech.line = null;
+  if (!speech.line && !speech.queue.length) hush();
+}
 function portrait(speaker, color) {             // a little pixel goblin in the speaker's colour
   const g = $('speech').firstElementChild.getContext('2d'), seed = [...speaker].reduce((n, c) => n * 31 + c.charCodeAt(0) | 0, 7) >>> 0;
   const px = (c, x, y, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
@@ -2868,8 +2919,10 @@ function portrait(speaker, color) {             // a little pixel goblin in the 
 function stepSpeech(dt) {
   const box = $('speech'), [face, body] = box.children, [name, words] = body.children;
   document.body.classList.toggle('bossing', !$('bossBar').hidden);
+  speech.clock += dt;
   if (!speech.line) {
-    if (!speech.queue.length) return;
+    while (speech.queue[0]?.until < speech.clock) speech.queue.shift();
+    if (!speech.queue.length) { if (!box.hidden) hush(); return; }
     speech.line = speech.queue.shift(); speech.t = 0; speech.shown = -1;
     box.hidden = false; box.style.setProperty('--c', speech.line.color); name.textContent = speech.line.speaker;
     portrait(speech.line.speaker, speech.line.color); document.body.classList.add('talking');
@@ -2898,7 +2951,7 @@ $('speech').addEventListener('pointerdown', e => {
 const taken = new Map();
 function partyLoot(now) {                  // whoever runs the dungeon also referees chests and pickups
   if (!crawl.isHost()) {
-    const host = [...remotes.values()].find(o => o.visible && o.c && o.g), g = host && readG(host.g);
+    const host = remotes.get(crawl.hostPeer()), g = host?.visible && host.g && readG(host.g);
     if (g && host.g !== hostOnly.seen) { hostOnly.seen = host.g; G = structuredClone(g); }
     return;
   }
@@ -2910,8 +2963,12 @@ function partyLoot(now) {                  // whoever runs the dungeon also refe
       const k = q.c[0], c = G.c[k];
       if (c[1] === 0 && c[2] === q.c[1] && Math.hypot(CHESTS[k].x - a.x, CHESTS[k].z - a.z) < 2.8) {
         c[1] = 1; c[3] = a.peer; c[4] = Math.random() < 0.08 ? 1 : 0;
-        const floor = crawl.run.floor, party = askers.length;
-        const forever = crawl.run.forever, arms = forever ? (Math.random() < 0.3 + c[0] * 0.2 ? [lootWeapon(floor + c[0])] : [43, 43]) : [lootWeapon(floor + c[0] * 2), ...(party > 1 ? [lootWeapon(floor + c[0])] : [])];
+        const floor = crawl.run.floor, party = askers.length, src = c[0] ? 'big' : 'mob';
+        // the first weapon of a run is a sure thing: a common one for every goblin, in either loot mode
+        const arms = floor === 1 && !crawl.run.armed ? askers.map(() => lootWeapon(floor, 'starter'))
+          : crawl.run.forever ? (Math.random() < (c[0] ? 1 : 0.6) ? [lootWeapon(floor, src)] : [43, 43])
+            : [lootWeapon(floor, src), ...(party > 1 ? [lootWeapon(floor, 'mob')] : [])];
+        crawl.run.armed = true;
         scatter(CHESTS[k].x, CHESTS[k].z, [...arms, Math.random() < 0.6 ? 40 : [41, 42, 44][Math.random() * 3 | 0], 43, 43]);
       }
     }
@@ -2919,12 +2976,31 @@ function partyLoot(now) {                  // whoever runs the dungeon also refe
   }
   G.i = G.i.filter(i => !i[4] || now - (taken.get(i[0]) ?? 0) < 1500);
 }
-function lootWeapon(floor) {             // deeper floors roll rarer weapons
-  const rank = Math.max(1, Math.min(5, Math.floor(floor * 0.45 + Math.random() * 2.2)));
+/* LOOT: what the dungeon drops (arena chests use lootFor instead). Rarity is rolled from a table, never worked out from
+   the floor number. Weights per rank from Common upwards, for floors 1-2, 3-4, 5-6 and 7 and deeper. */
+const LOOT = {
+  mob: [[64, 30, 5.5, .5], [44, 38, 15, 2.9, .1], [32, 38, 22, 7.75, .2, .05], [24, 36, 28, 11.4, .5, .1]],            // ordinary chests and monsters
+  big: [[30, 46, 21, 3], [16, 42, 33, 8.8, .2], [10, 36, 39, 14.5, .4, .1], [6, 30, 43, 20.15, .7, .15]],              // big chests and elites
+  champion: [[0, 0, 90, 10], [0, 0, 80, 19.4, .6], [0, 0, 70, 28.7, 1.2, .1], [0, 0, 60, 37.7, 2, .3]]                 // champions, bosses, the vault, prizes
+};
+const lootSeen = new Map(); let lootClock = 0;
+function lootOfRank(rank) {              // picks from the half of that rank seen longest ago, so the same ones do not keep turning up
   const pool = WEAPONS.map((w, i) => i).filter(i => i && !WEAPONS[i].hidden && WEAPONS[i].rarity === rank);
-  if (Math.random() < 0.004) return 30;                      // the one everyone dreams of
-  return pool[Math.random() * pool.length | 0];
+  const seen = i => lootSeen.get(i) ?? 0;
+  pool.sort((a, b) => seen(a) - seen(b) || Math.random() - .5);
+  const id = pool[Math.random() * Math.ceil(pool.length / 2) | 0];
+  lootSeen.set(id, ++lootClock);
+  return id;
 }
+function lootWeapon(floor, source = 'mob') {
+  if (source === 'starter') return lootOfRank(0);
+  if (source === 'champion' && floor >= 7 && Math.random() < .0005) return 30;      // the one everyone dreams of
+  const odds = LOOT[source][Math.max(0, Math.min(3, Math.floor((floor - 1) / 2)))];
+  let roll = Math.random() * odds.reduce((a, b) => a + b, 0), rank = 0;
+  while (rank < odds.length - 1 && roll >= odds[rank]) roll -= odds[rank++];
+  return lootOfRank(rank);
+}
+/* LOOT END */
 function resetChestViews() { for (const v of chestViews) v.key = ''; }
 function dropEverything() {
   for (const key of [...shots.keys()]) dropShot(key);
@@ -2935,21 +3011,21 @@ const attempt = (what, make, fallback) => { try { return make() ?? fallback; } c
 const world = attempt('world', () => worldMod.createWorld?.(THREE, scene, kit, { emit, fx: vfx, toWorld }));
 const critters = attempt('critters', () => ({ ...crittersA.createCrittersA?.(THREE, kit), ...crittersB.createCrittersB?.(THREE, kit) }), {});
 const crawlApi = {
-  kit, world, rigs: bestiary.rigs, critters, say, hush,
+  kit, world, rigs: bestiary.rigs, critters, say, hush, unsay,
   setSolid: (i, j, v) => { if (wall[i]?.[j] !== undefined) wall[i][j] = !!v; },     // gates open and close
   setSpawn: ([i, j]) => { SPAWNS = [[i, j]]; },
   THREE, scene, me, blocks, fx: vfx, weapons: WEAPONS, emit, ring, boom, floatText, toast, flash, tone, hurt, hitStop, callout, route, inSight, $, music,
-  shake: v => shake = Math.max(shake, v), toWorld, toCell, solid, heightAt, hazardAt, lootWeapon,
+  shake: v => shake = Math.max(shake, v), toWorld, toCell, solid, heightAt, hazardAt, lootWeapon, lootOfRank,
   drop: (x, z, kinds) => scatter(x, z, kinds),
-  banner: (title, sub, color) => { banner(title, sub, color); $('banner').classList.add('low'); clearTimeout(crawlApi.timer); crawlApi.timer = setTimeout(() => { $('banner').classList.remove('low'); if (!show) $('banner').hidden = true; }, 2600); },
+  banner: (title, sub, color) => { banner(title, sub, color); bannerUntil = performance.now() + 2600; $('toast').classList.remove('on'); $('banner').classList.add('low'); clearTimeout(crawlApi.timer); crawlApi.timer = setTimeout(() => { $('banner').classList.remove('low'); if (!show) $('banner').hidden = true; }, 2600); },
   loadLevel: (def, size) => { N = size; dropEverything(); buildLevel(-1, def); CHESTS.forEach((c, k) => { const [i, j] = def.chests[k]; Object.assign(c, { x: toWorld(i), z: toWorld(j), y: heightAt(toWorld(i), toWorld(j)) }); }); resetChestViews(); },
-  mates: () => [...remotes.values()].filter(o => o.visible && o.c).map(o => ({ peer: o.peer, age: o.c.a, x: o.state.x, y: o.state.y, z: o.state.z, alive: !(o.state.flags & (FLAG.dead | FLAG.ghost)), emote: o.state.emote, lives: o.c.lv, picked: o.c.pk, c: o.c })),
+  mates: () => [...remotes.values()].filter(o => o.visible && o.c).map(o => ({ peer: o.peer, age: o.c.a, x: o.state.x, y: o.state.y, z: o.state.z, alive: !(o.state.flags & (FLAG.dead | FLAG.ghost)), emote: o.state.emote, busy: !!o.swingFrom && performance.now() - o.swingFrom < 400, lives: o.c.lv, picked: o.c.pk, c: o.c })),
   myPeer: () => myPeer, boomsOf: peer => peer === myPeer ? crawl.has('boom') : remotes.get(peer)?.c?.boom ?? 0,
   closeOffer: () => $('relics').hidden = true,
   give: kind => take(kind),
   horizon: open => { camera.far = open ? 320 : 60; camera.updateProjectionMatrix(); if (open) { scene.fog.near = 34; scene.fog.far = 100; } },
   awaken: () => { look[3] = SKINS.length - 1; saveLook(); },
-  setChests: n => { G = { r: G.r + 1, m: G.m, intro: 0, left: RULES.round, over: 0, legend: RULES.legendEvery, c: CHESTS.map((c, k) => [Math.random() < 0.3 ? 1 : 0, k < n ? 0 : 1, 0, '', 0]), i: [], win: '' }; },
+  setChests: (n, floor) => { G = { r: G.r + 1, m: G.m, intro: 0, left: RULES.round, over: 0, legend: RULES.legendEvery, c: CHESTS.map((c, k) => [Math.random() < 0.3 && !(floor === 1 && k === 5) ? 1 : 0, k < n ? 0 : 1, 0, '', 0]), i: [], win: '' }; },
   place: ([i, j], [ei, ej]) => { me.x = toWorld(i); me.z = toWorld(j); me.y = heightAt(me.x, me.z); me.shieldT = 3; yawGoal = camYaw = Math.atan2(i - ei, j - ej); me.face = angleDiff(camYaw + Math.PI, 0); updateCamera(0, true); },
   offer: (title, options, done, hint) => {
     $('relicTitle').textContent = title; attackHeld = false; $('relicHint').textContent = hint ?? 'Choose a relic to keep for the rest of this run.';
@@ -2971,7 +3047,7 @@ function enterCrawl(join) {
   document.body.classList.add('crawl');
   me.slots = [{ w: 0 }, null]; me.cur = 0; me.coins = 0; got.clear();
   hush(); crawl.start(join, foreverMode, join ? '' : $('floorPick').value); send();
-  if (crawl.run.forever) setTimeout(() => toast('Forever mode: weapons are rare, but they never break'), 2400);
+  if (crawl.run.forever) setTimeout(() => toast('Forever mode: fewer weapons, but they never break'), 2400);
 }
 /* ---------- the lobby: gather your party before going down ---------- */
 for (const realm of world?.REALMS ?? []) $('floorPick').append(new Option(realm.name, realm.key));
@@ -3003,12 +3079,12 @@ function closeLobby() {
 function refreshLobby() {
   if (!lobby) return;
   const mates = lobbyMates(), mine = performance.now() - lobby.since;
-  const waiting = mates.filter(m => m.c.st === 'lobby'), inside = mates.filter(m => m.c.st === 'run' && int(m.c.seed, 1, 1e7) && int(m.c.floor, 1, 99));
+  const waiting = mates.filter(m => m.c.st === 'lobby'), inside = mates.filter(m => m.c.st === 'run' && !m.c.ov && int(m.c.seed, 1, 1e7) && int(m.c.floor, 1, 99));     // a finished run cannot be joined
   const running = inside.sort((a, b) => b.c.a - a.c.a)[0];
   if (running && running.c.a + 700 < mine) return enterCrawl(running.c);      // the party set off while you were waiting here
   const leader = !running && waiting.every(m => mine > m.c.a + 300 || (Math.abs(mine - m.c.a) <= 300 && myPeer < m.peer));
   const rows = [{ name: ($('nick').value.trim() || 'You') + ' (you)', color: me.color, note: leader ? 'Leader' : 'Ready' },
-    ...mates.map(m => ({ name: m.name, color: m.color, note: m.c.st === 'run' ? 'Floor ' + m.c.floor : 'Ready' }))];
+    ...mates.map(m => ({ name: m.name, color: m.color, note: m.c.st !== 'run' ? 'Ready' : m.c.ov ? 'Finished' : 'Floor ' + m.c.floor }))];
   const shown = JSON.stringify([rows, leader, !!running, !!room, foreverMode]);
   if (shown === lobby.shown) return;
   lobby.shown = shown;
@@ -3018,14 +3094,15 @@ function refreshLobby() {
   }));
   $('lobbyHint').textContent = !room ? 'Multiplayer is not available here, so this will be a solo run.'
     : running ? `A run is under way on floor ${running.c.floor}.`
-      : mates.length ? (leader ? 'Press Start when everyone is in.' : 'Waiting for the leader to start.')
+      : waiting.length ? (leader ? 'Press Start when everyone is in.' : 'Waiting for the leader to start.')
+      : mates.length ? 'The others are still on their finish screen. Start, and they can join.'
         : 'Ask your brother to tap Dungeon crawl on his device. Or start alone.';
   $('lobbyStart').hidden = !leader && !running;
-  $('lobbyStart').textContent = running ? 'Join the run' : mates.length ? `Start with ${mates.length + 1} goblins` : 'Start alone';
+  $('lobbyStart').textContent = running ? 'Join the run' : waiting.length ? `Start with ${waiting.length + 1} goblins` : 'Start alone';
   $('lobbyStart').onclick = () => enterCrawl(running?.c);
   $('lootMode').hidden = !leader || !!running;
   $('floorRow').hidden = !leader || !!running || !world;
-  $('lootMode').textContent = foreverMode ? 'Loot: forever weapons (rare finds, never break)' : 'Loot: normal (plenty, but they break)';
+  $('lootMode').textContent = foreverMode ? 'Loot: forever weapons (fewer finds, never break)' : 'Loot: normal (plenty, but they break)';
   $('lootMode').onclick = () => { foreverMode = !foreverMode; lobby.shown = ''; try { localStorage.setItem('lg-forever', foreverMode ? '1' : ''); } catch {} refreshLobby(); };
 }
 function leaveCrawl() {
@@ -3576,7 +3653,7 @@ function hud(list) {
     });
   }
   hide('respawn', !(me.dead > 0));
-  if (me.dead > 0) text('respawn', `Knocked out! ${Math.ceil(me.dead)}`);
+  if (me.dead > 0) text('respawn', me.dead > 100 ? 'Watching until the next floor' : `Knocked out! ${Math.ceil(me.dead)}`);
 }
 const hand = new THREE.Group(); scene.add(camera); camera.add(hand);
 let handId = -1;
@@ -3596,17 +3673,27 @@ function preview(time) {
   camera.position.set(0, y + 1.7, wide ? 3.4 : 4.4); camera.lookAt(0, y + 0.85, 0);
   camera.setViewOffset(W, H, wide ? W * 0.24 : 0, wide ? 0 : H * 0.27, W, H);
 }
+// the ride off a dungeon floor: every goblin does the same stunt, drawn over its usual pose
+function rideGoblin(g, r) {
+  if (!r) { if (g.rode) { g.rode = false; g.root.rotation.set(0, g.root.rotation.y, 0); g.root.rotation.order = 'XYZ'; } return; }
+  g.rode = true;
+  g.root.position.set(r.x, r.y, r.z); g.root.rotation.order = 'YXZ'; g.root.rotation.set(r.flip, Math.PI + r.spin, 0); g.root.scale.multiplyScalar(r.scale);
+  g.root.visible = !r.hide; g.shadow.visible = false;
+}
 function draw(time, dt) {
   const list = scores(), lead = list[0].kos > 0 ? list[0].peer : null;
   worldVisuals(dt, time);
   if (show && started) versus(time);
-  pose(goblin, { ...me, w: weaponId(), look, swingT: me.castT, swingW: me.castW, seed: me.castN, roll: me.dodgeT > 0 ? CFG.dodge.time - me.dodgeT : 0, flat: me.flat > 0, bubble: me.bubble > 0, shrunk: me.shrunk > 0, shield: me.shield || me.shieldT > 0, dead: me.dead > 0, form: me.formT > 0 ? me.form : 0, giant: me.giant > 0, frozen: me.frozen > 0, ghost: me.ghost > 0, emote: me.emoteT > 0 ? me.emote : 0, crown: lead === myPeer }, time);
+  pose(goblin, { ...me, w: weaponId(), look, swingT: me.castT, swingW: me.castW, seed: me.castN, roll: me.dodgeT > 0 ? CFG.dodge.time - me.dodgeT : 0, flat: me.flat > 0, bubble: me.bubble > 0, shrunk: me.shrunk > 0, shield: bubbled(), dead: me.dead > 0, form: me.formT > 0 ? me.form : 0, giant: me.giant > 0, frozen: me.frozen > 0, ghost: me.ghost > 0, emote: me.emoteT > 0 ? me.emote : 0, crown: lead === myPeer }, time);
   if (camDist <= 0.9 && started && !show) goblin.root.visible = false;
+  const ride = mode === 'crawl' ? crawl.ridePose() : null;
+  rideGoblin(goblin, ride);
   handView(time);
   const now = performance.now();
   for (const o of remotes.values()) if (o.visible) {
     const swingT = o.swingFrom ? (now - o.swingFrom) / 1000 : -1;
     pose(o.goblin, { ...o, ...flagsToPose(o.state.flags), emote: o.state.emote, hideGhost: Math.hypot(o.x - me.x, o.z - me.z) > 2.6, w: o.state.w, look: o.state.look, swingT, seed: o.swingN, crown: lead === o.peer }, time);
+    rideGoblin(o.goblin, ride && crawl.ridePose(o.peer)); if (ride) o.tag.hidden = true;
   }
   document.body.classList.toggle('menu', !started);
   document.body.classList.toggle('intro', !!show);

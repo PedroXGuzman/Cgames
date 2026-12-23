@@ -15,6 +15,14 @@ const HALF = 13, STEP = 1.2, HERO_Z = -68;          // arena half width in cells
 const BANDS = [[40, 56], [22, 37], [5, 19]];
 const MOTIF_ROWS = [[43, 53], [25, 34], [8, 16]], NOOK_ROWS = [48, 29, 12];
 const SEA = { lighthouse: '#16426a' };
+const DROP = 3.4;                                           // every sight stands in the low ground past the north wall, which buys height on screen
+const SIGHT = {                                             // per floor: [size, how much further it settles into its terrace]
+  sleeper: [.62, .3], birthday: [.62, 0], clock: [.52, .5], leviathan: [.54, .5], cathedral: [.43, .5], rave: [.57, 1.5], chess: [.55, 0],
+  toybox: [.56, 1.5], library: [.75, 0], lighthouse: [.62, 8], moon: [.52, 1], blades: [.55, 9], titanwalk: [.5, 6], choco: [.55, 0],
+  charge: [.43, .5], hoard: [.56, 1], hourglass: [.49, .3], eyes: [.43, 1.5], kites: [.45, 1], boneyard: [.6, 1], anvil: [.52, 0],
+  jelly: [.54, 3], carnival: [.43, 1], origami: [.66, 4.5], kitchen: [.56, 0], mirror: [.5, .5], hive: [.53, .5], railway: [.46, 4],
+  wedding: [.49, 0], shrine: [.45, 1.5], pinball: [.52, 2], mammoth: [.58, 1.5], stairs: [.43, 1], seed: [.46, 1.5], volcano: [.52, 0]
+};
 
 function realmOf(S) {
   return {
@@ -547,6 +555,7 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
   let root = null, T = 0, ground = () => 0, L = null, S = null;
   const animated = [], emitters = [], gates = [], beacons = [], sockets = [];
   let vaultLid = null, vaultAt = null, exitLight = null, camp = null;
+  let loom = null, inSight = false, zooming = false;          // the sight swells while you are far from it (see loomOver)
   const shared = new Set(Object.values(kit.MATS));
   const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
   const clone = (mat, o) => { const m = mat.clone(); m.onBeforeCompile = mat.onBeforeCompile; m.customProgramCacheKey = mat.customProgramCacheKey; Object.assign(m, o); return m; };
@@ -623,12 +632,28 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
   }
 
   /* ---------- emitters (fire, smoke, sparks): only the ones in view spend particles ---------- */
-  const emitter = (x, y, z, rate, life, fn) => emitters.push({ x, y, z, rate, life, fn });
-  const fire = (x, y, z, colors, big = 1) => emitter(x, y, z, 9 * Math.min(2.5, .4 + big * .6), .6, () => emit(x + rand(-.14, .14) * big, y, z + rand(-.14, .14) * big, one(colors), { n: 1, speed: .2 * big, up: 1.3 + big * .25, g: -1.4, life: .5 + big * .05, size: .1 + .07 * Math.min(8, big) }));
-  const smoke = (x, y, z, colors, rate = 2) => emitter(x, y, z, rate, 2.6, () => emit(x + rand(-.25, .25), y, z + rand(-.25, .25), one(colors), { n: 1, speed: .25, up: 1.1, g: -.5, life: 2.6, size: .22 + rate * .07 }));
-  const sparkle = (x, y, z, spread, colors, rate, up = .4) => emitter(x, y, z, Math.min(30, rate), 1.3, () => emit(x + rand(-spread, spread), y + rand(-spread, spread) * .4, z + rand(-spread, spread) * .4, one(colors), { n: 1, speed: .2, up, g: 0, life: up < -3 ? .9 : 1.4, size: .11 + Math.min(.12, spread * .012) }));
-  const drip = (x, y, z, color) => emitter(x, y, z, .9, .9, () => emit(x, y, z, color, { n: 1, speed: 0, up: 0, g: 9, life: .8, size: .2 }));
+  const emitter = (x, y, z, rate, life, fn) => emitters.push({ x, y, z, rate, life, fn, sight: inSight });
+  // where a point of the sight is just now: it grows about its own footing
+  const zoomed = (x, y, z) => loom ? [loom.ax + (x - loom.ax) * loom.k, loom.ay + (y - loom.ay) * loom.k + loom.lift, loom.az + (z - loom.az) * loom.k] : [x, y, z];
+  const spark = (x, y, z, colors, o) => zooming ? emit(...zoomed(x, y, z), colors, o) : emit(x, y, z, colors, o);
+  const fire = (x, y, z, colors, big = 1) => emitter(x, y, z, 9 * Math.min(2.5, .4 + big * .6), .6, () => spark(x + rand(-.14, .14) * big, y, z + rand(-.14, .14) * big, one(colors), { n: 1, speed: .2 * big, up: 1.3 + big * .25, g: -1.4, life: .5 + big * .05, size: .1 + .07 * Math.min(8, big) }));
+  const smoke = (x, y, z, colors, rate = 2) => emitter(x, y, z, rate, 2.6, () => spark(x + rand(-.25, .25), y, z + rand(-.25, .25), one(colors), { n: 1, speed: .25, up: 1.1, g: -.5, life: 2.6, size: .22 + rate * .07 }));
+  const sparkle = (x, y, z, spread, colors, rate, up = .4) => emitter(x, y, z, Math.min(30, rate), 1.3, () => spark(x + rand(-spread, spread), y + rand(-spread, spread) * .4, z + rand(-spread, spread) * .4, one(colors), { n: 1, speed: .2, up, g: 0, life: up < -3 ? .9 : 1.4, size: .11 + Math.min(.12, spread * .012) }));
+  const drip = (x, y, z, color) => emitter(x, y, z, .9, .9, () => spark(x, y, z, color, { n: 1, speed: 0, up: 0, g: 9, life: .8, size: .2 }));
   const burst = (x, y, z, colors, count, speed = 5, up = 3) => emit(x, y, z, colors, { n: count, speed, up, life: 1, size: count > 1 ? .26 : .5 });
+
+  function merge(list) {                                       // several block geometries into one draw call
+    const geo = new THREE.BufferGeometry();
+    for (const name of Object.keys(list[0].attributes)) {
+      const data = new Float32Array(list.reduce((n, g) => n + g.attributes[name].array.length, 0));
+      let at = 0;
+      for (const g of list) { data.set(g.attributes[name].array, at); at += g.attributes[name].array.length; }
+      geo.setAttribute(name, new THREE.BufferAttribute(data, list[0].attributes[name].itemSize));
+    }
+    for (const g of list) g.dispose();
+    geo.computeBoundingSphere();
+    return geo;
+  }
 
   /* ---------- building ---------- */
   function build(layout, realm, R) {
@@ -653,8 +678,15 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
         box: (x, y, z, w, h, d, c, kind = 'plain', ry = 0, rx = 0, rz = 0) => lit(z).box(x, y, z, w, h, d, layer.tint ? layer.tint(c) : c, kind, rx, ry, rz),
         glow: (x, y, z, w, h, d, c, ry = 0, rx = 0, rz = 0) => lamp(z).box(x, y, z, w, h, d, c, 'plain', rx, ry, rz)
       });
+      // a shrunken sight draws its particles where its blocks ended up
+      const m = layer.map, k = m?.s ?? 1, P = (x, y, z) => m ? [x * k + m.x, y * k + m.y, z * k + m.z] : [x, y, z];
       const extra = {
-        R, rr, pick, fire, smoke, sparkle, drip, burst,
+        R, rr, pick,
+        fire: (x, y, z, colors, big = 1) => fire(...P(x, y, z), colors, big * Math.max(.6, k)),
+        smoke: (x, y, z, colors, rate) => smoke(...P(x, y, z), colors, rate),
+        sparkle: (x, y, z, spread, colors, rate, up = .4) => sparkle(...P(x, y, z), spread * k, colors, rate, up * k),
+        drip: (x, y, z, color) => drip(...P(x, y, z), color),
+        burst: (x, y, z, colors, count, speed = 5, up = 3) => burst(...(m ? zoomed(...P(x, y, z)) : P(x, y, z)), colors, count, speed * k, up * k),
         anim: fn => animated.push(dt => fn(dt, T)),
         into: (b, l) => Object.assign(make(() => b, () => l), extra),
         part(x, y, z, fn) {
@@ -662,7 +694,7 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
           group.position.set(x, y, z); fn(lit, lamp);
           lit.mesh(group, layer.lit); lamp.mesh(group, layer.lamp);
           group.fade = opacity => { group.traverse(o => { if (o.isMesh) o.material = clone(o.material, { transparent: true, opacity, depthWrite: false }); }); return group; };
-          root.add(group);
+          (layer.parent ?? root).add(group);
           return group;
         }
       };
@@ -677,14 +709,21 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
       b(x, c.y + y, z, side ? wn : wa, h, side ? wa : wn, col, kind, turn, (side ? roll : 0) + (side ? 0 : c.iz * tip), (side ? 0 : roll) - (side ? c.ix * tip : 0));
     };
     const point = (c, a, n, y) => [c.x + (c.ix ? c.ix * n : a), c.y + y, c.z + (c.ix ? a : c.iz * n)];
+    let afloat = 0;
+    const baked = [];                                          // stopped pieces, already in world space
     const floating = (x, y, z, seed, fn, amp, spin) => {
+      // every moving piece costs its own draw calls, so only one in three moves; the rest are baked into the scenery
+      if (afloat++ % 3) {
+        const bake = to => ({ box: (dx, dy, dz, ...rest) => to.box(x + dx, y + dy, z + dz, ...rest) });
+        return fn(bake(at(z).lit), bake(at(z).glow));
+      }
       const group = new THREE.Group(), lit = kit.builder(1), lamp = kit.builder(1);
       fn(lit, lamp); lit.mesh(group, kit.MATS.world); lamp.mesh(group, kit.MATS.worldGlow); group.position.set(x, y, z); root.add(group);
       animated.push(() => { if (spin) group.rotation.z = Math.sin(T * 1.1 + seed) * .05; else { group.position.y = y + Math.sin(T * .7 + seed * 1.7) * amp; group.rotation.y = Math.sin(T * .23 + seed) * .4; } });
       return group;
     };
     const e = {
-      S, T: S.tones.map(c => mix(shade(c, S.dark ? 1.55 : 1.22), '#ffffff', .04)), CAP: shade(S.cap, 1.08), A: S.air, rr, pick, B, G, F, FG,
+      wheels: 0, S, T: S.tones.map(c => mix(shade(c, S.dark ? 1.55 : 1.22), '#ffffff', .04)), CAP: shade(S.cap, 1.08), A: S.air, rr, pick, B, G, F, FG,
       capKind: S.snow ? 'snow' : ['sleeper', 'titanwalk', 'lighthouse'].includes(S.key) || S.key === 'railway' ? 'leaf' : S.key === 'hourglass' ? 'sand' : 'stone',
       H: (c, side, north, mid_, south) => c.role === 'side' ? side : c.role === 'north' ? north : c.role === 'mid' ? mid_ : south,
       box: (c, a, n, y, wa, h, wn, col, kind = 'plain', roll = 0, tip = 0, turn = 0) => rimBox(B, c, a, n, y, wa, h, wn, col, kind, roll, tip, turn),
@@ -695,11 +734,17 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
       bob: (x, y, z, seed, fn) => floating(x, y, z, seed, fn, .6, false),
       sway: (x, y, z, seed, fn) => floating(x, y, z, seed, fn, 0, true),
       wheel(x, y, z, ix, r, col, speed) {                        // a turning cog facing the floor
+        const still = e.wheels++ % 2 > 0;                        // every other one is stopped and baked, to save draw calls
         const group = new THREE.Group(), lit = kit.builder(1);
         for (let q = 0; q < 12; q++) { const a = q / 12 * TAU; lit.box(Math.cos(a) * r, Math.sin(a) * r, 0, r * .3, r * .3, .6, col, 'metal', 0, 0, a); lit.box(Math.cos(a) * r * .74, Math.sin(a) * r * .74, 0, r * .3, r * .42, .5, col, 'metal', 0, 0, a + 1.571); }
         for (let q = 0; q < 4; q++) lit.box(0, 0, 0, r * 1.5, r * .15, .36, col, 'metal', 0, 0, q * .785);
         lit.box(0, 0, .2, r * .4, r * .4, .4, '#e8d8a8', 'metal', 0, 0, .785); lit.mesh(group, kit.MATS.world);
         group.position.set(x, y, z); group.rotation.order = 'YXZ'; group.rotation.y = (ix || 0) * 1.571; root.add(group);
+        if (still) {                                             // moved into world space and merged with its neighbours
+          group.updateMatrixWorld(true); root.remove(group);
+          for (const m of group.children) baked.push(m.geometry.applyMatrix4(m.matrixWorld));
+          return;
+        }
         animated.push(() => group.rotation.z = T * speed);
       }
     };
@@ -756,21 +801,29 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     }
 
     /* ---------- the sight to the north ---------- */
-    const sky = S.sky[1], flat = ground(0, -44), base = flat + .2, hx = toWorld(layout.exit[0]);
+    // The gameplay camera looks down, so only about a dozen units above the ground show at that distance: the sight is
+    // built at full size and then shrunk and settled (SIGHT) until the part you recognise it by sits inside that window.
+    const sky = S.sky[1], flat = ground(0, -44), base = flat + .2 - DROP, hx = toWorld(layout.exit[0]);
+    const [size, sink] = SIGHT[S.key] ?? [.5, 0];
     const heroLit = clone(kit.MATS.body, { fog: false }), heroLamp = clone(kit.MATS.glow, { fog: false });
-    const hero = { lit: kit.builder(1), lamp: kit.builder(1) };
+    const hero = { lit: kit.builder(1), lamp: kit.builder(1) }, stand = kit.builder(1), sight = new THREE.Group();
+    const map = { s: size, x: hx * (1 - size), y: base * (1 - size) - sink, z: HERO_Z * (1 - size) };
+    sight.name = 'sight'; sight.scale.setScalar(size); sight.position.set(map.x, map.y, map.z); root.add(sight);
     const hazy = new Map(), tint = c => { let v = hazy.get(c); if (!v) hazy.set(c, v = mix(c, sky, S.dark ? .06 : .1)); return v; };
-    S.hero(context({ litAt: () => hero.lit, lampAt: () => hero.lamp, lit: heroLit, lamp: heroLamp, tint }), hx, base, HERO_Z);
+    inSight = true;
+    S.hero(context({ litAt: () => hero.lit, lampAt: () => hero.lamp, lit: heroLit, lamp: heroLamp, tint, parent: sight, map }), hx, base, HERO_Z);
+    inSight = false;
     // what it stands on
-    if (S.sea) for (let s = 0; s < 3; s++) { const w = 48 + s * 9; hero.lit.box(hx, base - 1.05 - s * 1.7, HERO_Z - 2 + s, w, 2.1, 20 + s * 3, tint(shade(S.tones[s], .9)), 'stone'); }          // a rock in the water
-    else if (S.edge !== 'void') for (let s = 0; s < 2; s++) hero.lit.box(hx, flat - .5 + s * .3, HERO_Z - 2, 66 - s * 9, 1.2, 28 - s * 3, tint(S.tones[s + 1]), 'stone');          // a low terrace; the ground runs on around it
-    else for (let s = 0; s < 4; s++) hero.lit.box(hx, base - 1 - s * 2.4, HERO_Z, 44 - s * 11, 2, 20 - s * 4.5, tint(['#d8c8f0', '#b8a0e0', '#8a70c0', '#5a4090'][s]), 'brick', 0, s * .2);
+    if (S.sea) for (let s = 0; s < 3; s++) { const w = 34 + s * 8; stand.box(hx, base - 1.05 - s * 1.7, HERO_Z - 2 + s, w, 2.1, 18 + s * 3, tint(shade(S.tones[s], .9)), 'stone'); }          // a rock in the water
+    else if (S.edge !== 'void') for (let s = 0; s < 2; s++) stand.box(hx, flat - .5 - DROP + s * .3, HERO_Z - 2, 66 - s * 9, 1.2, 28 - s * 3, tint(S.tones[s + 1]), 'stone');          // a low terrace; the ground runs on around it
+    else for (let s = 0; s < 4; s++) stand.box(hx, base - 1 - s * 2.4, HERO_Z, 44 - s * 11, 2, 20 - s * 4.5, tint(['#d8c8f0', '#b8a0e0', '#8a70c0', '#5a4090'][s]), 'brick', 0, s * .2);
     if (S.edge !== 'void') for (const s of [-1, 1]) for (let k = 0; k < 4; k++) {      // mirrored steps framing it, taller outward
-      const x = hx + s * (26 + k * 6.5), h = 3 + k * 2.6, z = HERO_Z + 4 - k * 1.5;
-      hero.lit.box(x, base + h / 2 - 3, z, 6, h + 3, 7, tint(S.tones[k % 3]), 'stone'); hero.lit.box(x, base + h - 2.6, z, 7, .8, 8, tint(S.cap), e.capKind);
-      hero.lit.box(x, base + h - 1.4, z, 2.4, 1.8, 2.4, tint(S.tones[(k + 1) % 3]), 'stone', 0, .785);
+      const x = hx + s * (24 + k * 6.5), h = 2 + DROP + k * 1.7, z = HERO_Z + 4 - k * 1.5;
+      stand.box(x, base + h / 2 - 3, z, 6, h + 3, 7, tint(S.tones[k % 3]), 'stone'); stand.box(x, base + h - 2.6, z, 7, .8, 8, tint(S.cap), e.capKind);
+      stand.box(x, base + h - 1.4, z, 2.4, 1.8, 2.4, tint(S.tones[(k + 1) % 3]), 'stone', 0, .785);
     }
-    hero.lit.mesh(root, heroLit); hero.lamp.mesh(root, heroLamp);
+    hero.lit.mesh(sight, heroLit); hero.lamp.mesh(sight, heroLamp); stand.mesh(root, heroLit);
+    loom = { g: sight, s: size, ax: hx, ay: base - sink, az: HERO_Z, at: sight.position.clone(), top: null, sink, k: 1, lift: 0 };
 
     /* ---------- motifs in their alcoves ---------- */
     const motifK = context({ litAt: z => at(z).lit, lampAt: z => at(z).glow, lit: kit.MATS.world, lamp: kit.MATS.worldGlow });
@@ -787,40 +840,67 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     heavens(rr);
 
     for (const c of chunks) { c.lit.mesh(root, kit.MATS.world); c.glow.mesh(root, kit.MATS.worldGlow); }
+    if (baked.length) root.add(new THREE.Mesh(merge(baked), kit.MATS.world));
     far.mesh(root, clone(kit.MATS.body)); farGlow.mesh(root, kit.MATS.glow);          // its own material: too far off to cast shadows
     scene.fog.near = S.dark ? 44 : 62; scene.fog.far = S.dark ? 165 : 215;
     ambient();
   }
 
+  /* ---------- the sight looms: far off it stands taller than every wall and gatehouse, and settles back as you close in ---------- */
+  function loomOver(me) {
+    const q = loom, wide = typeof innerWidth === 'number' ? innerWidth / Math.max(1, innerHeight) : 2;
+    q.top ??= new THREE.Box3().setFromObject(q.g).max.y;              // measured once its moving parts have taken their places
+    const far = smooth(((me?.z ?? 40) + 20) / 46);                    // 1 by the start, 0 in the last arena
+    const aim = wide < 1 ? 23 : clamp(22.5 + (wide - 1.44) * 5, 22.5, 25.5);          // how high its crown should reach: just under the header
+    const big = clamp((aim - q.ay) / Math.max(1, q.top - q.ay), 1, 1.65), rise = clamp(aim - q.ay - (q.top - q.ay) * big, 0, q.sink + 4);
+    q.k = 1 + (big - 1) * far; q.lift = rise * far;
+    q.g.scale.setScalar(q.s * q.k);
+    q.g.position.set(q.ax + (q.at.x - q.ax) * q.k, q.ay + (q.at.y - q.ay) * q.k + q.lift, q.az + (q.at.z - q.az) * q.k);
+  }
+
   /* ---------- gatehouses and the barrier in each pass ---------- */
+  // the drawing tools shrunk about one point, so a crowning piece stays squat
+  function small(e, ox, oy, oz, k) {
+    const P = (x, y, z) => [ox + (x - ox) * k, oy + (y - oy) * k, oz + (z - oz) * k];
+    return { ...e,
+      B: (x, y, z, w, h, d, ...rest) => e.B(...P(x, y, z), w * k, h * k, d * k, ...rest),
+      G: (x, y, z, w, h, d, ...rest) => e.G(...P(x, y, z), w * k, h * k, d * k, ...rest),
+      fire: (x, y, z, colors, big = 1) => e.fire(...P(x, y, z), colors, big * k),
+      wheel: (x, y, z, ix, r, col, speed) => e.wheel(...P(x, y, z), ix, r * k, col, speed),
+      bob: (x, y, z, seed, fn) => e.bob(...P(x, y, z), seed, (b, l) => { const tiny = to => ({ box: (dx, dy, dz, w, h, d, ...rest) => to.box(dx * k, dy * k, dz * k, w * k, h * k, d * k, ...rest) }); fn(tiny(b), tiny(l)); })
+    };
+  }
   function gatehouses(e, style, layout) {
     const { B, G } = e;
     layout.gates.forEach((gate, k) => {
       const gy = ground(gate.x, gate.z), low = ground(gate.x, gate.z + 4) - .2;
       const stone = S.edge === 'candy' ? '#f0d0b0' : S.tones[0], trim = S.edge === 'rampart' && S.key === 'kites' ? '#c8a85a' : S.cap;
       const kind = { gears: 'metal', forest: 'bark', ice: 'crack', shelves: 'wood', blocks: 'wood', ribs: 'scale', hex: 'scale', paper: 'cloth', bamboo: 'wood', candy: 'cloth', crystal: 'crack', coral: 'stone' }[S.edge] ?? 'brick';
-      for (const s of [-1, 1]) {
+      for (const s of [-1, 1]) {                    // kept low and slim: the sight stands right behind them
         const x = gate.x + s * 5.25;
-        B(x, low + .3, gate.z, 3.3, 1.8, 3.7, shade(stone, .8), kind);
-        B(x, low + 4.6, gate.z, 2.8, 8, 3.1, stone, kind);
-        B(x, low + 2.2, gate.z, 3, .34, 3.3, trim, 'stone'); B(x, low + 6.4, gate.z, 3, .26, 3.3, trim, 'stone'); B(x, low + 8.8, gate.z, 3.2, .5, 3.5, trim, 'stone');
-        G(x, low + 4.2, gate.z + 1.6, .55, 1.3, .08, e.A[0]); B(x, low + 5.05, gate.z + 1.6, .9, .25, .2, shade(stone, .7), 'stone'); B(x, low + 7.6, gate.z + 1.6, 1.25, 1.25, .12, trim, 'metal', 0, 0, .785);
-        G(x - s * 1.55, gy + 2.9, gate.z + 1.75, .34, .5, .34, e.A[1] ?? '#ffd27a'); B(x - s * 1.55, gy + 2.5, gate.z + 1.7, .5, .3, .45, '#4a4456', 'metal'); fire(x - s * 1.55, gy + 3.2, gate.z + 1.75, [e.A[0], e.A[1] ?? '#ffffff'], .8);
-        style.top(e, x, low + 9.05, gate.z, s);
+        B(x, low + .3, gate.z, 2.9, 1.8, 3.3, shade(stone, .8), kind);
+        B(x, low + 2.3, gate.z, 2.3, 3.2, 2.6, stone, kind);
+        B(x, low + 1.45, gate.z, 2.5, .3, 2.8, trim, 'stone'); B(x, low + 4.05, gate.z, 2.7, .4, 3, trim, 'stone');
+        G(x, low + 2.3, gate.z + 1.35, .5, .9, .08, e.A[0]); B(x, low + 2.95, gate.z + 1.35, .85, .22, .2, shade(stone, .7), 'stone'); B(x, low + 3.5, gate.z + 1.35, .7, .7, .12, trim, 'metal', 0, 0, .785);
+        G(x - s * 1.3, gy + 2.5, gate.z + 1.55, .34, .5, .34, e.A[1] ?? '#ffd27a'); B(x - s * 1.3, gy + 2.1, gate.z + 1.5, .5, .3, .45, '#4a4456', 'metal'); fire(x - s * 1.3, gy + 2.8, gate.z + 1.55, [e.A[0], e.A[1] ?? '#ffffff'], .8);
+        style.top(small(e, x, low + 4.25, gate.z, .62), x, low + 4.25, gate.z, s);
       }
       // no lintel: only a sagging string of lanterns, so the sight to the north stays in view
-      for (let q = -6; q <= 6; q++) { const x = gate.x + q * .58, y = low + 7.2 + q * q * .045; B(x, y + .22, gate.z, .6, .07, .07, '#2a2430', 'wood', 0, 0, q * .08); if (q % 2 === 0) G(x, y, gate.z, .22, .3, .22, e.A[Math.abs(q / 2) % e.A.length]); }
+      // it hangs at camera height, so it dissolves completely (the scenery material would leave streaks of dots)
+      const cord = kit.builder(1), lanterns = kit.builder(1), string = new THREE.Group();
+      for (let q = -6; q <= 6; q++) { const x = gate.x + q * .65, y = low + 3.45 + q * q * .022; cord.box(x, y + .22, gate.z, .68, .07, .07, '#2a2430', 'wood', 0, 0, q * .045); if (q % 2 === 0) lanterns.box(x, y, gate.z, .22, .3, .22, e.A[Math.abs(q / 2) % e.A.length], 'plain'); }
+      cord.mesh(string, kit.MATS.prop); lanterns.mesh(string, kit.MATS.propGlow); root.add(string);
 
       // the barrier itself
-      const bars = new THREE.Group(), lit = kit.builder(1), lamp = kit.builder(1), lock = kit.builder(1), tall = .7;
+      const bars = new THREE.Group(), lit = kit.builder(1), lamp = kit.builder(1), lock = kit.builder(1), tall = .55;          // low enough to see the sight over, still far too high to hop
       barrier(style.bars, lit, lamp, e); padlock(lock);
       lit.mesh(bars, kit.MATS.world); lamp.mesh(bars, kit.MATS.worldGlow); bars.scale.y = tall;
       const badge = lock.mesh(bars, kit.MATS.glow); badge.position.set(0, 1.9 / tall, .75); badge.scale.y = 1 / tall;
       const veil = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 4.8), additive('#ff3b5c', .14)); veil.position.set(0, 2.4, .5); bars.add(veil);
       bars.position.set(gate.x, gy - .1, gate.z); root.add(bars);
-      // a gem on each tower: red while shut, green once open
-      const stoneMat = new THREE.MeshBasicMaterial({ color: '#ff3b5c' }), gem = new THREE.OctahedronGeometry(.5);
-      const seals = [-1, 1].map(s => { const m = new THREE.Mesh(gem, stoneMat); m.position.set(gate.x + s * 5.25, low + 7.6, gate.z + 1.9); root.add(m); return m; });
+      // a gem on each tower: red while shut, green once open. It hangs about camera height, so it must dissolve like the tower
+      const stoneMat = kit.seeThrough(new THREE.MeshBasicMaterial({ color: '#ff3b5c' }), 1.02, .6), gem = new THREE.OctahedronGeometry(.42);
+      const seals = [-1, 1].map(s => { const m = new THREE.Mesh(gem, stoneMat); m.position.set(gate.x + s * 5.25, low + 3.5, gate.z + 1.65); root.add(m); return m; });
       gates[k] = { bars, veil, seals, open: false, k: 0, x: gate.x, y: gy, z: gate.z };
     });
   }
@@ -886,7 +966,7 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 60, 16, 1, true), additive('#7ef9ff', .17)); shaft.position.y = 33; light.add(shaft);          // starts overhead, so the portal stays crisp
     const core = new THREE.Mesh(new THREE.CylinderGeometry(.34, .34, 60, 8, 1, true), additive('#ffffff', .3)); core.position.y = 33; light.add(core);
     const halos = [0, 1, 2].map(k => { const m = new THREE.Mesh(new THREE.TorusGeometry(2.4 - k * .4, .13, 5, 24), additive(['#7ef9ff', '#b06bff', '#ffd23d'][k], .85)); m.rotation.x = 1.571; m.position.y = 4.6 + k * 1.5; light.add(m); return m; });
-    const arrow = new THREE.Group(), ab = kit.builder(1); ab.box(0, .5, 0, .5, 1.1, .3, '#ffd23d'); for (const s of [-1, 1]) ab.box(s * .36, -.14, 0, .36, 1.1, .3, '#ffd23d', 'plain', 0, 0, s * .72); ab.mesh(arrow, kit.MATS.glow); arrow.position.y = 4; light.add(arrow);
+    const arrow = new THREE.Group(), ab = kit.builder(1); ab.box(0, .5, 0, .5, 1.1, .3, '#ffd23d'); for (const s of [-1, 1]) ab.box(s * .36, -.14, 0, .36, 1.1, .3, '#ffd23d', 'plain', 0, 0, -s * .72); ab.mesh(arrow, kit.MATS.glow); arrow.position.y = 4; light.add(arrow);
     exitLight = { g: light, halos, arrow, x, y, z, on: false, led: false, t: 0 };
   }
 
@@ -1020,13 +1100,14 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
   function update(dt, me, solidAt) {
     if (!root) return;
     T += dt;
+    if (loom) loomOver(me);
     for (const f of animated) f(dt, me);
     // particles: only what is near enough to see, and never more than the budget
     const near = [];
     let load = 0;
     for (const q of emitters) { const dz = q.z - (me?.z ?? 0); if (dz > 12 || dz < -125 || Math.abs(q.x - (me?.x ?? 0)) > 48) continue; near.push(q); load += q.rate * q.life; }
     const thin = Math.min(1, 300 / (load || 1));
-    for (const q of near) if (Math.random() < dt * q.rate * thin) q.fn();
+    for (const q of near) if (Math.random() < dt * q.rate * thin) { zooming = q.sight; q.fn(); zooming = false; }
     for (const v of gates) {
       if (!v) continue;
       for (const m of v.seals) m.rotation.y = T * 1.6;
@@ -1056,12 +1137,14 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
 
   function clear() {
     animated.length = emitters.length = gates.length = beacons.length = sockets.length = 0;
-    vaultLid = vaultAt = exitLight = null;
+    vaultLid = vaultAt = exitLight = loom = null;
     if (!root) return;
     scene.remove(root);
     root.traverse(o => { o.geometry?.dispose(); if (o.material && !shared.has(o.material)) o.material.dispose(); });
     root = null;
   }
 
-  return { REALMS, plan, build, update, clear, openGate, lightExit, claim, shards, vault, vaultOpen, camp: () => camp, STEP };
+  // where this floor's sight stands (the recognisable part of it fits between y and y + height), for a camera that wants to look up at it
+  const sight = () => L && { x: toWorld(L.exit[0]), y: L.terrain(0, -44) + .2 - DROP, z: HERO_Z, height: 16 };
+  return { REALMS, plan, build, update, clear, openGate, lightExit, claim, shards, vault, vaultOpen, camp: () => camp, sight, STEP };
 }

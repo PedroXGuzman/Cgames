@@ -132,7 +132,8 @@ export function createPuzzleMissions(ctx) {
       }
       return fill;
     };
-    run.again = () => memo.forEach(m => m.done = true);      // everyone must step off and back on
+    // a new question: whoever is standing on a pad has to step off and on again before it counts
+    run.hold = () => memo.forEach(m => { m.done = true; });
     return run;
   }
 
@@ -462,13 +463,13 @@ export function createPuzzleMissions(ctx) {
     const names = mix(['skull', 'fish', 'cheese', 'star', 'boot', 'key', 'crown', 'moon', 'bell', 'bone'], R).slice(0, 4);
     const faces = mix([0, 0, 1, 1, 2, 2, 3, 3], R);
     const COLOR = ['#ff5a6a', '#45b7ff', '#ffd23d', '#6aff8a'];
-    const at = i => [(i % 4 - 1.5) * 2.5, i < 4 ? -1.6 : 1.8];
+    const at = i => [(i % 4 - 1.5) * 2.2, i < 4 ? -1.6 : 1.8];
     let found = 0, a = -1, b2 = -1, until = 0, misses = 0, peek = 0, live;
     const caps = faces.map((face, i) => {
       const [dx, dz] = at(i), c = COLOR[face];
       return {
         shut: S.piece(dx, dz, (b, l) => { b.box(0, .14, 0, .8, .26, .8, '#e8dcc0', 'bone'); b.box(0, .38, 0, 1.7, .26, 1.7, '#8a3aa8', 'cloth'); b.box(0, .57, 0, 1.2, .18, 1.2, '#9a4ab8', 'cloth'); for (const [x, z] of [[-.62, .62], [.62, -.62], [.62, .62], [-.62, -.62]]) b.box(x, .53, z, .2, .08, .2, '#f0d8ff'); icon(l, 'ask', .13, '#f0d8ff', true, 0, .7); }),
-        open: S.piece(dx, dz, (bb, l) => { bb.box(0, .08, 0, 1.7, .14, 1.7, '#3a2a48', 'cloth'); l.box(0, .17, 0, 1.45, .05, 1.45, '#fff6e0'); icon(bb, names[face], .19, c, true, 0, .22); icon(bb, names[face], .22, c, false, 0, 1.7, -.3); }),
+        open: S.piece(dx, dz, (bb, l) => { bb.box(0, .08, 0, 1.7, .14, 1.7, '#3a2a48', 'cloth'); l.box(0, .17, 0, 1.45, .05, 1.45, '#fff6e0'); icon(bb, names[face], .19, c, true, 0, .22); icon(bb, names[face], .22, c, false, 0, i < 4 ? 3.3 : 1.7, -.3); }),        // the back row stands taller
         ring: S.gauge(dx, dz, 1.05, '#ffffff', .2)
       };
     });
@@ -483,7 +484,7 @@ export function createPuzzleMissions(ctx) {
       load: v => [found, a, b2, until, misses, peek] = v,
       host(dt, crew) {
         const t = ctx.time();
-        if (!peek && anyNear(S, crew, 6)) peek = t + 3.5;                   // one look for free
+        if (!peek && anyNear(S, crew, 6)) peek = t + 6;                     // one look for free
         if (until && t >= until) { a = b2 = -1; until = 0; }
         fill = dwell(dt, crew, i => {
           if (!peek || t < peek || until || found >> i & 1 || i === a) return false;
@@ -594,7 +595,7 @@ export function createPuzzleMissions(ctx) {
       const others = mix(RIDDLES.map((_, i) => i).filter(i => i !== answer && !(RIDDLES[answer][0] === 'bone' && RIDDLES[i][0] === 'skull')), R).slice(0, 2);
       return { answer, options: mix([answer, ...others], R) };
     });
-    const at = i => [(i - 1) * 3.3, .6];
+    const at = i => [(i - 1) * 2.7, .6];                 // close enough to read all three on a narrow screen
     let turn = 0, elim = 0, asked = 0, misses = 0, talk = 0, live, fill = [];
     const toad = S.piece(0, -4.6, (b, l) => { b.box(0, 1, 0, 4, 2, 2, '#7a8a3a', 'scale'); b.box(0, 2.6, .1, 3.4, 1.3, 1.8, '#8a9a42', 'scale'); for (const e of [-1, 1]) { b.box(e * 1.15, 3.5, .3, 1, .9, 1, '#8a9a42', 'scale'); l.box(e * 1.15, 3.55, .83, .62, .5, .06, '#ffd23d'); l.box(e * 1.15, 3.55, .88, .14, .46, .05, '#1a1020'); b.box(e * 2.3, .4, .7, 1.1, .8, 1.3, '#6a7a30', 'scale'); b.box(e * 1.4, 2.5, 1.05, .2, .2, .1, '#5a6a28'); } for (const [x, y] of [[-1.5, 1.4], [1.3, .8], [.2, 3.05], [1.55, 2.2]]) b.box(x, y, 1.02, .34, .34, .2, '#b8a040'); b.box(0, 3.55, -.1, 1.2, .24, 1.2, '#5a3a8a', 'cloth'); for (let q = 0; q < 4; q++) b.box(0, 3.85 + q * .34, -.1 - q * .06, 1 - q * .24, .36, 1 - q * .24, '#5a3a8a', 'cloth'); l.box(0, 5.2, -.3, .24, .24, .24, '#ffd23d'); }, 0, true);
     const jaw = S.make(toad, 0, 1.75, 1.05, (b, l) => { b.box(0, -.25, 0, 3, .34, .2, '#c8c070', 'scale'); b.box(0, -.02, -.05, 2.8, .2, .12, '#3a1020'); }, true);
@@ -622,14 +623,19 @@ export function createPuzzleMissions(ctx) {
         else if (asked && t - asked > 20) asked = t;                                 // the toad repeats himself
         fill = dwell(dt, crew, i => {
           if (!asked || t - asked < 1.2 && !elim || elim >> i & 1) return false;
-          if (now().options[i] === now().answer) { turn++; elim = 0; asked = t + .01; dwell.again(); if (turn >= total) live.win(); }
+          if (now().options[i] === now().answer) { turn++; elim = 0; asked = t + .01; if (turn >= total) live.win(); }
           else { elim |= 1 << i; misses++; live.blast(...at(i), 1.3, 8); }
         });
       },
       draw(dt, crew, won) {
         if (!ctx.isHost()) fill = dwell(dt, crew);
         live.watch('asked', asked, v => { if (!v || won) return; ctx.say?.('Old Toad', RIDDLES[now().answer][1], '#8dff8a'); talk = 2; tune([110, 98, 120], 'sawtooth', .1, .18); });
-        live.watch('turn', turn, v => { tune([523, 784, 1046]); live.say(0, -4.6, v < total ? 'CORRECT!' : 'Hmph. CORRECT.', '#8dff8a', 4.6); live.burst(0, -3, ['#8dff8a', '#ffffff'], 3); });
+        live.watch('turn', turn, v => {
+          tune([523, 784, 1046]); live.say(0, -4.6, v < total ? 'CORRECT!' : 'Hmph. CORRECT.', '#8dff8a', 4.6); live.burst(0, -3, ['#8dff8a', '#ffffff'], 3);
+          dwell.hold();                        // standing where you were picks nothing on the next riddle
+          const on = ctx.me ? [0, 1, 2].findIndex(i => S.near(ctx.me, ...at(i), 1.15)) : -1;
+          if (on >= 0 && v < total) live.say(...at(on), 'Step off, then on, to pick again', '#ffffff', 1.2);
+        });
         live.watch('misses', misses, () => { thud(); live.say(0, -4.6, 'WRONG! *BURP*', '#ff5a6a', 4.6); talk = 1; live.burst(0, -3, ['#c8ff7a', '#7a8a3a'], 2); });
         talk = Math.max(0, talk - dt);
         jaw.position.y = 1.75 - (talk ? Math.abs(Math.sin(ctx.time() * 14)) * .35 : 0);
@@ -694,7 +700,7 @@ export function createPuzzleMissions(ctx) {
         if (!ring.length) { deadline = 0; return; }
         if (!deadline) deadline = t + span();
         if (danced >= needed) { step++; latched.clear(); danced = 0; deadline = 0; from = t + 1.4; if (step >= total) live.win(); }
-        else if (t > deadline) { fails++; latched.clear(); danced = 0; deadline = 0; from = t + 2; live.blast(0, RING, WIDE, 6, 8); }
+        else if (t > deadline) { fails++; latched.clear(); danced = 0; deadline = 0; from = t + 2; live.blast(0, RING, WIDE, 6, 0); }        // no shove: it would push dancers out
       },
       draw(dt, crew, won) {
         const t = ctx.time(), going = calling() && !won;
@@ -709,7 +715,7 @@ export function createPuzzleMissions(ctx) {
         idol.scale.set(.82, .82 * (1 - (stomp ? Math.sin(stomp * 12) * .08 : 0)), .82);
         pips(step);
       },
-      hud: () => !open ? 'Step into the dance ring' : !calling() ? `Watch the idol: ${step} of ${total}` : `All do ${EMOTE[want()]}! Move ${step + 1} of ${total}${inside > 1 ? ` (${danced}/${inside})` : ''}`,
+      hud: () => !open ? 'Step into the dance ring' : ctx.me && (!floor(ctx.me) || calling() && !inside) ? 'Get back in the ring!' : !calling() ? `Watch the idol: ${step} of ${total}` : `All do ${EMOTE[want()]}! Move ${step + 1} of ${total}${inside > 1 ? ` (${danced}/${inside})` : ''}`,
       target: () => spot(S, 0, RING),
       peek: () => ({ calling: calling(), want: want(), ring: spot(S, 0, RING), step })
     });
@@ -883,12 +889,18 @@ export function createPuzzleMissions(ctx) {
 
   /* ================= 11. steal it from under the snoring ogre's nose ================= */
   function sneak(params = {}, area, R) {
-    const S = stage(area), thing = word(params.thing, 'golden sock'), MAT = [0, 4.7];
+    const S = stage(area), thing = word(params.thing, 'golden sock');
+    // the mat is a long way off (nearer only if a wall is there); a delivery counts only once the carrier has frozen
+    // through a look out in the open, so dashing or rolling to the mat first is not enough
+    const open = dz => [-1.4, 0, 1.4].every(dx => [-1, 0, 1].every(e => !ctx.solid(ctx.toCell(S.cx + dx), ctx.toCell(S.cz + dz + e))));
+    const MAT = [0, [7, 6.2, 5.4].find(open) ?? 4.7], SAFE = 1.5;
     const naps = Array.from({ length: 8 }, () => [2.6 + R() * 1.8, 1.1, 1.8 + R() * .8]);
     const round = naps.reduce((s, c) => s + c[0] + c[1] + c[2], 0);
-    const home = [[0, -2.3], [-1.9, -2.3]];
-    let n = 0, t0 = 0, got = 0, caught = 0, live;
+    const home = [[0, -2.6], [-1.9, -2.6]];
+    let n = 0, t0 = 0, got = 0, caught = 0, dozed = 0, live;
     const loot = home.map(([x, z]) => [x, z, 0]);          // x, z, carried
+    const look = [0, 0];                                   // since each lift: 0 not looked yet, 1 looking, 2 has looked
+    const onMat = l => far(l[0] - MAT[0], l[1] - MAT[1]) < SAFE;
     const holder = [null, null], trail = new Map(), busted = new Map(), lazy = new Set(), still = idler();
     // 0 asleep, 1 stirring, 2 watching; the same answer on every device
     function mood() {
@@ -897,6 +909,11 @@ export function createPuzzleMissions(ctx) {
       t %= round;
       for (const c of naps) { for (let k = 0; k < 3; k++) { if (t < c[k]) return { k, into: t, lap }; t -= c[k]; } lap++; }
       return { k: 0, into: 0, lap };
+    }
+    // lifting one disturbs it: skip to the stirring (a beat short of the usual one)
+    function disturb() {
+      t0 = ctx.time() - naps[0][0] - .25 || .1;
+      busted.clear();
     }
     const ogre = S.piece(0, -4.5, (b, l) => {
       b.box(0, .7, -.3, 6, 1.4, 1.8, '#4a6a4a', 'cloth'); b.box(0, 2.4, 0, 3.6, 2.6, 2, '#7a9a5a', 'fur');
@@ -937,15 +954,14 @@ export function createPuzzleMissions(ctx) {
     return mission(S, {
       prize: 4.7,
       wire: l => live = l,
-      how: () => `Grab the ${thing} and reach the blue mat. FREEZE when the ogre looks!`,
-      vals: () => [n, t0, got, caught, ...loot.flat()],
-      load(a) { [n, t0, got, caught] = a; loot.forEach((l, i) => { l[0] = a[4 + i * 3]; l[1] = a[5 + i * 3]; l[2] = a[6 + i * 3]; }); },
+      how: () => `Lifting the ${thing} stirs the ogre. FREEZE when it looks, then reach the blue mat!`,
+      vals: () => [n, t0, got, caught, ...loot.flat(), ...look, dozed],
+      load(a) { [n, t0, got, caught] = a; loot.forEach((l, i) => { l[0] = a[4 + i * 3]; l[1] = a[5 + i * 3]; l[2] = a[6 + i * 3]; look[i] = a[10 + i]; }); dozed = a[12]; },
       host(dt, crew) {
         if (!crew.length) return;
         const t = ctx.time(), want = clamp(crew.length, 1, 2);
         if (!n || want < n) n = want;
         if (!t0 && anyNear(S, crew, 8)) t0 = t || .1;
-        const m = mood();
         for (const q of crew) if (still(q) < 1) lazy.delete(q.peer);
         for (let i = 0; i < n; i++) {
           if (got >> i & 1) continue;
@@ -954,19 +970,24 @@ export function createPuzzleMissions(ctx) {
             let q = crew.find(q => q.peer === holder[i]);
             if (!q && !holder[i]) q = crew.find(q => S.near(q, l[0], l[1], 2));       // picked up from another host
             if (!q) { l[2] = 0; holder[i] = null; continue; }                         // dropped where it fell
-            if (still(q) > 8 || far(...S.rel(q)) > 14) { lazy.add(q.peer); loot[i] = [...home[i], 0]; holder[i] = null; continue; }   // nodded off or ran off
+            // nodded off (waiting out a look, or on the mat, is no nap for a good while) or ran off
+            if (still(q) > (mood().k === 2 || onMat(S.rel(q)) ? 40 : 11) || far(...S.rel(q)) > 14) { lazy.add(q.peer); dozed++; loot[i] = [...home[i], 0]; holder[i] = null; continue; }
             holder[i] = q.peer; [l[0], l[1]] = S.rel(q);
-            if (far(l[0] - MAT[0], l[1] - MAT[1]) < 1.5) { got |= 1 << i; l[2] = 0; holder[i] = null; l[0] = MAT[0] + (i ? .7 : -.7); l[1] = MAT[1]; }
+            const m = mood(), open = !onMat(l) && far(l[0], l[1]) <= 9.5;       // where it can see them
+            if (!look[i] && m.k === 2 && m.into >= .5 && open) look[i] = 1; else if (look[i] === 1 && m.k !== 2) look[i] = 2;
+            if (look[i] === 2 && onMat(l)) { got |= 1 << i; l[2] = 0; holder[i] = null; l[0] = MAT[0] + (i ? .7 : -.7); l[1] = MAT[1]; }
           } else {
-            const q = crew.find(q => S.near(q, l[0], l[1], .9) && !holder.includes(q.peer) && !lazy.has(q.peer));
-            if (q) { l[2] = 1; holder[i] = q.peer; }
+            // nothing can be lifted from under its nose while it is looking
+            const q = mood().k !== 2 && crew.find(q => S.near(q, l[0], l[1], .9) && !holder.includes(q.peer) && !lazy.has(q.peer));
+            if (q) { l[2] = 1; holder[i] = q.peer; look[i] = 0; disturb(); }
           }
         }
+        const m = mood();
         for (const q of crew) {
           const shifted = moved(q, t);
           if (!shifted || m.k !== 2 || m.into < .5 || busted.get(q.peer) === m.lap + 1) continue;
           const [x, z] = S.rel(q);
-          if (far(x, z) > 7.5 || far(x - MAT[0], z - MAT[1]) < 1.6) continue;         // the mat is safe
+          if (far(x, z) > 9.5 || far(x - MAT[0], z - MAT[1]) < SAFE) continue;         // the mat is safe
           busted.set(q.peer, m.lap + 1); caught++; live.blast(x, z, .8, 8, 12);
           const i = holder.indexOf(q.peer);
           if (i >= 0) { holder[i] = null; loot[i] = [...home[i], 0]; }
@@ -990,16 +1011,23 @@ export function createPuzzleMissions(ctx) {
           p.g.rotation.y += dt * (carried ? 4 : 1);
           if (!carried && !(got >> i & 1)) live.shimmer(dt * .3, x, z, '#ffd23d', .5);
           live.watch('carry' + i, carried, v => { if (v) { tune([660, 880]); live.say(x, z, 'Got it!', '#ffd23d', 2.6); } });
+          live.watch('wait' + i, carried && !look[i] && onMat(loot[i]) ? 1 : 0, v => { if (v) live.say(...MAT, 'Too soon! It has not peeked', '#9ad8ff', 2.6); });
         });
+        live.watch('dozed', dozed, () => { ctx.tone?.(300, 120, .4, 'triangle', .1); live.say(0, -2.6, `Left too long! The ${thing} crept back`, '#9ad8ff', 2.6); });
         live.watch('got', got, () => { tune([523, 784, 1046]); live.burst(...MAT, ['#ffd23d', '#5a98f8'], 1); });
         pips(ones(got));
       },
       hud() {
-        const m = mood().k, tail = `${ones(got)} of ${n || 1}`;
-        return m === 2 ? `FREEZE! It is looking! ${tail}` : m === 1 ? `It is stirring... ${tail}` : mine() >= 0 ? `Sneak to the blue mat: ${tail}` : `Grab the ${thing}: ${tail}`;
+        const m = mood().k, tail = `${ones(got)} of ${n || 1}`, i = mine();
+        if (i >= 0 && onMat(loot[i])) {
+          if (!look[i]) return m === 2 ? `Wait for it to look away, then step off: ${tail}` : `Too soon! Step off the mat: ${tail}`;
+          if (look[i] === 1) return `Safe on the mat! Stay: ${tail}`;
+        }
+        return m === 2 ? `FREEZE! It is looking! ${tail}` : m === 1 ? `It is stirring... ${tail}` : i >= 0 ? `Sneak to the blue mat: ${tail}` : `Grab the ${thing}: ${tail}`;
       },
       target() {
-        if (mine() >= 0) return spot(S, ...MAT);
+        const i = mine();
+        if (i >= 0) return spot(S, MAT[0], MAT[1] - (!look[i] && onMat(loot[i]) ? 2.6 : 0));
         return closest(S, loot.slice(0, n || 1).filter((l, i) => !l[2] && !(got >> i & 1))) ?? spot(S, ...MAT);
       },
       peek: () => ({ mood: mood().k, n, got, caught, mat: spot(S, ...MAT), loot: loot.slice(0, n || 1).map((l, i) => ({ ...spot(S, l[0], l[1]), carried: l[2], done: got >> i & 1 })) })

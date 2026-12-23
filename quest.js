@@ -5,6 +5,8 @@ import { SCENES } from './scenes.js';
 const STEPS = 3, GOLD = '#ffc83d', NIB_HUE = '#a8ff6a';
 const PARTY = ['#ff5a8a', '#ffd23d', '#5ad8ff', '#7aff9a', '#c88aff', '#ffffff'];
 const HARMLESS = ['nest', 'cage', 'mole'];                  // prop monsters nobody needs to hide from
+// jobs that are thinking games: the floor's danger keeps its props off their patch
+const PUZZLES = ['sequence', 'plates', 'push', 'lights', 'match', 'path', 'riddle', 'dance', 'herd', 'catcher', 'sneak', 'statues'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = v => v * v * (3 - 2 * v);
 const list = v => Array.isArray(v) ? v.filter(Boolean) : v ? [v] : [];
@@ -66,6 +68,10 @@ export function createQuest(ctx, missions, hazards, STORY) {
   const stage = typeof ctx.scene?.add === 'function' ? ctx.scene : ctx.stage;   // the 3D scene
   const hz = typeof hazards === 'function' ? hazards(ctx) : hazards;
   let q = null;                                     // everything about the current floor
+  // an unseen speck that is always drawn, only to learn where the camera is
+  const eye = new THREE.Vector3(1e4, 0, 0);
+  const speck = new THREE.Mesh(new THREE.PlaneGeometry(.001, .001), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  speck.frustumCulled = false; speck.onBeforeRender = (renderer, scene, camera) => eye.copy(camera.position);
 
   const pick = a => a[Math.random() * a.length | 0];
   const emit = (x, y, z, c, o) => ctx.emit(x, y, z, c, o);
@@ -303,7 +309,7 @@ export function createQuest(ctx, missions, hazards, STORY) {
   }
   function begin() {
     const k = q.area, def = q.story.steps[k] ?? {}, area = q.layout.areas[k];
-    q.begun = true; q.age = 0; q.lastHud = ''; q.count = 0; q.changed = q.t; q.broken = false;
+    q.begun = true; q.age = 0; q.wonFor = 0; q.lastHud = ''; q.count = 0; q.changed = q.t; q.broken = false;
     try {
       const make = missions[def.type];
       q.mission = make ? make(def.params ?? {}, area, seeded(q.seeds[k])) : huddle(area);
@@ -460,6 +466,7 @@ export function createQuest(ctx, missions, hazards, STORY) {
     stopHazards(); removePrize();
     for (const m of [q.mission, ...q.leaving.map(l => l.m)]) if (m) attempt(() => m.dispose());
     for (const f of [q.giver, q.nib]) { stage.remove(f.root); kit.dispose(f.root); }
+    stage.remove(speck);
     q = null;
   }
   function storyFor(key, goal) {
@@ -481,7 +488,7 @@ export function createQuest(ctx, missions, hazards, STORY) {
       lastHud: '', count: 0, changed: 0, idle: 0, meX: ctx.me.x, meZ: ctx.me.z,
       giver: makeGiver(story.giver ?? {}, seed), nib: makeNib(clamp(floor - 1, 0, 7))
     };
-    stage.add(q.giver.root, q.nib.root);
+    stage.add(q.giver.root, q.nib.root, speck);
     const at = world(layout.start);
     Object.assign(q.nib, { side: 1, x: at.x + 1.4, z: at.z, face: 0 });
     moveGiver(0, true);
@@ -505,16 +512,24 @@ export function createQuest(ctx, missions, hazards, STORY) {
     if (host && q.area < STEPS && !q.begun && arrived()) { begin(); chat('start', 40); }
     if (q.begun) {
       try { q.mission.update(dt); } catch (e) { if (!q.broken) fallBack(e); }
-      if (host && q.age > 1.5 && attempt(() => q.mission.done(), false)) advance(true);
+      const won = attempt(() => q.mission.done(), false);
+      if (won) { stopHazards(); q.wonFor += dt; }                       // the job is done: the danger stops at once
+      // the host moves on a moment later, so that guests get to see the winning move
+      if (host && won && q.age > 1.5 && q.wonFor > .5) advance(true);
     }
     // the floor's danger joins in for the second and third steps, after a moment to read the job
     const spec = q.danger;
-    if (hz && spec && q.begun && q.area >= 1 && !q.hazards && q.age > 4) { q.hazards = true; attempt(() => hz.start(spec, q.layout.areas[q.area])); }
+    if (hz && spec && q.begun && q.area >= 1 && !q.hazards && !q.wonFor && q.age > 4) {
+      q.hazards = true;
+      attempt(() => hz.start(spec, { ...q.layout.areas[q.area], quiet: PUZZLES.includes(q.story.steps[q.area]?.type) }));
+    }
     if (q.hazards) attempt(() => hz.update(dt));
     for (let k = q.leaving.length - 1; k >= 0; k--) if ((q.leaving[k].t -= dt) <= 0) attempt(() => q.leaving.splice(k, 1)[0].m.dispose());
     if (q.prizeIn > 0 && (q.prizeIn -= dt) <= 0) dropIngredient();
     react(dt);
     walkNib(dt, q.t); pose(q.nib, dt, q.t);
+    const me = ctx.me, inHead = Math.hypot(eye.x - me.x, eye.z - me.z) < .6 && eye.y - me.y < 3.5;      // first person
+    q.nib.root.visible = !inHead || Math.hypot(q.nib.x - me.x, q.nib.z - me.z) > 2.6;
     stepGiver(dt, q.t);
     stepPrize(dt, q.t);
     // the pot bubbles

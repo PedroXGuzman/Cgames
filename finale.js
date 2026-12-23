@@ -17,6 +17,42 @@ export function createFinale(ctx) {
   const S = { phase: 1, trans: 0, move: 0, t: 0, seq: 0, ax: 0, az: 3, bx: 4, bz: 6, flip: 1 };
   const L = { fired: 0, sent: 0, cool: 1, deck: [], clock: 0, wasHost: false, said: {}, dead: 0, weakOn: false, wide: false };
 
+  /* ---------- a way to see yourself: the goblins can walk right into his face ---------- */
+  // he wears his own copies of the shared materials, with a clear hole round this device's goblin
+  const hero = { value: new THREE.Vector4() };     // goblin's middle, hole radius (0 = no hole)
+  function holed(mat) {
+    kit.seeThrough(mat);                            // also provides vSeeAt, the world position
+    const before = mat.onBeforeCompile, key = mat.customProgramCacheKey.bind(mat);
+    mat.onBeforeCompile = (shader, renderer) => {
+      before.call(mat, shader, renderer); shader.uniforms.finHero = hero;
+      shader.fragmentShader = 'uniform vec4 finHero;\n' + shader.fragmentShader.replace('void main() {', `void main() {
+        if (finHero.w > 0.0) {
+          vec3 to = (viewMatrix * vec4(finHero.xyz, 1.0)).xyz, at = (viewMatrix * vec4(vSeeAt, 1.0)).xyz;
+          float len = length(to), along = dot(at, to) / len;
+          if (along < len + 0.5) {
+            float off = length(at - to / len * along) * len / max(along, 0.5);
+            vec2 px = mod(floor(gl_FragCoord.xy), 4.0);
+            float dither = mod(px.x * 2.0 + px.y * 3.0, 4.0) * 0.25 + mod(px.x + px.y * 2.0, 4.0) * 0.0625 + 0.03;
+            if (1.0 - smoothstep(finHero.w * 0.7, finHero.w, off) > dither) discard;
+          }
+        }`);
+    };
+    mat.customProgramCacheKey = () => key() + '|hero';
+    G.own.push(mat);
+    return mat;
+  }
+  function clearCopy(base, Type) {
+    const mat = new Type({ vertexColors: true, map: kit.atlas });
+    mat.onBeforeCompile = base.onBeforeCompile; mat.customProgramCacheKey = base.customProgramCacheKey;
+    return holed(mat);
+  }
+  function seeHim(parts) {
+    const lit = clearCopy(M.body, THREE.MeshLambertMaterial), glow = clearCopy(M.glow, THREE.MeshBasicMaterial);
+    const swap = new Map([[M.body, lit], [M.world, lit], [M.glow, glow], [M.worldGlow, glow]]);
+    for (const p of parts) p.traverse(o => { const mat = o.isMesh && swap.get(o.material); if (!mat) return; if (mat === lit) o.castShadow = true; o.material = mat; });
+    G.flashMat = holed(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  }
+
   /* ---------- little model helpers ---------- */
   function group(parent, x = 0, y = 0, z = 0) { const g = new THREE.Group(); g.position.set(x, y, z); parent?.add(g); return g; }
   // a merged blocky model; `see` pieces dissolve when they come between the camera and the goblin
@@ -893,7 +929,7 @@ export function createFinale(ctx) {
     if (G.flashed) { for (const [m, mat] of G.flashed) m.material = mat; G.flashed = null; }
     if (!on) return;
     G.flashed = [];
-    for (const p of parts) p.traverse(o => { if (o.isMesh && o.material !== M.flash) { G.flashed.push([o, o.material]); o.material = M.flash; } });
+    for (const p of parts) p.traverse(o => { if (o.isMesh && o.material !== G.flashMat) { G.flashed.push([o, o.material]); o.material = G.flashMat; } });
   }
 
   /* ---------- phase changes ---------- */
@@ -975,6 +1011,7 @@ export function createFinale(ctx) {
     G.starMat = new THREE.MeshBasicMaterial({ color: '#fff0d0', fog: false }); G.own.push(G.starMat);
     G.haloMat = soft('#ff9a2e', .2);
     buildArena(); buildSky(); buildBoss(); buildProps();
+    seeHim([G.body, G.head, G.neck, G.spoon, G.fork, G.heart, G.markArrow, ...G.dizzy, ...G.stream, ...G.arms.flatMap(a => [a.upper, a.fore, a.elbow, a.armour, a.hand])]);
     Object.assign(S, { phase: 1, trans: 0, move: 0, t: 0, seq: 0, ax: 0, az: 3, bx: 4, bz: 6, flip: 1 });
     Object.assign(L, { fired: -1, sent: -1, cool: .9, deck: [], clock: 0, said: {}, dead: 0, weakOn: false, wasHost: ctx.isHost(), lastT: 0, intro: true, called: false, flashT: 0, flashEnd: 0 });
     b.x = 0; b.y = 0; b.z = BZ; b.invuln = 0;
@@ -1048,6 +1085,8 @@ export function createFinale(ctx) {
       else if (S.move) MOVES[S.move].pose(P, S.t);
     }
     applyPose(P, b, dt);
+    const me = ctx.me, big = me.formT > 0 || me.giant > 0;          // the hole follows this device's goblin during play
+    hero.value.set(me.x, me.y + (big ? 1.2 : .75), me.z, intro || dead || me.dead > 0 ? 0 : big ? 2.4 : 1.6);
     scenery(dt, b, rise, fall);
     setWeak(b, dt);
     if (dead) { deathCues(b, L.dead, b.dead); L.dead = b.dead; deathScene(b, dt); }

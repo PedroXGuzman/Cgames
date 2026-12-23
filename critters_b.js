@@ -4,10 +4,12 @@ export function createCrittersB(THREE, kit) {
   const ease = v => v * v * (3 - 2 * v), out = v => 1 - (1 - v) ** 3, mix = (a, b, k) => a + (b - a) * k;
   const sin = Math.sin, cos = Math.cos, abs = Math.abs, max = Math.max, PI = Math.PI, TAU = Math.PI * 2;
   const shade = (c, k) => '#' + new THREE.Color(c).multiplyScalar(k).getHexString();
-  const tint = (c, k) => '#' + new THREE.Color(c).lerp(new THREE.Color('#ffffff'), k).getHexString();
+  const tint = (c, to, k) => '#' + new THREE.Color(c).lerp(new THREE.Color(k === undefined ? '#ffffff' : to), k ?? to).getHexString();   // toward white, or toward another colour
+  // a whip that goes a little too far, and a return that swings past rest before it settles (both end exactly on 1)
+  const snapTo = v => 1 + 2.4 * (v - 1) ** 3 + 1.4 * (v - 1) ** 2, settle = v => 1 + 2.1 * (v - 1) ** 3 + 1.1 * (v - 1) ** 2;
   // one value through an attack: rest → drawn back (as `wind` fills) → whipped through → settling
   const swing = (m, idle, back, through) => {
-    if (m.strike > 0) { const s = out(clamp((1 - m.strike) * 3.4)), r = ease(clamp((1 - m.strike - .42) / .58)); return mix(mix(back, through, s), idle, r); }
+    if (m.strike > 0) { const s = snapTo(clamp((1 - m.strike) * 3.4)), r = settle(clamp((1 - m.strike - .42) / .58)); return mix(mix(back, through, s), idle, r); }
     return mix(idle, back, ease(clamp(m.wind)));
   };
   const air = (m, time = .45) => m.leap > 0 ? sin(clamp(1 - m.leap / time) * PI) : 0;       // height of a pounce
@@ -20,6 +22,8 @@ export function createCrittersB(THREE, kit) {
   const loop = (n, f) => { for (let i = 0; i < n; i++) f(i / n * TAU, i); };
   const BONE = '#e8dfc4', DARK = '#17121f', GOLD = '#ffc83a', IRON = '#8a8ea0', WOOD = '#6a4428', WHITE = '#ffffff';
 
+  // a rounded lump out of crossed blocks
+  const lump = (x, y, z, w, h, d, c, kind = 'plain') => [[x, y, z, w, h * .66, d * .72, c, kind], [x, y, z, w * .72, h, d * .68, c, kind], [x, y, z, w * .68, h * .68, d, c, kind], [x, y, z, w * .87, h * .85, d * .86, c, kind]];
   // a chunky ball of blocks
   const ball = (x, y, z, r, c, kind = 'plain') => [[x, y, z, r * 2, r * 1.2, r * 1.2, c, kind], [x, y, z, r * 1.2, r * 2, r * 1.2, c, kind], [x, y, z, r * 1.2, r * 1.2, r * 2, c, kind], [x, y, z, r * 1.65, r * 1.65, r * 1.65, c, kind]];
   // a rig plus a shorthand: make(parent, x, y, z, solid boxes, glowing boxes)
@@ -27,7 +31,72 @@ export function createCrittersB(THREE, kit) {
     const R = kit.rig();
     return [R, (parent, x = 0, y = 0, z = 0, solid, glow) => { const j = R.joint(parent ?? R.root, x, y, z); if (solid) j.add(solid); if (glow) j.glow(glow); return j; }];
   };
-  const finish = (R, pose) => { R.done(); return { ...R, pose }; };
+  /* ---------- keeping draw calls low ---------- */
+  // At most 14 meshes a creature: all glowing blocks become one mesh, and the smallest joints are baked into the
+  // mesh of a bigger joint above them. Those blocks are re-placed on the CPU only when their joint has moved.
+  const fuse = R => {
+    const root = R.root, list = R.meshes, size = m => m.geometry.attributes.position.count;
+    const lit = list.filter(m => !m.userData.glow).sort((a, b) => size(b) - size(a)), lamps = list.filter(m => m.userData.glow);
+    if (lit.length + lamps.length <= 14) return null;
+    const keep = new Set(lit.slice(0, 12)), jobs = new Map();                 // host group + glow flag → meshes going into it
+    const job = (host, glow, mesh) => { const key = host.uuid + glow; if (!jobs.has(key)) jobs.set(key, { host, glow, from: [] }); jobs.get(key).from.push(mesh); };
+    for (const mesh of lamps) job(root, 1, mesh);
+    for (const mesh of lit) if (!keep.has(mesh)) {
+      let host = mesh.parent;
+      while (host !== root && !host.children.some(o => keep.has(o))) host = host.parent;
+      job(host, 0, mesh);
+    }
+    const hosts = [];
+    for (const { host, glow, from } of jobs.values()) {
+      const own = host.children.find(o => o.isMesh && (glow ? false : keep.has(o))), all = own ? [own, ...from] : from;
+      const total = all.reduce((n, m) => n + size(m), 0), geo = new THREE.BufferGeometry(), parts = [];
+      for (const name of ['position', 'normal', 'color', 'uv', 'tile']) {
+        const step = all[0].geometry.attributes[name].itemSize, data = new Float32Array(total * step);
+        let at = 0;
+        for (const m of all) { data.set(m.geometry.attributes[name].array, at); at += m.geometry.attributes[name].array.length; }
+        geo.setAttribute(name, new THREE.BufferAttribute(data, step));
+      }
+      let at = 0;
+      for (const m of all) {
+        if (m !== own) {
+          const chain = [];
+          for (let g = m.parent; g !== host; g = g.parent) chain.unshift(g);
+          parts.push({ chain, at, pos: m.geometry.attributes.position.array, nor: m.geometry.attributes.normal.array, was: new Float32Array(16).fill(NaN) });
+        }
+        at += size(m);
+      }
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 7);
+      const mesh = new THREE.Mesh(geo, from[0].material);
+      mesh.userData.base = from[0].material; mesh.userData.glow = !!glow; mesh.castShadow = !glow;
+      for (const m of all) { list.splice(list.indexOf(m), 1); m.parent.remove(m); m.geometry.dispose(); }
+      host.add(mesh); list.push(mesh);
+      hosts.push({ geo, parts, start: parts[0].at });
+    }
+    const M = new THREE.Matrix4(), N = new THREE.Matrix3(), v = new THREE.Vector3();
+    return () => {
+      for (const { geo, parts, start } of hosts) {
+        const P = geo.attributes.position, Q = geo.attributes.normal;
+        let moved = false;
+        for (const part of parts) {
+          M.identity(); let shown = true;
+          for (const g of part.chain) { g.updateMatrix(); M.multiply(g.matrix); shown &&= g.visible; }
+          if (!shown) M.makeScale(0, 0, 0);
+          const e = M.elements, was = part.was;
+          let same = true;
+          for (let i = 0; i < 16; i++) if (Math.abs(e[i] - was[i]) > 1e-5 || was[i] !== was[i]) { same = false; break; }
+          if (same) continue;
+          was.set(e); moved = true; N.getNormalMatrix(M);
+          const { pos, nor, at } = part;
+          for (let i = 0; i < pos.length; i += 3) {
+            v.set(pos[i], pos[i + 1], pos[i + 2]).applyMatrix4(M); P.array[at * 3 + i] = v.x; P.array[at * 3 + i + 1] = v.y; P.array[at * 3 + i + 2] = v.z;
+            v.set(nor[i], nor[i + 1], nor[i + 2]).applyMatrix3(N).normalize(); Q.array[at * 3 + i] = v.x; Q.array[at * 3 + i + 1] = v.y; Q.array[at * 3 + i + 2] = v.z;
+          }
+        }
+        if (moved) for (const attr of [P, Q]) { attr.clearUpdateRanges?.(); attr.addUpdateRange?.(start * 3, attr.array.length - start * 3); attr.needsUpdate = true; }
+      }
+    };
+  };
+  const finish = (R, pose) => { R.done(); const sync = fuse(R); if (!sync) return { ...R, pose }; sync(); return { ...R, pose: (m, t) => { pose(m, t); sync(); } }; };
 
   /* ---------- kites: a shadow monk who wears a fighting kite ---------- */
   function kite(c) {
@@ -70,47 +139,45 @@ export function createCrittersB(THREE, kit) {
 
   /* ---------- boneyard: a grave robber wearing a god's ring, who tunnels ---------- */
   function robber(c) {
-    const [R, make] = start(), skin = '#d8a878', coat = c, burlap = '#b8924e';
+    const [R, make] = start(), skin = '#f0c096', coat = tint(c, '#ff4a2a', .16), leg = '#2c2440', boot = '#1a1020', plum = '#452a54';
     const mound = make(null);
-    loop(11, (a, k) => mound.add([[sin(a) * (.62 + (k % 3) * .08), .07, cos(a) * (.62 + (k % 3) * .08), .26, .16 + (k % 2) * .09, .24, k % 2 ? '#a87a50' : '#8a6244', 'stone', k, a, k * .3]]));
-    mound.add([[0, .015, 0, 1.1, .03, 1.1, '#4a3020', 'sand'], [.55, .2, .3, .26, .07, .07, BONE, 'bone', 0, .7, .3]]);
-    const clods = make(null); loop(7, (a, k) => clods.add([[sin(a) * .7, .12 + (k % 3) * .14, cos(a) * .7, .1, .1, .1, k % 2 ? '#c89c70' : '#8a6244', 'stone', k, k, k]]));
-    const dig = make(null), hips = make(dig, 0, .5, 0, [[0, 0, 0, .44, .18, .32, '#4a3428', 'cloth'], [0, .04, .17, .1, .09, .02, GOLD, 'metal']]);
-    const legs = [-1, 1].map(s => make(hips, s * .15, -.04, 0, [[0, -.15, 0, .19, .3, .2, '#5a4434', 'cloth'], [0, -.34, .03, .23, .18, .27, '#3a2418', 'cloth'], [0, -.41, .13, .24, .09, .3, '#2a1a10', 'wood'], [0, -.26, 0, .26, .07, .29, '#6a4a30', 'cloth']]));
-    const chest = make(hips, 0, .06, 0, [[0, .24, 0, .56, .46, .38, coat, 'cloth'], [0, .04, .01, .6, .09, .42, '#2a1a10', 'cloth'], [0, .26, .2, .09, .42, .02, '#c8a878', 'cloth', 0, 0, .6], [-.3, .42, 0, .16, .12, .4, shade(coat, .7), 'fur'], [.3, .42, 0, .16, .12, .4, shade(coat, .7), 'fur'], [-.14, .06, .23, .13, .16, .07, WOOD, 'cloth']]);
-    // the loot sack, bigger than the thief
-    const sack = make(chest, 0, .36, -.45, [...ball(0, .06, -.06, .38, burlap, 'cloth'), [0, .47, -.06, .24, .12, .24, shade(burlap, .85), 'cloth'], [0, .43, -.06, .3, .05, .3, '#5a3a22', 'wood'], [0, .57, -.06, .34, .08, .3, burlap, 'cloth', 0, .5],
-      [-.16, .16, -.44, .24, .24, .08, '#8a6a3a', 'cloth', 0, 0, .2], [.2, -.1, -.44, .14, .14, .08, c, 'cloth', 0, 0, -.3], [.38, .2, -.06, .08, .22, .22, c, 'cloth', .3],
-      [.34, .44, -.06, .09, .5, .09, BONE, 'bone', 0, 0, -.8], [.53, .62, -.06, .16, .1, .1, BONE, 'bone', 0, 0, -.8], [-.32, .48, -.04, .08, .5, .08, BONE, 'bone', 0, 0, .7], [-.49, .66, -.04, .14, .1, .1, BONE, 'bone', 0, 0, .7],
-      [-.1, .66, -.08, .15, .15, .08, GOLD, 'metal', 0, 0, .785], [.1, .63, -.02, .09, .09, .05, GOLD, 'metal']],
-    [[.1, .63, .01, .04, .04, .01, '#ff3a6a'], [-.1, .66, -.035, .06, .06, .01, '#3ad8ff']]);
-    const head = make(chest, 0, .55, .22, [[0, .14, 0, .38, .32, .34, skin], [0, .07, .02, .4, .15, .36, '#7a2430', 'cloth'], [0, -.04, .14, .22, .1, .08, '#7a2430', 'cloth', 0, 0, .785], [0, .17, .21, .09, .14, .1, shade(skin, .85)], [-.25, .14, -.02, .14, .09, .08, skin, 'plain', 0, 0, -.3], [.25, .14, -.02, .14, .09, .08, skin, 'plain', 0, 0, .3], [.27, .06, 0, .06, .08, .03, GOLD, 'metal'], [0, .28, .17, .36, .06, .05, DARK, 'fur'], [0, .32, .17, .42, .08, .05, GOLD, 'metal'], [-.2, .32, 0, .04, .08, .34, GOLD, 'metal'], [.2, .32, 0, .04, .08, .34, GOLD, 'metal'], [0, .33, -.02, .37, .07, .32, '#3a1a20', 'cloth']],
-    [[-.1, .21, .175, .09, .065, .01, '#ffe23a'], [.1, .21, .175, .09, .065, .01, '#ffe23a']]);
-    for (const k of [-1, 0, 1]) head.add([[k * .18, .47, .13, .045, .22 - abs(k) * .04, .045, BONE, 'bone', 0, 0, -k * .4], [k * .225, .57 - abs(k) * .03, .13, .08, .065, .065, BONE, 'bone', 0, 0, -k * .4]]);      // a crown of finger bones
-    head.glow([[0, .32, .19, .07, .06, .01, '#ff3a5a']]);
-    head.g.scale.setScalar(1.22);
-    // the god's ring, worn like a hoop
-    const ring = make(dig, 0, .66, 0);
-    loop(22, (a, k) => ring.add([[sin(a) * .8, 0, cos(a) * .8, .25, .13, .11, k % 2 ? GOLD : '#ffe07a', 'metal', 0, a]]));
-    ring.add([[0, 0, .84, .22, .22, .1, GOLD, 'metal', 0, 0, .785]]).glow([[0, 0, .9, .13, .13, .03, '#3affd8', 'plain', 0, 0, .785]]);
-    loop(8, a => ring.glow([[sin(a + .2) * .865, 0, cos(a + .2) * .865, .06, .05, .02, '#fff6c8', 'plain', 0, a + .2]]));
-    const arms = [-1, 1].map(s => make(chest, s * .36, .36, .02, [[s * .02, -.14, 0, .16, .3, .18, coat, 'cloth'], [s * .02, -.34, .02, .13, .16, .14, skin], [s * .02, -.29, .02, .17, .06, .18, GOLD, 'metal'], [s * .02, -.44, .04, .15, .12, .15, skin]]));
-    const spade = make(arms[1], .03, -.44, .06, [[0, .22, 0, .075, 1.02, .075, WOOD, 'wood'], [0, .77, 0, .24, .08, .08, WOOD, 'wood'], [0, -.34, 0, .11, .14, .11, IRON, 'metal'], [0, -.54, 0, .36, .32, .07, '#b8bccc', 'metal'], [0, -.74, 0, .24, .1, .06, '#d8dce8', 'metal'], [.1, -.5, .045, .06, .08, .01, '#8a5a3a', 'crack']]);
-    const lamp = make(arms[0], -.02, -.48, .08, [[0, -.02, 0, .04, .08, .04, IRON, 'metal'], [0, -.08, 0, .2, .05, .2, '#3a2a1a', 'metal'], [0, -.29, 0, .2, .05, .2, '#3a2a1a', 'metal'], [-.08, -.19, .08, .025, .18, .025, '#3a2a1a', 'metal'], [.08, -.19, .08, .025, .18, .025, '#3a2a1a', 'metal']], [[0, -.185, 0, .13, .17, .13, '#ffd27a']]);
+    loop(11, (a, k) => mound.add([[sin(a) * (.62 + (k % 3) * .08), .07, cos(a) * (.62 + (k % 3) * .08), .26, .16 + (k % 2) * .09, .24, k % 2 ? '#e0b888' : '#5a3418', 'stone', k, a, k * .3]]));
+    mound.add([[0, .015, 0, 1.1, .03, 1.1, '#3a2010', 'sand'], [.55, .2, .3, .26, .07, .07, BONE, 'bone', 0, .7, .3]]);
+    const clods = make(null); loop(7, (a, k) => clods.add([[sin(a) * .7, .12 + (k % 3) * .14, cos(a) * .7, .11, .11, .11, k % 2 ? '#e0b888' : '#5a3418', 'stone', k, k, k]]));
+    const dig = make(null), hips = make(dig, 0, .58, 0, [[0, 0, 0, .42, .18, .3, leg, 'cloth'], [0, .04, .16, .1, .09, .02, GOLD, 'metal']]);
+    const legs = [-1, 1].map(s => make(hips, s * .16, -.04, 0, [[0, -.17, 0, .18, .34, .19, leg, 'cloth'], [0, -.39, .02, .22, .18, .25, boot, 'cloth'], [0, -.5, .1, .25, .1, .36, boot, 'wood'], [0, -.32, 0, .25, .07, .28, GOLD, 'metal']]));
+    const chest = make(hips, 0, .06, 0, [[0, .23, 0, .52, .44, .36, coat, 'cloth'], [0, .04, .01, .56, .09, .4, boot, 'cloth'], [0, .26, .19, .09, .42, .02, '#ffe0a0', 'cloth', 0, 0, .6], [-.28, .42, 0, .17, .13, .38, '#ffe8c0', 'fur'], [.28, .42, 0, .17, .13, .38, '#ffe8c0', 'fur'], [-.13, .06, .22, .13, .16, .07, WOOD, 'cloth']]);
+    // the loot sack, bigger than the thief and overflowing
+    const sack = make(chest, 0, .34, -.44, [...ball(0, .06, -.06, .36, plum, 'cloth'), [0, .45, -.06, .22, .12, .22, shade(plum, .8), 'cloth'], [0, .41, -.06, .3, .06, .3, GOLD, 'metal'], [0, .55, -.06, .36, .09, .3, plum, 'cloth', 0, .5],
+      [.36, .42, -.06, .1, .52, .1, '#fff4d8', 'bone', 0, 0, -.8], [.56, .61, -.06, .18, .11, .11, '#fff4d8', 'bone', 0, 0, -.8], [-.14, .66, -.06, .17, .17, .08, GOLD, 'metal', 0, 0, .785], [.08, .64, -.02, .12, .12, .06, '#ffe07a', 'metal'], [.02, .62, -.16, .14, .1, .1, '#ffe07a', 'metal', .4, .6]],
+    [[.08, .64, .015, .05, .05, .01, '#ff3a6a'], [-.14, .66, -.012, .07, .07, .01, '#3ad8ff']]);
+    const head = make(chest, 0, .54, .18, [[0, .14, 0, .38, .32, .34, skin], [0, .06, .02, .4, .15, .36, c, 'cloth'], [0, -.05, .14, .22, .11, .08, c, 'cloth', 0, 0, .785], [0, .17, .21, .1, .15, .12, shade(skin, .88)], [-.29, .15, -.02, .22, .11, .08, skin, 'plain', 0, 0, -.3], [.29, .15, -.02, .22, .11, .08, skin, 'plain', 0, 0, .3], [.34, .06, 0, .07, .1, .03, GOLD, 'metal'], [0, .29, .17, .4, .07, .06, boot, 'fur'], [0, .345, 0, .44, .09, .4, GOLD, 'metal'], [-.19, .42, -.04, .14, .16, .2, '#fff4e0', 'fur', 0, 0, .5], [.19, .42, -.04, .14, .16, .2, '#fff4e0', 'fur', 0, 0, -.5], [0, .46, -.1, .14, .2, .16, '#fff4e0', 'fur', -.45], [0, .09, .2, .16, .05, .06, '#fff4e0', 'fur']],
+    [[-.1, .21, .175, .11, .08, .01, '#fff03a'], [.1, .21, .175, .11, .08, .01, '#fff03a'], [-.09, .2, .182, .04, .055, .005, boot], [.09, .2, .182, .04, .055, .005, boot], [0, .345, .21, .09, .08, .01, '#ff3a5a', 'plain', 0, 0, .785]]);
+    head.g.scale.setScalar(1.24);
+    // the god's ring, worn like a hoop round his chest
+    const ring = make(dig, 0, .86, 0);
+    loop(22, (a, k) => ring.add([[sin(a) * .8, 0, cos(a) * .8, .25, .1, .09, k % 2 ? GOLD : '#fff0a0', 'metal', 0, a]]));
+    ring.add([[0, 0, .84, .24, .24, .1, GOLD, 'metal', 0, 0, .785]]).glow([[0, 0, .9, .15, .15, .03, '#3affd8', 'plain', 0, 0, .785]]);
+    loop(8, a => ring.glow([[sin(a + .2) * .86, 0, cos(a + .2) * .86, .08, .06, .02, '#fff6c8', 'plain', 0, a + .2]]));
+    const arms = [-1, 1].map(s => make(chest, s * .34, .35, .02, [[s * .02, -.14, 0, .16, .3, .18, coat, 'cloth'], [s * .02, -.34, .02, .13, .16, .14, skin], [s * .02, -.29, .02, .17, .06, .18, GOLD, 'metal'], [s * .02, -.44, .04, .16, .13, .16, skin]]));
+    const spade = make(arms[1], .03, -.44, .06, [[0, .22, 0, .08, 1.02, .08, '#a06a34', 'wood'], [0, .77, 0, .26, .09, .09, '#a06a34', 'wood'], [0, -.34, 0, .12, .14, .12, IRON, 'metal'], [0, -.56, 0, .4, .36, .08, '#dfe6f8', 'metal'], [0, -.78, 0, .26, .11, .07, WHITE, 'metal']]);
+    const lamp = make(arms[0], -.02, -.48, .08, [[0, -.02, 0, .04, .08, .04, IRON, 'metal'], [0, -.08, 0, .22, .05, .22, boot, 'metal'], [0, -.31, 0, .22, .05, .22, boot, 'metal'], [-.09, -.2, .09, .025, .2, .025, boot, 'metal'], [.09, -.2, .09, .025, .2, .025, boot, 'metal']], [[0, -.195, 0, .15, .19, .15, '#ffe28a']]);
     return finish(R, (m, t) => {
-      const g = m.gait * 2.3, a = m.moving, w = ease(clamp(m.wind)), y = dug(m, 1.85), busy = m.wind > 0 || m.strike > 0;
+      const g = m.gait * 2.3, a = m.moving, w = ease(clamp(m.wind)), y = dug(m, 2.05), busy = m.wind > 0 || m.strike > 0;
       dig.position.y = y; dig.rotation.y = m.strike > 0 ? 0 : ease(clamp((m.wind - .3) / .65)) * TAU * 2;
       mound.visible = busy && (m.wind > .2 || m.strike > .2); mound.scale.setScalar(m.strike > 0 ? 1 + (1 - m.strike) * .5 : clamp((m.wind - .1) * 3));
       clods.visible = busy && m.wind !== 0 ? m.wind > .2 : m.strike > .35;
       clods.position.y = m.strike > 0 ? (1 - m.strike) * 1.6 : abs(sin(t * 11)) * .35; clods.scale.setScalar(m.strike > 0 ? 1 + (1 - m.strike) : 1); clods.rotation.y = t * 3;
-      hips.position.y = .5 + abs(cos(g)) * .06 * a + sin(t * 2.3 + m.id) * .012;
-      legs.forEach((l, k) => l.rotation.x = sin(g + k * PI) * .75 * a - w * .25);
-      chest.rotation.set(.3 + a * .08 + swing(m, 0, -.35, .15), sin(g) * .1 * a, sin(g) * .08 * a);
-      sack.rotation.set(sin(g * 2) * .09 * a + sin(t * 2.3) * .02, 0, -sin(g) * .14 * a); sack.scale.setScalar(1 + sin(t * 2.3 + m.id) * .02);
-      head.rotation.set(-.28 - w * .1 - swing({ wind: 0, strike: m.strike }, 0, 0, .3), sin(t * 1.4 + m.id) * .35 * (1 - w) * (1 - a * .6), sin(t * 2.7) * .04);
-      arms[1].rotation.set(swing(m, -.5 + sin(g) * .2 * a, -2.8, -.6), 0, swing(m, .75, .05, -.2)); spade.rotation.set(swing(m, 3.05, .9, -.9), 0, swing(m, 1.3, 0, 0));
-      arms[0].rotation.set(swing(m, -.45 - sin(g) * .3 * a, -2.4, -1.2), 0, -.25); lamp.rotation.x = -arms[0].rotation.x - .3 - chest.rotation.x + sin(t * 3 + g) * .18;
-      ring.rotation.set(sin(t * 3 + g) * .1, t * 1.4 + w * 5, .13 + sin(t * 2.1) * .06); ring.position.y = .66 + sin(t * 2.3) * .03 + swing(m, 0, .25, .1);
+      hips.position.y = .58 + abs(cos(g)) * .1 * a + sin(t * 2.3 + m.id) * .02 - w * .1;
+      legs.forEach((l, k) => { l.rotation.x = sin(g + k * PI) * .85 * a - w * .3; l.position.y = -.04 + max(0, cos(g + k * PI)) * .1 * a; });
+      chest.rotation.set(.22 + a * .16 + swing(m, 0, -.4, .2), sin(g) * .16 * a, sin(g) * .1 * a);
+      sack.rotation.set(sin(g * 2) * .16 * a + sin(t * 2.3) * .03, 0, -sin(g) * .22 * a); sack.scale.setScalar(1 + sin(t * 2.3 + m.id) * .03 + abs(sin(g)) * .04 * a);
+      // shifty looks over each shoulder while he waits
+      const shifty = (1 - w) * (1 - a * .6) * (m.strike > 0 ? 0 : 1);
+      head.rotation.set(-.22 - w * .1 - swing({ wind: 0, strike: m.strike }, 0, 0, .3), clamp(sin(t * 1.4 + m.id) * 2.2, -1, 1) * .5 * shifty, sin(t * 2.7) * .06);
+      arms[1].rotation.set(swing(m, -.5 + sin(g) * .3 * a, -2.8, -.6), 0, swing(m, .8, .05, -.2)); spade.rotation.set(swing(m, 3.05, .9, -.9), 0, swing(m, 1.3, 0, 0));
+      arms[0].rotation.set(swing(m, -.55 - sin(g) * .35 * a, -2.4, -1.2), 0, -.45); lamp.rotation.x = -arms[0].rotation.x - .3 - chest.rotation.x + sin(t * 3 + g) * .3;
+      ring.rotation.set(sin(t * 3 + g) * .08 + .08 + sin(g * 2) * .1 * a, t * 1.4 + w * 5, .1 + sin(t * 2.1) * .09); ring.position.y = .84 + sin(t * 2.3) * .04 + swing(m, 0, .25, .06) + abs(cos(g)) * .08 * a;
     });
   }
 
@@ -136,10 +203,12 @@ export function createCrittersB(THREE, kit) {
     maul.glow([[0, -.375, .66, .34, .02, .32, hot], [0, .375, .66, .34, .02, .32, hot], [-.205, .12, .66, .01, .04, .24, hot], [.205, -.14, .66, .01, .04, .24, hot]]);
     return finish(R, (m, t) => {
       const g = m.gait * 2, a = m.moving, w = ease(clamp(m.wind));
-      body.rotation.z = sin(g) * .08 * a; body.position.y = abs(cos(g)) * .06 * a;
+      body.rotation.z = sin(g) * .14 * a; body.position.y = abs(cos(g)) * .12 * a;
       legs.forEach((l, k) => { l.rotation.x = sin(g + k * PI) * .5 * a; l.position.y = .46 + max(0, cos(g + k * PI)) * .09 * a; });
-      torso.rotation.set(swing(m, .03, -.24, .16), swing(m, 0, .45, -.35) + sin(g) * .1 * a, 0);
-      right.rotation.set(swing(m, -sin(g) * .35 * a - .2, -3, -.95), 0, swing(m, .12, .28, -.15)); maul.rotation.x = swing(m, .35, -.4, .7);
+      const tap = a < .3 && m.wind <= 0 && m.strike <= 0 ? abs(sin(t * 5)) * clamp(sin(t * 1.1 + m.id) * 3 - 1.5) : 0, huff = sin(t * 2.2 + m.id) * (1 - a);
+      torso.scale.set(1 + huff * .025, 1 + huff * .035, 1 + huff * .025);
+      torso.rotation.set(swing(m, .03 + huff * .04, -.24, .16), swing(m, 0, .45, -.35) + sin(g) * .18 * a, 0);
+      right.rotation.set(swing(m, -sin(g) * .35 * a - .2 - tap * .5, -3, -.95), 0, swing(m, .12, .28, -.15)); maul.rotation.x = swing(m, .35, -.4, .7);
       left.rotation.set(swing(m, sin(g) * .35 * a - .15, -.9, .3), 0, swing(m, -.14, -.6, -.2));
       head.rotation.set(swing(m, sin(t * 1.3 + m.id) * .03, -.16, -.08), 0, sin(g) * .06 * a); head.position.y = .62 + abs(sin(t * 2.2 + m.id)) * .02 + swing(m, 0, .09, -.04);
       fire.scale.set(1 + w * .2, 1 + w * .25 + sin(t * 13 + m.id) * .12, 1); maul.scale.setScalar(1 + w * .18);
@@ -232,105 +301,113 @@ export function createCrittersB(THREE, kit) {
 
   /* ---------- origami: a giant paper chatterbox that chomps ---------- */
   function chatterbox(c) {
-    const [R, make] = start(), paper = '#f6f0e0', fold = '#d8ccb0', inner = '#ffc23a';
+    // two strong paper colours, never cream: the whole valley floor is cream
+    const [R, make] = start(), deep = c === '#4a9ad8' ? '#6a2ab8' : '#1f3aa0', inner = '#ffc814', crease = '#fffdf4', ink = '#17121f';
     const hop = make(null), body = make(hop, 0, .5, 0);
-    body.add([[0, -.04, 0, .92, .09, .92, fold, 'cloth'], [0, -.1, 0, .66, .08, .66, c, 'cloth', 0, .785]]);
+    body.add([[0, -.04, 0, .9, .09, .9, ink, 'cloth'], [0, -.11, 0, .66, .09, .66, deep, 'cloth', 0, .785]]);
     const quads = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz], n) => {
-      const j = make(body, sx * .012, 0, 0), col = sx * sz > 0 ? c : paper, list = [], glow = [];
-      const o = .34;                                                                                    // each point has its own peak
-      for (let k = 0; k < 7; k++) {
-        const q = .68 * (1 - k / 7.7), y = k * .14 + .07;
-        list.push([sx * o, y, sz * o, q, .145, q, k > 4 ? tint(col, .35) : k % 2 ? col : shade(col, .9), 'cloth']);
-        list.push([sx * (o + q / 2), y, sz * (o + q / 2), .055, .15, .055, tint(col, .6)]);              // the folded crease
-        list.push([sx * o, y, sz * (o - q / 2 - .008), q * .96, .145, .016, n > 1 ? '#3a78d8' : inner, 'cloth']);   // the inside of the mouth
+      const j = make(body, sx * .02, 0, 0), col = sx * sz > 0 ? c : deep, list = [], glow = [];
+      const o = .36, N = 8, H = 1.04;                                   // each point is a tall, sharp paper pyramid
+      for (let k = 0; k < N; k++) {
+        const q = .66 * (1 - k / (N + .3)), y = (k + .5) * H / N;
+        list.push([sx * o, y, sz * o, q, H / N + .004, q, k % 2 ? col : shade(col, .93), 'cloth']);
+        for (const [ex, ez] of [[1, 1], sz > 0 ? [-1, 1] : [1, -1]]) list.push([sx * (o + ex * q / 2), y, sz * (o + ez * q / 2), .05, H / N, .05, crease]);   // the folded creases
+        if (k < 5) list.push([sx * o, y, sz * (o - q / 2 - .009), q * .86, H / N, .016, inner, 'cloth']);                                             // the inside of the mouth
       }
+      list.push([sx * o, H + .03, sz * o, .07, .09, .07, inner]);
       if (sz > 0) {
-        list.push([sx * .32, .38, .605, .25, .24, .03, WHITE], [sx * .29, .36, .625, .12, .14, .02, DARK], [sx * .34, .55, .575, .31, .07, .06, DARK, 'cloth', 0, 0, sx * .38]);
-        glow.push([sx * .32, .4, .64, .04, .045, .005, WHITE], [sx * .5, .16, .685, .1, .055, .01, '#ff7a9a']);
-        for (let k = 0; k < 5; k++) { const q = .68 * (1 - k / 7.7), z = o - q / 2 - .02; list.push([sx * (o - q * .3), k * .14 + .12, z, .09, .09, .03, WHITE, 'plain', 0, 0, .785], [sx * (o + q * .2), k * .14 + .12, z, .09, .09, .03, WHITE, 'plain', 0, 0, .785]); }
-      } else list.push([sx * o, .28, -.075, .1, .1, .03, paper, 'rune'], [sx * o, .56, -.14, .08, .08, .03, paper, 'rune']);
+        list.push([sx * .33, .36, .66, .3, .3, .035, WHITE], [sx * .29, .33, .685, .13, .16, .02, ink], [sx * .34, .55, .63, .34, .08, .07, ink, 'cloth', 0, 0, sx * .42]);
+        glow.push([sx * .31, .37, .7, .045, .055, .005, WHITE]);
+        for (let k = 0; k < 4; k++) { const q = .66 * (1 - k / (N + .3)), z = o - q / 2 - .025; list.push([sx * (o - q * .27), k * H / N + .1, z, .11, .11, .03, WHITE, 'plain', 0, 0, .785], [sx * (o + q * .24), k * H / N + .1, z, .11, .11, .03, WHITE, 'plain', 0, 0, .785]); }
+      } else list.push([sx * o, .24, -.69, .13, .13, .03, crease, 'rune']);
       j.add(list); if (glow.length) j.glow(glow);
       return { j, sx, sz };
     });
-    const tongue = make(body, 0, .1, 0, [[0, .02, 0, .3, .05, .34, '#ff5a6a', 'cloth'], [0, .04, .2, .22, .05, .2, '#ff5a6a', 'cloth', .3], [0, .05, .02, .04, .02, .36, '#c8283a']]);
+    const tongue = make(body, 0, .1, 0, [[0, .02, 0, .3, .06, .34, '#ff2a5a', 'cloth'], [0, .04, .22, .22, .06, .22, '#ff2a5a', 'cloth', .3], [0, .055, .02, .045, .02, .36, '#a80a2a']]);
     const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([sx, sz]) => {
-      const hip = make(body, sx * .34, -.06, sz * .3, [[sx * .13, .02, sz * .06, .34, .08, .12, c, 'cloth', 0, -sx * sz * .4, sx * .3]]);
-      const knee = make(hip, sx * .28, .07, sz * .12, [[sx * .05, -.24, 0, .09, .52, .12, paper, 'cloth', 0, 0, sx * .18], [sx * .12, -.47, sz * .03, .2, .06, .18, c, 'cloth']]);
+      const hip = make(body, sx * .36, -.06, sz * .32, [[sx * .14, .02, sz * .06, .36, .1, .14, ink, 'cloth', 0, -sx * sz * .4, sx * .3]]);
+      const knee = make(hip, sx * .3, .07, sz * .13, [[sx * .05, -.24, 0, .11, .52, .13, ink, 'cloth', 0, 0, sx * .18], [sx * .13, -.47, sz * .03, .24, .08, .21, deep, 'cloth']]);
       return { hip, knee, sx, sz };
     });
     return finish(R, (m, t) => {
       const g = m.gait * 3, a = m.moving, w = ease(clamp(m.wind)), up = air(m), leaping = m.leap > 0;
-      hop.position.y = up * 1.15 + abs(sin(g * .5)) * .16 * a; hop.rotation.x = leaping ? .3 : 0;
-      body.position.set(0, .5 - w * .13 + sin(t * 3 + m.id) * .015, swing({ wind: 0, strike: m.strike }, 0, 0, .35));
-      const chatter = max(0, sin(t * 4.5 + m.id)) ** 4 * .3 * (1 - a * .5), gape = leaping ? .72 : swing(m, .09 + chatter, .8, 0);
-      body.rotation.set(swing(m, 0, -.3, .28), sin(g * .5) * .14 * a + sin(t * .9 + m.id) * .1 * (1 - w), sin(g * .5) * .1 * a);
-      for (const q of quads) { q.j.rotation.x = q.sz * Math.max(0, gape - .03); q.j.rotation.z = -q.sx * (w * .12 + sin(t * 2 + q.sz) * .025); q.j.scale.y = 1 + w * .1; }
-      tongue.rotation.x = swing(m, sin(t * 5) * .08, -.5, .4); tongue.position.z = swing(m, 0, 0, .28); tongue.scale.set(1, 1, .5 + gape);
-      legs.forEach((l, k) => { const p = g + (k % 3 ? PI : 0), lift = max(0, sin(p)) * a; l.hip.rotation.set(0, cos(p) * .3 * a * l.sx, l.sx * (lift * .4 - w * .25 + (leaping ? -.55 : 0))); l.knee.rotation.z = l.sx * (w * .28 - lift * .2 + (leaping ? .7 : 0)); });
+      hop.position.y = up * 1.15 + abs(sin(g * .5)) * .24 * a; hop.rotation.x = leaping ? .3 : 0;
+      body.position.set(0, .5 - w * .16 + sin(t * 3 + m.id) * .025, swing({ wind: 0, strike: m.strike }, 0, 0, .35));
+      // idle: it plays its own fortune game, snapping front-back then side to side
+      const beat = (t * .9 + m.id * .3) % 4, snap = a < .3 && m.wind <= 0 && m.strike <= 0 && !leaping ? abs(sin(beat * PI * 2)) * (beat % 2 < 1 ? 1 : 0) : 0, sideways = beat >= 2;
+      const gape = leaping ? .72 : swing(m, .07 + (sideways ? 0 : snap * .36) + a * abs(sin(g)) * .2, .85, 0);
+      body.rotation.set(swing(m, 0, -.3, .28), sin(g * .5) * .2 * a + sin(t * .9 + m.id) * .12 * (1 - w), sin(g * .5) * .16 * a);
+      for (const q of quads) { q.j.rotation.x = q.sz * max(0, gape - .03); q.j.rotation.z = -q.sx * (w * .14 + sin(t * 2 + q.sz) * .03 + (sideways ? snap * .32 : 0)); q.j.scale.y = 1 + w * .12; }
+      tongue.rotation.x = swing(m, sin(t * 5) * .1, -.5, .4); tongue.position.z = swing(m, 0, 0, .3); tongue.scale.set(1, 1, .5 + gape);
+      legs.forEach((l, k) => { const p = g + (k % 3 ? PI : 0), lift = max(0, sin(p)) * a; l.hip.rotation.set(0, cos(p) * .4 * a * l.sx, l.sx * (lift * .55 - w * .3 + (leaping ? -.55 : 0))); l.knee.rotation.z = l.sx * (w * .32 - lift * .25 + (leaping ? .7 : 0)); });
     });
   }
 
   /* ---------- kitchen: the rat who runs the kitchen ---------- */
   function chef(c) {
-    const [R, make] = start(), fur = '#8a7a74', pink = '#f0a0a8', white = '#f8f4ea', light = '#b8a8a0';
-    const hips = make(null, 0, .42, 0, [[0, 0, 0, .44, .18, .32, '#4a4a5a', 'cloth']]);
-    const legs = [-1, 1].map(s => make(hips, s * .16, -.04, 0, [[0, -.12, 0, .17, .24, .2, '#4a4a5a', 'cloth'], [0, -.27, -.01, .11, .16, .12, fur, 'fur'], [0, -.35, .09, .17, .07, .34, pink], [-.05, -.355, .28, .045, .05, .06, white, 'bone'], [.05, -.355, .28, .045, .05, .06, white, 'bone']]));
-    const chest = make(hips, 0, .04, 0, [[0, .27, .02, .54, .52, .42, white, 'cloth'], [0, .1, .04, .58, .2, .46, white, 'cloth'], [0, .06, .28, .42, .34, .03, '#e8dcc8', 'cloth'], [.08, .03, .3, .11, .09, .01, '#c8382a'], [-.1, -.04, .3, .07, .12, .01, '#8aba3a'], [0, .22, .285, .46, .05, .02, c, 'cloth'], [0, .53, .12, .42, .1, .28, c, 'cloth'], [0, .45, .25, .11, .15, .04, c, 'cloth', 0, 0, .785], [0, .26, -.22, .36, .4, .08, fur, 'fur']]);
-    for (let k = 0; k < 3; k++) chest.add([[-.11, .28 + k * .08, .24, .045, .045, .02, DARK], [.11, .28 + k * .08, .24, .045, .045, .02, DARK]]);
-    const head = make(chest, 0, .62, .05, [[0, .1, 0, .42, .34, .38, fur, 'fur'], [0, .03, .27, .24, .18, .22, light, 'fur'], [0, .08, .41, .12, .1, .08, pink], [0, -.09, .22, .2, .07, .18, light, 'fur'], [-.035, -.06, .36, .055, .11, .03, '#fff2b0', 'bone'], [.035, -.06, .36, .055, .11, .03, '#fff2b0', 'bone'],
-      [-.37, .2, -.03, .34, .38, .07, fur, 'fur', 0, -.2, .35], [.37, .2, -.03, .34, .38, .07, fur, 'fur', 0, .2, -.35], [-.37, .2, .012, .24, .27, .02, pink, 'plain', 0, -.2, .35], [.37, .2, .012, .24, .27, .02, pink, 'plain', 0, .2, -.35], [-.11, .22, .205, .16, .05, .03, DARK, 'fur', 0, 0, -.4], [.11, .22, .205, .16, .05, .03, DARK, 'fur', 0, 0, .4]],
-    [[-.11, .15, .195, .1, .075, .01, '#ff3a3a'], [.11, .15, .195, .1, .075, .01, '#ff3a3a'], [-.095, .16, .202, .03, .03, .005, '#ffd0c0'], [.125, .16, .202, .03, .03, .005, '#ffd0c0']]);
-    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) head.add([[s * .24, .08 - k * .045, .33, .26, .014, .014, white, 'plain', 0, -s * .3, s * (.25 - k * .25)]]);
-    const toque = make(head, 0, .27, -.03, [[0, .06, 0, .38, .14, .36, white, 'cloth'], [0, .025, 0, .4, .04, .38, c, 'cloth'], [0, .24, 0, .44, .24, .4, white, 'cloth'], [-.17, .38, .02, .28, .22, .32, white, 'cloth', 0, 0, .3], [.17, .38, -.02, .28, .22, .32, white, 'cloth', 0, 0, -.3], [0, .45, 0, .3, .2, .34, white, 'cloth'], [0, .3, .205, .02, .22, .01, '#d8d0c0'], [-.12, .28, .205, .02, .18, .01, '#d8d0c0'], [.12, .28, .205, .02, .18, .01, '#d8d0c0']]);
-    const arm = s => make(chest, s * .34, .44, .03, [[s * .02, -.1, 0, .17, .24, .19, white, 'cloth'], [s * .03, -.25, .01, .19, .08, .21, white, 'cloth'], [s * .03, -.34, .02, .11, .14, .12, fur, 'fur'], [s * .03, -.44, .04, .13, .11, .13, pink]]);
+    const [R, make] = start(), fur = '#4e3a48', pink = '#ff8fa8', white = '#ffffff', light = '#c8a8a8', trousers = '#262a48';
+    const hips = make(null, 0, .44, 0, [[0, 0, 0, .4, .17, .3, trousers, 'cloth']]);
+    const legs = [-1, 1].map(s => make(hips, s * .16, -.04, 0, [[0, -.12, 0, .16, .24, .19, trousers, 'cloth'], [0, -.28, -.01, .11, .16, .12, fur, 'fur'], [0, -.37, .1, .18, .08, .36, pink], [-.05, -.375, .3, .045, .05, .06, white, 'bone'], [.05, -.375, .3, .045, .05, .06, white, 'bone']]));
+    const chest = make(hips, 0, .04, 0, [[0, .25, 0, .46, .44, .34, fur, 'fur'], [0, .2, .19, .38, .46, .05, white, 'snow'], [0, -.03, .2, .46, .18, .05, white, 'snow'], [.08, .05, .235, .12, .1, .01, '#e0282a'], [-.1, -.04, .235, .08, .13, .01, '#8aba2a'], [0, .2, .23, .48, .05, .02, c, 'cloth'], [0, .48, .02, .5, .11, .4, c, 'cloth'], [0, .41, .22, .2, .2, .04, c, 'cloth', 0, 0, .785], [0, .26, -.19, .36, .4, .06, shade(fur, .8), 'fur']]);
+    const head = make(chest, 0, .62, .06, [[0, .1, 0, .42, .33, .36, fur, 'fur'], [0, .04, .28, .24, .19, .24, fur, 'fur'], [0, -.01, .33, .26, .1, .22, light, 'fur'], [0, .1, .43, .13, .11, .09, pink], [-.035, -.09, .38, .06, .13, .035, '#fff6a0', 'bone'], [.035, -.09, .38, .06, .13, .035, '#fff6a0', 'bone'],
+      [-.38, .2, -.04, .38, .42, .07, fur, 'fur', 0, -.2, .35], [.38, .2, -.04, .38, .42, .07, fur, 'fur', 0, .2, -.35], [-.38, .2, .004, .28, .31, .02, pink, 'plain', 0, -.2, .35], [.38, .2, .004, .28, .31, .02, pink, 'plain', 0, .2, -.35], [-.11, .235, .2, .17, .055, .03, '#17121f', 'fur', 0, 0, -.42], [.11, .235, .2, .17, .055, .03, '#17121f', 'fur', 0, 0, .42]],
+    [[-.11, .16, .186, .11, .09, .01, '#ffe23a'], [.11, .16, .186, .11, .09, .01, '#ffe23a'], [-.1, .155, .193, .045, .065, .005, '#d8101a'], [.1, .155, .193, .045, .065, .005, '#d8101a']]);
+    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) head.add([[s * .27, .08 - k * .05, .34, .3, .018, .018, white, 'plain', 0, -s * .3, s * (.25 - k * .25)]]);
+    const toque = make(head, 0, .27, -.04, [[0, .06, 0, .34, .14, .32, white, 'snow'], [0, .025, 0, .37, .05, .35, c, 'cloth'], [0, .24, 0, .4, .24, .36, white, 'snow'], [-.16, .38, .02, .28, .22, .3, white, 'snow', 0, 0, .3], [.16, .38, -.02, .28, .22, .3, white, 'snow', 0, 0, -.3], [0, .46, 0, .28, .2, .32, white, 'snow'], [0, .3, .185, .022, .22, .01, '#b8c0d8'], [-.11, .28, .185, .022, .18, .01, '#b8c0d8'], [.11, .28, .185, .022, .18, .01, '#b8c0d8']]);
+    const arm = s => make(chest, s * .3, .4, .03, [[s * .04, -.09, 0, .15, .23, .17, white, 'snow'], [s * .06, -.23, .01, .18, .08, .2, c, 'cloth'], [s * .06, -.33, .02, .11, .15, .12, fur, 'fur'], [s * .06, -.43, .04, .14, .12, .14, pink]]);
     const left = arm(-1), right = arm(1);
-    const cleaver = make(right, .03, -.44, .05, [[0, 0, .06, .09, .09, .3, '#4a2a18', 'wood'], [0, 0, .22, .11, .11, .05, GOLD, 'metal'], [0, .2, .6, .07, .66, .72, '#c8d0e0', 'metal'], [0, .56, .6, .09, .08, .74, '#6a7084', 'metal'], [0, -.15, .6, .08, .07, .72, '#f4f8ff', 'metal'], [0, .4, .82, .085, .12, .12, DARK], [.04, -.06, .74, .01, .1, .14, '#c8382a'], [-.04, -.06, .5, .01, .08, .1, '#c8382a']]);
-    const whisk = make(left, -.03, -.44, .06, [[0, .02, .08, .06, .06, .22, WOOD, 'wood'], [0, .02, .2, .08, .08, .05, IRON, 'metal'], [-.09, .02, .34, .02, .02, .26, '#d8dce8', 'metal', 0, -.25], [.09, .02, .34, .02, .02, .26, '#d8dce8', 'metal', 0, .25], [0, .11, .34, .02, .02, .26, '#d8dce8', 'metal', -.25], [0, -.07, .34, .02, .02, .26, '#d8dce8', 'metal', .25], [0, .02, .47, .16, .14, .02, '#d8dce8', 'metal']]);
-    let at = make(hips, 0, .02, -.18);
+    const cleaver = make(right, .06, -.43, .05, [[0, 0, .08, .09, .09, .34, '#3a1c10', 'wood'], [0, 0, .27, .12, .12, .05, GOLD, 'metal'], [0, .15, .54, .075, .42, .48, '#e8f0ff', 'metal'], [0, .37, .54, .1, .08, .5, '#4a5070', 'metal'], [0, -.06, .54, .085, .06, .48, WHITE, 'metal'], [0, .25, .68, .09, .1, .1, '#17121f'], [.042, .0, .64, .01, .11, .13, '#e0282a'], [-.042, .0, .46, .01, .09, .09, '#e0282a']]);
+    const whisk = make(left, -.06, -.43, .06, [[0, .02, .08, .07, .07, .22, '#a06a34', 'wood'], [0, .02, .2, .09, .09, .05, IRON, 'metal'], [-.1, .02, .35, .025, .025, .28, WHITE, 'metal', 0, -.28], [.1, .02, .35, .025, .025, .28, WHITE, 'metal', 0, .28], [0, .12, .35, .025, .025, .28, WHITE, 'metal', -.28], [0, -.08, .35, .025, .025, .28, WHITE, 'metal', .28], [0, .02, .49, .17, .15, .025, WHITE, 'metal']]);
+    let at = make(hips, 0, .0, -.16);
     const tail = [];
-    for (let k = 0; k < 6; k++) { const q = .12 - k * .014; at.add([[0, 0, -.09, q, q, .2, k % 2 ? pink : '#e0888e', 'scale']]); tail.push(at); at = make(at, 0, 0, -.18); }
+    for (let k = 0; k < 6; k++) { const q = .14 - k * .015; at.add([[0, 0, -.095, q, q, .22, k % 2 ? pink : '#f07890', 'scale']]); tail.push(at); at = make(at, 0, 0, -.19); }
     return finish(R, (m, t) => {
       const g = m.gait * 3, a = m.moving, w = ease(clamp(m.wind));
-      hips.position.y = .42 + abs(cos(g)) * .08 * a + sin(t * 2.6 + m.id) * .012 - swing(m, 0, 0, .08);
-      legs.forEach((l, k) => l.rotation.x = sin(g + k * PI) * .85 * a + (k ? -.2 : .2) * w);
-      chest.rotation.set(swing(m, .06 + a * .18, -.35, .5), swing(m, 0, -.45, .4) + sin(g) * .14 * a, sin(g) * .06 * a);
-      head.rotation.set(-chest.rotation.x * .5 + sin(t * 9 + m.id) * .03 * (1 - a), -chest.rotation.y * .6 + sin(t * 1.2 + m.id) * .2 * (1 - w), sin(t * 2.1) * .05);
-      toque.rotation.set(-a * .16 + swing(m, 0, .2, -.3), 0, sin(t * 2.6) * .05 + sin(g) * .1 * a);
-      right.rotation.set(swing(m, -.55 + sin(g) * .25 * a, -2.85, -.75), 0, swing(m, .3, 1.05, -.2)); cleaver.rotation.x = swing(m, -.55, -.2, .75);
-      left.rotation.set(swing(m, -.7 - sin(g) * .3 * a, -.2, -1.3), 0, swing(m, -.3, -.9, -.2)); whisk.rotation.z = t * (4 + w * 20);
-      tail.forEach((j, k) => j.rotation.set(k < 2 ? .42 : -.26 - w * .12, sin(t * 3.2 - k * .8 + m.id + g * .5) * (.28 + a * .1), 0));
+      hips.position.y = .44 + abs(cos(g)) * .11 * a + sin(t * 2.6 + m.id) * .02 - swing(m, 0, 0, .08) - w * .05;
+      legs.forEach((l, k) => { l.rotation.x = sin(g + k * PI) * .95 * a + (k ? -.3 : .3) * w; l.position.y = -.04 + max(0, cos(g + k * PI)) * .1 * a; });
+      chest.rotation.set(swing(m, .12 + a * .26, -.35, .55), swing(m, 0, -.5, .45) + sin(g) * .2 * a, sin(g) * .1 * a);
+      const sniff = (1 - a) * clamp(sin(t * 1.1 + m.id) * 3 - 1.6) * (m.wind > 0 || m.strike > 0 ? 0 : 1);
+      head.rotation.set(-chest.rotation.x * .5 + sin(t * 22 + m.id) * .07 * sniff - sniff * .18, -chest.rotation.y * .6 + sin(t * 1.2 + m.id) * .28 * (1 - w), sin(t * 2.1) * .07);
+      toque.rotation.set(-a * .24 + swing(m, 0, .25, -.4), 0, sin(t * 2.6) * .07 + sin(g - .8) * .2 * a);
+      // the cleaver is carried out to the side, where you can see it coming
+      right.rotation.set(swing(m, -.45 + sin(g) * .3 * a, -2.85, -.75), swing(m, 1.25 + sin(t * 2.6 + m.id) * .08, .35, -.1), swing(m, .3, 1.05, -.2)); cleaver.rotation.x = swing(m, -.9, -.2, .75);
+      left.rotation.set(swing(m, -.8 - sin(g) * .35 * a, -.2, -1.3), 0, swing(m, -.45, -.9, -.2)); whisk.rotation.z = t * (5 + w * 20);
+      tail.forEach((j, k) => j.rotation.set(k < 2 ? .5 : -.3 - w * .14, sin(t * 3.6 - k * .8 + m.id + g * .5) * (.34 + a * .14), 0));
     });
   }
 
   /* ---------- mirror: your reflection, a goblin of broken glass with a glass spoon ---------- */
   function reflection(c) {
-    const [R, make] = start(), deep = shade(c, .55), lite = tint(c, .55), seam = '#3a3a6a', red = '#ff2a4a';
-    const body = make(null), hips = make(body, 0, .52, 0, [[0, .01, 0, .62, .12, .42, seam, 'metal'], [0, .01, .22, .15, .11, .03, lite, 'metal', 0, 0, .785]]);
-    const legs = [-1, 1].map(s => make(hips, s * .18, -.04, 0, [[0, -.18, 0, .23, .34, .26, deep, 'metal'], [0, -.4, .05, .29, .14, .38, seam, 'metal'], [0, -.33, .2, .22, .04, .06, lite, 'metal'], [s * .08, -.14, .14, .04, .2, .01, WHITE, 'plain', 0, 0, .5]]));
-    const chest = make(hips, 0, .06, 0, [[0, .29, 0, .66, .54, .42, c, 'metal'], [0, .57, 0, .42, .06, .42, seam, 'metal'], [-.14, .36, .215, .28, .24, .02, lite, 'metal', 0, 0, .3], [.17, .18, .215, .2, .2, .02, deep, 'metal', 0, 0, -.4], [0, .3, .23, .035, .6, .01, seam, 'plain', 0, 0, .7], [.1, .34, .232, .025, .25, .01, seam, 'plain', 0, 0, -.5], [-.36, .5, 0, .16, .12, .3, lite, 'crack', 0, 0, .5], [-.44, .62, 0, .08, .2, .1, lite, 'metal', 0, 0, .7], [.36, .5, 0, .16, .12, .3, lite, 'crack', 0, 0, -.5], [.44, .6, -.06, .07, .16, .09, lite, 'metal', 0, 0, -.7]])
-      .glow([[-.22, .42, .235, .045, .24, .005, WHITE, 'plain', 0, 0, -.7], [-.14, .36, .235, .025, .14, .005, WHITE, 'plain', 0, 0, -.7]]);
-    const head = make(chest, 0, .86, 0, [[0, 0, 0, .72, .58, .6, c, 'metal'], [0, .32, -.04, .5, .08, .46, lite, 'metal'], [-.52, .06, 0, .34, .17, .1, c, 'metal', 0, 0, -.2], [.52, .06, 0, .34, .17, .1, c, 'metal', 0, 0, .2], [-.74, .14, 0, .16, .09, .08, lite, 'metal', 0, 0, -.45], [.74, .14, 0, .16, .09, .08, lite, 'metal', 0, 0, .45], [-.5, .06, .055, .2, .07, .02, deep, 'metal', 0, 0, -.2], [.5, .06, .055, .2, .07, .02, deep, 'metal', 0, 0, .2],
-      [0, -.06, .33, .17, .15, .14, deep, 'metal'], [-.17, .17, .31, .25, .07, .05, seam, 'metal', 0, 0, -.38], [.17, .17, .31, .25, .07, .05, seam, 'metal', 0, 0, .38], [0, -.19, .302, .4, .09, .02, '#14102a'], [.2, .18, .308, .03, .26, .01, seam, 'plain', 0, 0, -.6], [.28, .06, .308, .025, .14, .01, seam, 'plain', 0, 0, .5]],
-    [[-.17, .06, .308, .2, .11, .01, red], [.17, .06, .308, .2, .11, .01, red], [-.14, .06, .316, .06, .09, .005, '#fff0c0'], [.14, .06, .316, .06, .09, .005, '#fff0c0'], [-.13, -.175, .318, .07, .09, .005, WHITE], [.13, -.175, .318, .07, .09, .005, WHITE], [-.03, -.21, .318, .05, .05, .005, WHITE], [-.25, .2, .308, .05, .22, .005, WHITE, 'plain', 0, 0, -.7]]);
-    const arm = s => make(chest, s * .45, .46, 0, [[0, -.18, 0, .18, .36, .2, c, 'metal'], [0, -.3, 0, .22, .09, .24, seam, 'metal'], [0, -.42, .02, .22, .18, .24, lite, 'metal']]);
+    // night-dark glass with white-hot edges, so he cuts out sharply against the pale lake
+    const [R, make] = start(), glass = shade(c, .36), mid = shade(c, .62), lite = tint(c, .7), seam = '#16123a', edge = '#eaffff', red = '#ff2a5a';
+    const body = make(null), hips = make(body, 0, .54, 0, [[0, .01, 0, .5, .13, .36, seam, 'metal'], [0, .01, .19, .15, .11, .03, lite, 'metal', 0, 0, .785]]);
+    const legs = [-1, 1].map(s => make(hips, s * .17, -.04, 0, [[0, -.13, 0, .17, .24, .2, glass, 'metal'], [0, -.34, -.02, .14, .2, .16, mid, 'metal'], [0, -.45, .09, .24, .1, .38, seam, 'metal']], [[s * .08, -.28, .085, .022, .3, .012, edge], [0, -.405, .275, .2, .025, .012, edge]]));
+    const chest = make(hips, 0, .06, 0, [[0, .12, 0, .34, .2, .26, mid, 'metal'], [0, .34, 0, .56, .3, .34, glass, 'metal'], [-.34, .46, 0, .2, .18, .28, mid, 'metal', 0, 0, .6], [-.47, .6, 0, .09, .24, .1, lite, 'metal', 0, 0, .7], [.34, .46, 0, .2, .18, .28, mid, 'metal', 0, 0, -.6], [.47, .59, -.05, .08, .2, .1, lite, 'metal', 0, 0, -.75], [-.12, .38, .175, .22, .18, .02, mid, 'metal', 0, 0, .35]])
+      .glow([[0, .495, .172, .56, .022, .012, edge], [-.29, .35, .172, .022, .3, .012, edge], [.29, .35, .172, .022, .3, .012, edge], [.04, .32, .19, .024, .42, .005, edge, 'plain', 0, 0, .75], [.13, .38, .192, .018, .2, .005, edge, 'plain', 0, 0, -.5]]);
+    const head = make(chest, 0, .84, .02, [[0, 0, 0, .68, .52, .54, glass, 'metal'], [0, .29, -.03, .48, .09, .42, mid, 'metal'], [-.52, .08, -.02, .4, .24, .1, mid, 'metal', 0, 0, -.22], [.52, .08, -.02, .4, .24, .1, mid, 'metal', 0, 0, .22], [-.79, .17, -.02, .2, .13, .09, lite, 'metal', 0, 0, -.45], [.79, .17, -.02, .2, .13, .09, lite, 'metal', 0, 0, .45],
+      [0, -.04, .33, .15, .14, .18, mid, 'metal'], [0, -.06, .44, .09, .09, .08, lite, 'metal'], [-.17, .17, .29, .27, .08, .06, seam, 'metal', 0, 0, -.38], [.17, .17, .29, .27, .08, .06, seam, 'metal', 0, 0, .38], [0, -.18, .272, .46, .11, .02, seam]],
+    [[-.17, .06, .278, .2, .12, .01, red], [.17, .06, .278, .2, .12, .01, red], [-.14, .06, .286, .06, .09, .005, '#fff4c0'], [.14, .06, .286, .06, .09, .005, '#fff4c0'], [-.15, -.155, .29, .075, .08, .005, WHITE], [0, -.165, .29, .06, .06, .005, WHITE], [.15, -.155, .29, .075, .08, .005, WHITE],
+      [-.06, -.21, .29, .05, .045, .005, WHITE], [.08, -.21, .29, .05, .045, .005, WHITE], [0, .34, -.03, .5, .016, .44, lite], [-.345, 0, .272, .022, .5, .012, edge], [.345, 0, .272, .022, .5, .012, edge], [-.53, .2, .035, .42, .022, .012, edge, 'plain', 0, 0, -.22], [.53, .2, .035, .42, .022, .012, edge, 'plain', 0, 0, .22], [-.25, .21, .276, .05, .2, .005, WHITE, 'plain', 0, 0, -.7]]);
+    const arm = s => make(chest, s * .4, .4, 0, [[0, -.14, 0, .13, .28, .15, glass, 'metal'], [0, -.31, 0, .17, .09, .19, lite, 'metal'], [0, -.43, .02, .2, .18, .22, mid, 'metal']], [[s * .11, -.43, .02, .012, .18, .2, edge]]);
     const left = arm(-1), right = arm(1);
-    const spoon = make(right, .02, -.42, .06, [[0, 0, .24, .1, .1, .62, lite, 'metal'], [0, 0, -.1, .15, .15, .08, seam, 'metal'], [0, 0, .76, .42, .14, .5, tint(c, .3), 'metal'], [0, 0, 1.04, .28, .12, .1, lite, 'metal'], [0, 0, .5, .24, .13, .06, lite, 'metal']]);
-    spoon.glow([[-.07, .075, .74, .06, .005, .3, WHITE, 'plain', 0, .4], [-.215, 0, .76, .01, .06, .4, WHITE], [.215, 0, .76, .01, .06, .4, WHITE]]);
-    const frame = make(body, 0, 1.3, -.45);                      // what is left of the mirror
-    loop(20, (a, k) => { if (![3, 4, 9, 15].includes(k)) frame.add([[sin(a) * .74, cos(a) * .78, 0, .25, .12, .1, k % 2 ? GOLD : '#c8962c', 'metal', 0, 0, -a * .95]]); });
-    frame.glow([[sin(.3) * .74, cos(.3) * .78, .07, .07, .07, .02, '#c8d8ff'], [sin(3.5) * .74, cos(3.5) * .78, .07, .07, .07, .02, '#c8d8ff']]);
-    const shards = [0, 1, 2, 3, 4, 5].map(k => make(body, 0, 0, 0, [[0, 0, 0, .1, .22, .03, k % 2 ? lite : c, 'metal', 0, 0, .3], [.04, -.09, 0, .1, .1, .03, lite, 'metal', 0, 0, .785]], [[-.02, .03, .022, .025, .14, .005, WHITE, 'plain', 0, 0, .3]]));
+    const spoon = make(right, .02, -.43, .06, [[0, 0, .24, .09, .09, .62, lite, 'metal'], [0, 0, -.1, .15, .15, .08, seam, 'metal'], [0, 0, .76, .44, .13, .52, mid, 'metal'], [0, 0, 1.05, .3, .11, .1, mid, 'metal'], [0, 0, .5, .24, .12, .06, mid, 'metal']],
+      [[0, .072, .76, .32, .006, .4, lite], [-.08, .078, .72, .07, .005, .28, WHITE, 'plain', 0, .4], [-.228, 0, .76, .02, .07, .44, edge], [.228, 0, .76, .02, .07, .44, edge], [0, 0, 1.11, .3, .07, .02, edge]]);
+    const frame = make(body, 0, 1.18, -.5);                      // what is left of the mirror
+    loop(20, (a, k) => { if (![3, 4, 9, 15].includes(k)) frame.add([[sin(a) * .8, cos(a) * .76, 0, .27, .11, .1, k % 2 ? '#ffd84a' : '#d8a020', 'metal', 0, 0, -a * .95]]); });
+    frame.glow([[sin(.3) * .8, cos(.3) * .76, .07, .08, .08, .02, WHITE], [sin(3.5) * .8, cos(3.5) * .76, .07, .08, .08, .02, WHITE]]);
+    const shards = [0, 1, 2, 3, 4, 5].map(k => make(body, 0, 0, 0, [[0, 0, 0, .12, .26, .035, k % 2 ? glass : mid, 'metal', 0, 0, .3], [.04, -.1, 0, .11, .11, .035, seam, 'metal', 0, 0, .785]], [[-.04, .03, .022, .025, .22, .005, edge, 'plain', 0, 0, .3]]));
     return finish(R, (m, t) => {
       const g = m.gait * 2.3, a = m.moving, w = ease(clamp(m.wind)), up = air(m), glitch = sin(t * 23) > .7 && sin(t * 2.1 + m.id) > .93;
-      body.position.set(glitch ? .07 : 0, up * 1.1, 0); body.rotation.x = m.leap > 0 ? -.08 : 0;
-      hips.position.y = .52 + abs(cos(g)) * .07 * a - w * .08 + sin(t * 2.4 + m.id) * .012;
-      legs.forEach((l, k) => l.rotation.set(sin(g + k * PI) * .8 * a + (k ? .35 : -.3) * w - up * (k ? -.7 : .9), 0, (k ? 1 : -1) * w * .12));
-      chest.rotation.set(swing(m, .05 + a * .12, -.2, .16), swing(m, 0, -.75, .7) - sin(g) * .18 * a, 0);
-      head.rotation.set(-chest.rotation.x * .4, -chest.rotation.y * .7 + sin(t * .9 + m.id) * .12 * (1 - w), sin(t * 1.4 + m.id) * .12 * (1 - w) + (glitch ? .25 : 0));
-      right.rotation.set(swing(m, -.3 - sin(g) * .55 * a, -2.75, -.55), 0, swing(m, .16, 1, -.35)); spoon.rotation.x = swing(m, -.35, -.75, .4); spoon.scale.setScalar(1 + w * .2);
-      left.rotation.set(swing(m, sin(g) * .6 * a - .1, -1.2, .7), 0, swing(m, -.2, -.8, -.45));
-      frame.rotation.z = sin(t * .7 + m.id) * .15; frame.position.y = 1.3 + sin(t * 1.9) * .05; frame.scale.setScalar(1 + swing(m, 0, .12, .25));
-      shards.forEach((s, k) => { const ang = t * (1.2 + w * 6) + k * 1.047, r = .9 + sin(t * 2 + k) * .08 - w * .3 + swing({ wind: 0, strike: m.strike }, 0, 0, .65); s.position.set(sin(ang) * r, .7 + (k % 3) * .35 + sin(t * 3 + k) * .1, cos(ang) * r * .75); s.rotation.set(t * 2 + k, ang, t + k); });
+      body.position.set(glitch ? .08 : 0, up * 1.1, 0); body.rotation.x = m.leap > 0 ? -.08 : 0;
+      hips.position.y = .54 + abs(cos(g)) * .11 * a - w * .1 + sin(t * 2.4 + m.id) * .025;
+      legs.forEach((l, k) => l.rotation.set(sin(g + k * PI) * .85 * a + (k ? .35 : -.3) * w - up * (k ? -.7 : .9), 0, (k ? 1 : -1) * w * .14));
+      chest.rotation.set(swing(m, .1 + a * .18, -.25, .25), swing(m, 0, -.75, .7) - sin(g) * .24 * a, sin(t * 1.2 + m.id) * .04);
+      head.rotation.set(-chest.rotation.x * .5, -chest.rotation.y * .7 + sin(t * .9 + m.id) * .22 * (1 - w), sin(t * 1.4 + m.id) * .16 * (1 - w) + (glitch ? .3 : 0));
+      // he twirls the spoon the way you might
+      right.rotation.set(swing(m, -.45 - sin(g) * .55 * a, -2.75, -.55), 0, swing(m, .4, 1, -.35)); spoon.rotation.x = swing(m, -.35 + sin(t * 2 + m.id) * .2, -.75, .4); spoon.rotation.z = m.wind > 0 || m.strike > 0 || a > .3 ? 0 : sin(t * 1.6 + m.id) * .5; spoon.scale.setScalar(1 + w * .2);
+      left.rotation.set(swing(m, sin(g) * .65 * a - .1, -1.2, .7), 0, swing(m, -.3 - sin(t * 2.4) * .08, -.8, -.45));
+      frame.rotation.z = sin(t * .7 + m.id) * .18; frame.position.y = 1.18 + sin(t * 1.9) * .05; frame.scale.setScalar(1 + swing(m, 0, .12, .25));
+      shards.forEach((s, k) => { const ang = t * (1.2 + w * 6) + k * 1.047, r = .95 + sin(t * 2 + k) * .08 - w * .3 + swing({ wind: 0, strike: m.strike }, 0, 0, .65); s.position.set(sin(ang) * r, .7 + (k % 3) * .35 + sin(t * 3 + k) * .1, cos(ang) * r * .75); s.rotation.set(t * 2 + k, ang, t + k); });
     });
   }
 
@@ -413,8 +490,8 @@ export function createCrittersB(THREE, kit) {
     const [R, make] = start(), white = '#f4eef4', lace = '#ffffff', shadow = '#c8b8d0', pink = '#ff8ac8', rose = c, leaf = '#3a6a3a';
     const all = make(null), dress = make(all);
     [[1.26, .1], [1.1, .25], [.92, .4], [.74, .55], [.56, .69]].forEach(([w, y], i) => {
-      dress.add([[0, y, 0, w * .88, .17, w * .88, i % 2 ? shadow : white, 'cloth'], [0, y - .002, 0, w * .88, .165, w * .88, i % 2 ? shadow : white, 'cloth', 0, .785]]);
-      loop(10 - (i > 2) * 2, (a, k) => dress.add([[sin(a + i * .3) * w * .52, y - .08, cos(a + i * .3) * w * .52, w * .22, .09 + (k % 3 === 0) * .04, .07, lace, 'cloth', 0, a + i * .3]]));
+      dress.add([[0, y, 0, w * .88, .17, w * .88, i % 2 ? '#a88ac0' : white, 'cloth'], [0, y - .002, 0, w * .88, .165, w * .88, i % 2 ? '#a88ac0' : white, 'cloth', 0, .785]]);
+      loop(10 - (i > 2) * 2, (a, k) => dress.add([[sin(a + i * .3) * w * .52, y - .08, cos(a + i * .3) * w * .52, w * .22, .09 + (k % 3 === 0) * .04, .07, i % 2 ? lace : rose, 'cloth', 0, a + i * .3]]));
     });
     for (const [a, y, w] of [[.5, .26, 1.1], [-.7, .42, .92], [1.4, .13, 1.26], [-.2, .12, 1.26]]) dress.add([[sin(a) * w * .5, y, cos(a) * w * .5, .12, .11, .04, rose, 'leaf', 0, a, .6], [sin(a) * w * .525, y, cos(a) * w * .525, .05, .05, .02, shade(rose, .6), 'plain', 0, a]]);
     const waist = make(all, 0, .76, 0, [[0, .22, -.07, .09, .46, .09, BONE, 'bone'], [0, .03, 0, .32, .12, .26, white, 'cloth'], [0, .02, .135, .11, .1, .03, pink, 'metal', 0, 0, .785], [0, .32, .02, .42, .22, .24, white, 'cloth'], [0, .44, .02, .46, .05, .27, lace, 'cloth'], [0, .47, .06, .08, .13, .06, BONE, 'bone'], [-.1, .02, -.17, .14, .22, .04, pink, 'cloth', .3, 0, -.5], [.1, .02, -.17, .14, .22, .04, pink, 'cloth', .3, 0, .5]]);
@@ -505,65 +582,79 @@ export function createCrittersB(THREE, kit) {
 
   /* ---------- pinball: the Tilt, a steel ball with flippers and a temper ---------- */
   function tilt(c) {
-    const [R, make] = start(), steel = '#c8d0e8', pink = '#ff3ad8', cyan = '#3affea', yellow = '#ffe83a', dark = '#14103a';
-    const body = make(null), ballAt = make(body, 0, .95, 0, ball(0, 0, 0, .56, steel, 'metal'));
-    ballAt.add([[0, 0, 0, .8, .76, .76, steel, 'metal', .785], [0, 0, 0, .76, .8, .76, steel, 'metal', 0, .785], [0, 0, 0, .76, .76, .8, steel, 'metal', 0, 0, .785],
-      [0, .565, 0, .2, .02, .66, c, 'metal'], [0, -.565, 0, .2, .02, .66, c, 'metal'], [0, 0, -.57, .2, .66, .02, c, 'metal'], [0, .575, 0, .66, .02, .12, pink, 'metal'], [0, -.575, 0, .66, .02, .12, yellow, 'metal']]);
-    ballAt.add([[0, .04, .565, .7, .5, .03, dark, 'metal'], [0, .31, .57, .72, .06, .05, c, 'metal'], [0, -.23, .57, .72, .06, .05, c, 'metal'], [-.38, .04, .555, .06, .5, .05, c, 'metal'], [.38, .04, .555, .06, .5, .05, c, 'metal']])
-      .glow([[-.16, .1, .587, .22, .11, .01, yellow, 'plain', 0, 0, -.42], [.16, .1, .587, .22, .11, .01, yellow, 'plain', 0, 0, .42], [-.14, .08, .595, .06, .06, .005, '#ff2a4a'], [.14, .08, .595, .06, .06, .005, '#ff2a4a'], [-.2, -.11, .587, .11, .045, .01, cyan, 'plain', 0, 0, .7], [-.1, -.11, .587, .11, .045, .01, cyan, 'plain', 0, 0, -.7], [0, -.11, .587, .11, .045, .01, cyan, 'plain', 0, 0, .7], [.1, -.11, .587, .11, .045, .01, cyan, 'plain', 0, 0, -.7], [.2, -.11, .587, .11, .045, .01, cyan, 'plain', 0, 0, .7],
-        [-.3, .42, .35, .15, .08, .02, WHITE], [-.4, .3, .34, .06, .08, .02, WHITE], [.4, .36, .2, .02, .09, .09, cyan], [-.565, -.04, 0, .02, .26, .26, pink, 'plain', .785], [.565, -.04, 0, .02, .26, .26, pink, 'plain', .785], [0, .05, -.565, .26, .26, .02, yellow, 'plain', 0, 0, .785]]);
-    const lights = make(body, 0, .72, 0);
-    loop(14, (a, k) => lights.add([[sin(a) * .74, 0, cos(a) * .74, .24, .075, .075, dark, 'metal', 0, a]]).glow([[sin(a) * .76, .065, cos(a) * .76, .11, .11, .11, [pink, yellow, cyan, WHITE][k % 4], 'plain', 0, a]]));
-    const cap = make(body, 0, 1.52, 0, [[0, -.02, 0, .09, .14, .09, IRON, 'metal'], [0, .045, 0, .2, .035, .2, IRON, 'metal'], [0, .11, 0, .62, .1, .62, pink, 'metal'], [0, .11, 0, .62, .095, .62, pink, 'metal', 0, .785], [0, .19, 0, .46, .08, .46, WHITE], [0, .26, 0, .26, .08, .26, c, 'metal']], [[0, .33, 0, .11, .09, .11, yellow]]);
-    loop(6, a => cap.glow([[sin(a) * .34, .11, cos(a) * .34, .08, .05, .03, yellow, 'plain', 0, a]]));
-    const arms = [-1, 1].map(s => ({ s, j: make(body, s * .6, .93, .06, [[0, 0, 0, .14, .22, .22, IRON, 'metal'], [s * .16, -.02, 0, .26, .26, .18, c, 'metal'], [s * .36, -.05, 0, .2, .19, .15, c, 'metal'], [s * .51, -.075, 0, .13, .13, .12, c, 'metal'], [s * .59, -.08, 0, .07, .09, .1, WHITE], [s * .3, -.18, 0, .46, .045, .16, WHITE, 'cloth', 0, 0, -s * .16]], [[s * .1, -.01, .12, .08, .08, .01, yellow, 'plain', 0, 0, .785]]) }));
-    const feet = [-1, 1].map(s => make(body, s * .28, .4, 0, [[0, -.02, 0, .2, .04, .2, IRON, 'metal', 0, 0, .12], [0, -.1, 0, .17, .04, .17, steel, 'metal', 0, 0, -.12], [0, -.18, 0, .2, .04, .2, IRON, 'metal', 0, 0, .12], [0, -.26, 0, .09, .12, .09, steel, 'metal'], [s * .03, -.33, .08, .28, .13, .4, pink, 'metal'], [s * .06, -.34, .33, .2, .11, .16, pink, 'metal'], [s * .07, -.345, .44, .12, .09, .08, WHITE], [s * .03, -.385, .1, .3, .03, .42, WHITE, 'cloth']]));
-    const plunger = make(body, 0, .9, -.6, [[0, 0, -.62, .3, .3, .14, '#d8283a', 'metal'], [0, 0, -.52, .2, .2, .1, steel, 'metal']]);
+    const [R, make] = start(), steel = '#e4ecff', steelDark = '#7a84a8', pink = '#ff3ad8', cyan = '#3affea', yellow = '#ffe83a', dark = '#14103a';
+    const body = make(null), ballAt = make(body, 0, 1, 0);
+    // a proper round chrome ball, built in slices: dark underneath, mirror-bright on top
+    const RAD = .58, N = 11, slabs = [], shine = [];
+    for (let k = 0; k < N; k++) {
+      const y = -RAD + (k + .5) * RAD * 2 / N, r = Math.sqrt(RAD * RAD - y * y * .93), h = RAD * 2 / N + .004, band = k === 4 || k === 6;
+      const col = k === 5 ? c : band ? WHITE : k < 2 ? shade(steelDark, .75) : k < 4 ? steelDark : k > 8 ? WHITE : steel, grow = k === 5 ? 1.04 : 1;
+      slabs.push([0, y, 0, r * 2 * grow, h, r * 1.02 * grow, col, 'plain'], [0, y, 0, r * 1.02 * grow, h * .97, r * 2 * grow, col, 'plain'], [0, y, 0, r * 1.62 * grow, h * .94, r * 1.62 * grow, col, 'plain']);
+    }
+    shine.push([-.24, .44, .27, .16, .05, .1, WHITE, 'plain', -.6, -.6], [-.4, .27, .34, .07, .07, .07, WHITE]);
+    ballAt.add(slabs).glow(shine);
+    // the face: a glowing score screen with a furious grin
+    const face = make(ballAt, 0, -.02, .5, [[0, 0, .04, .74, .46, .08, dark, 'metal'], [0, .26, .05, .8, .07, .1, c, 'metal'], [0, -.26, .05, .8, .07, .1, c, 'metal'], [-.4, 0, .05, .07, .46, .1, c, 'metal'], [.4, 0, .05, .07, .46, .1, c, 'metal']],
+      [[-.17, .08, .086, .22, .13, .01, yellow, 'plain', 0, 0, -.4], [.17, .08, .086, .22, .13, .01, yellow, 'plain', 0, 0, .4], [-.15, .065, .094, .07, .07, .005, '#ff2a4a'], [.15, .065, .094, .07, .07, .005, '#ff2a4a'], [-.22, -.12, .086, .12, .055, .01, cyan, 'plain', 0, 0, .7], [-.11, -.12, .086, .12, .055, .01, cyan, 'plain', 0, 0, -.7], [0, -.12, .086, .12, .055, .01, cyan, 'plain', 0, 0, .7], [.11, -.12, .086, .12, .055, .01, cyan, 'plain', 0, 0, -.7], [.22, -.12, .086, .12, .055, .01, cyan, 'plain', 0, 0, .7]]);
+    const lights = make(body, 0, .62, 0);
+    loop(12, (a, k) => lights.glow([[sin(a) * .74, 0, cos(a) * .74, .1, .1, .1, [pink, yellow, cyan, WHITE][k % 4], 'plain', 0, a], [sin(a + .2) * .73, -.02, cos(a + .2) * .73, .13, .04, .05, shade([pink, yellow, cyan, WHITE][k % 4], .55), 'plain', 0, a + .2]]));
+    // a pop bumper worn as a crown
+    const cap = make(body, 0, 1.62, 0, [[0, -.02, 0, .12, .12, .12, IRON, 'metal'], [0, .04, 0, .26, .04, .26, IRON, 'metal'], [0, .11, 0, .6, .11, .6, pink, 'metal'], [0, .11, 0, .6, .105, .6, pink, 'metal', 0, .785], [0, .2, 0, .46, .09, .46, WHITE], [0, .28, 0, .26, .09, .26, c, 'metal']], [[0, .37, 0, .14, .11, .14, yellow]]);
+    loop(6, a => cap.glow([[sin(a) * .33, .11, cos(a) * .33, .09, .06, .03, yellow, 'plain', 0, a]]));
+    // flipper arms
+    const arms = [-1, 1].map(s => ({ s, j: make(body, s * .6, .92, .06, [[s * .02, 0, 0, .15, .24, .24, dark, 'metal'], [s * .18, -.02, 0, .28, .26, .2, WHITE, 'metal'], [s * .4, -.05, 0, .22, .2, .17, WHITE, 'metal'], [s * .57, -.075, 0, .14, .14, .14, pink, 'metal'], [s * .33, -.18, 0, .52, .06, .2, pink, 'cloth', 0, 0, -s * .16], [s * .3, .115, 0, .4, .04, .12, c, 'metal', 0, 0, -s * .15]]) }));
+    const feet = [-1, 1].map(s => make(body, s * .28, .42, 0, [[0, -.02, 0, .2, .04, .2, IRON, 'metal', 0, 0, .12], [0, -.1, 0, .17, .045, .17, WHITE, 'metal', 0, 0, -.12], [0, -.18, 0, .2, .04, .2, IRON, 'metal', 0, 0, .12], [0, -.27, 0, .09, .12, .09, steel, 'metal'], [s * .03, -.35, .08, .3, .14, .42, pink, 'metal'], [s * .06, -.36, .34, .21, .12, .16, pink, 'metal'], [s * .07, -.365, .45, .13, .1, .08, WHITE], [s * .03, -.405, .1, .32, .03, .44, WHITE, 'cloth']]));
+    const plunger = make(body, 0, .9, -.6, [[0, 0, -.62, .3, .3, .14, '#ff2a3a', 'metal'], [0, 0, -.52, .2, .2, .1, steel, 'metal']]);
     for (let k = 0; k < 5; k++) plunger.add([[0, 0, -.06 - k * .09, .26, .26, .045, k % 2 ? IRON : steel, 'metal', 0, 0, k * .5]]);
     return finish(R, (m, t) => {
       const g = m.gait * 2, a = m.moving, w = ease(clamp(m.wind)), rush = m.charging > 0, flip = m.strike > 0 ? sin(clamp((1 - m.strike) * 1.3) * PI) : 0;
-      body.rotation.z = sin(g) * .14 * a + sin(t * 1.9 + m.id) * .03;     // always a little tilted
-      body.position.set(w ? sin(t * 55) * .045 * w : 0, abs(cos(g)) * .09 * a - w * .14, -w * .12);
-      ballAt.rotation.set(rush ? t * 17 : -w * .35, rush ? 0 : sin(t * .9 + m.id) * .22 * (1 - w), 0); ballAt.position.y = rush ? .66 : .95 + sin(t * 3 + m.id) * .025; ballAt.scale.set(1 + w * .08, 1 - w * .08, 1);
-      lights.rotation.y = t * (1.6 + w * 14 + (rush ? 18 : 0)); lights.position.y = rush ? .5 : .7; lights.scale.setScalar(1 + w * .14 + sin(t * 24) * .04 * w);
-      cap.position.y = 1.52 + abs(sin(t * 4 + m.id)) * .05 + w * .1 + flip * .28 - (rush ? .22 : 0); cap.rotation.set(rush ? -.5 : sin(g) * .1 * a, t * 1.3, 0); cap.visible = !rush;
-      arms.forEach(q => { q.j.rotation.z = q.s * (rush ? -.9 : swing(m, -.2 + sin(g + q.s) * .3 * a + sin(t * 2.5) * .07, -.95, .95)); q.j.rotation.y = q.s * (rush ? 1.3 : 0); q.j.position.y = rush ? .62 : .93; });
-      feet.forEach((f, k) => { f.rotation.set(sin(g + k * PI) * .55 * a + (rush ? 1.2 : 0), 0, (k ? 1 : -1) * w * .25); f.position.y = .4 + max(0, cos(g + k * PI)) * .12 * a; f.scale.y = 1 - w * .28 + flip * .2; });
+      body.rotation.z = sin(g) * .18 * a + sin(t * 1.9 + m.id) * .045;     // always a little tilted
+      body.position.set(w ? sin(t * 55) * .05 * w : 0, abs(cos(g)) * .12 * a - w * .15, -w * .14);
+      ballAt.rotation.set(rush ? t * 17 : -w * .35, rush ? 0 : sin(t * .9 + m.id) * .3 * (1 - w), 0); ballAt.position.y = rush ? .64 : 1 + sin(t * 3 + m.id) * .035;
+      ballAt.scale.set(1 + w * .1, 1 - w * .1, 1); face.scale.set(1, sin(t * 1.7 + m.id * 2) > .97 ? .7 : 1, 1);
+      lights.rotation.y = t * (1.6 + w * 14 + (rush ? 18 : 0)); lights.position.y = rush ? .5 : .62 + sin(t * 2.4) * .04; lights.scale.setScalar(1 + w * .14 + sin(t * 24) * .04 * w);
+      cap.position.y = 1.62 + abs(sin(t * 4 + m.id)) * .08 + w * .1 + flip * .3 - (rush ? .22 : 0); cap.rotation.set(rush ? -.5 : sin(g - .7) * .2 * a, t * 1.3, sin(t * 3.1 + m.id) * .09); cap.visible = !rush;
+      arms.forEach(q => { q.j.rotation.z = q.s * (rush ? -.9 : swing(m, -.1 + sin(g + q.s) * .42 * a + max(0, sin(t * 2.5 + q.s)) * .2, -1, 1)); q.j.rotation.y = q.s * (rush ? 1.3 : 0); q.j.position.y = rush ? .6 : .92; });
+      feet.forEach((f, k) => { f.rotation.set(sin(g + k * PI) * .65 * a + (rush ? 1.2 : 0), 0, (k ? 1 : -1) * w * .28); f.position.y = .42 + max(0, cos(g + k * PI)) * .15 * a; f.scale.y = 1 - w * .28 + flip * .2; });
       plunger.visible = m.wind > 0; plunger.scale.z = 1.3 - w * .7; plunger.position.z = -.58;
     });
   }
 
   /* ---------- mammoth: the Frost Tusker ---------- */
   function tusker(c) {
-    const [R, make] = start(), dark = shade(c, .68), pale = tint(c, .18), ivory = '#fff2d0', ice = '#bfe8ff', red = '#c8283a';
-    const body = make(null, 0, .84, 0, [[0, .08, -.12, .98, .72, .92, c, 'fur'], [0, .5, .12, .82, .3, .6, c, 'fur'], [0, .66, .14, .52, .14, .4, pale, 'fur'], [0, -.32, -.12, .88, .14, .82, dark, 'fur'],
-      [0, .455, -.26, .74, .06, .46, red, 'cloth'], [-.5, .26, -.26, .04, .36, .46, red, 'cloth'], [.5, .26, -.26, .04, .36, .46, red, 'cloth'], [-.525, .09, -.26, .03, .05, .48, GOLD, 'metal'], [.525, .09, -.26, .03, .05, .48, GOLD, 'metal'], [-.525, .3, -.26, .02, .12, .12, GOLD, 'rune', .785], [.525, .3, -.26, .02, .12, .12, GOLD, 'rune', .785]]);
-    for (let k = 0; k < 6; k++) body.add([[-.5, -.22 - (k % 2) * .06, .26 - k * .15, .07, .24, .13, k % 2 ? dark : c, 'fur'], [.5, -.22 - ((k + 1) % 2) * .06, .26 - k * .15, .07, .24, .13, k % 2 ? c : dark, 'fur']]);
+    const [R, make] = start(), coat = tint(c, '#ff8a40', .2), dark = shade(c, .55), pale = tint(c, '#ffd0a0', .42), ivory = '#fff6dc', ice = '#bfe8ff', red = '#d8283a', hoof = '#f4e0c0';
+    const body = make(null, 0, .98, 0);
+    // a high shoulder hump sloping down to a small rump
+    body.add([...lump(0, .12, .06, .84, .72, .6, coat, 'fur'), ...lump(0, -.02, -.34, .72, .6, .46, coat, 'fur'), ...lump(0, .44, .1, .56, .34, .4, pale, 'fur'), [0, -.27, -.14, .66, .12, .7, dark, 'fur'],
+      [0, .3, -.34, .6, .06, .36, red, 'cloth'], [-.37, .14, -.34, .04, .32, .36, red, 'cloth'], [.37, .14, -.34, .04, .32, .36, red, 'cloth'], [-.395, -.02, -.34, .03, .06, .38, GOLD, 'metal'], [.395, -.02, -.34, .03, .06, .38, GOLD, 'metal'], [0, .34, -.34, .2, .03, .2, GOLD, 'rune']]);
+    for (let k = 0; k < 6; k++) body.add([[-.39, -.24 - (k % 2) * .06, .26 - k * .15, .08, .24, .13, k % 2 ? dark : coat, 'fur'], [.39, -.24 - ((k + 1) % 2) * .06, .26 - k * .15, .08, .24, .13, k % 2 ? coat : dark, 'fur']]);
     // ice grown on its back
-    for (const [x, y, z, h, rx, rz] of [[0, .76, -.28, .46, -.35, 0], [-.22, .66, -.42, .34, -.5, .45], [.24, .64, -.14, .3, -.2, -.5], [.08, .6, -.55, .28, -.8, -.2], [-.12, .82, -.06, .26, .1, .3]]) body.add([[x, y, z, .15, h, .15, ice, 'snow', rx, .6, rz], [x - rz * h * .45, y + h * .42, z + rx * h * .45, .08, h * .45, .08, WHITE, 'snow', rx, .6, rz]]);
-    const tail = make(body, 0, .14, -.58, [[0, -.14, -.05, .09, .32, .09, dark, 'fur', .35], [0, -.33, -.12, .15, .14, .15, '#3a2418', 'fur']]);
-    const head = make(body, 0, .22, .42, [[0, .1, .14, .68, .66, .44, c, 'fur'], [0, .46, .14, .5, .16, .34, pale, 'fur'], [0, .57, .16, .28, .1, .22, pale, 'fur'], [-.22, .56, .2, .08, .14, .08, pale, 'fur', 0, 0, .5], [0, -.08, .34, .3, .24, .1, dark, 'fur'], [-.2, .28, .37, .2, .07, .05, dark, 'fur', 0, 0, -.3], [.2, .28, .37, .2, .07, .05, dark, 'fur', 0, 0, .3], [-.19, .18, .365, .17, .15, .01, WHITE], [.19, .18, .365, .17, .15, .01, WHITE]],
-    [[-.17, .17, .375, .09, .11, .005, '#1a5ac8'], [.17, .17, .375, .09, .11, .005, '#1a5ac8'], [-.19, .19, .38, .022, .025, .003, WHITE], [.17, .19, .38, .022, .025, .003, WHITE]]);
-    const ears = [-1, 1].map(s => make(head, s * .34, .24, .02, [[s * .14, -.08, 0, .3, .52, .09, c, 'fur', 0, s * .2], [s * .14, -.09, .052, .19, .38, .02, '#d88a8a', 'plain', 0, s * .2], [s * .25, -.3, 0, .13, .18, .08, dark, 'fur']]));
-    for (const s of [-1, 1]) head.add([[s * .28, -.14, .4, .16, .16, .22, ivory, 'bone', .5, s * .5], [s * .42, -.26, .54, .15, .15, .24, ivory, 'bone', .2, s * .6], [s * .55, -.28, .72, .14, .14, .23, ivory, 'bone', -.2, s * .4], [s * .61, -.18, .88, .12, .12, .21, ivory, 'bone', -.7, s * .1], [s * .6, -.02, .95, .1, .2, .115, ivory, 'bone', .15], [s * .55, .15, .92, .075, .17, .085, WHITE, 'bone', -.3, 0, -s * .3], [s * .31, -.18, .45, .19, .19, .065, GOLD, 'metal', .5, s * .5]]);
+    for (const [x, y, z, h, rx, rz] of [[0, .68, -.18, .5, -.45, 0], [-.22, .48, -.36, .36, -.55, .45], [.24, .48, -.3, .32, -.45, -.5], [.06, .38, -.56, .28, -.85, -.2]]) body.add([[x, y, z, .15, h, .15, ice, 'snow', rx, .6, rz], [x - rz * h * .45, y + h * .42, z + rx * h * .45, .08, h * .45, .08, WHITE, 'snow', rx, .6, rz]]);
+    const tail = make(body, 0, .06, -.6, [[0, -.14, -.05, .09, .32, .09, dark, 'fur', .35], [0, -.33, -.12, .16, .15, .16, '#3a2418', 'fur']]);
+    const head = make(body, 0, .3, .5, [...lump(0, .08, .1, .62, .6, .46, coat, 'fur'), ...lump(0, .42, .08, .38, .28, .3, pale, 'fur'), [-.09, .59, .12, .09, .16, .09, pale, 'fur', 0, 0, .45], [.07, .6, .1, .09, .18, .09, pale, 'fur', 0, 0, -.35], [0, -.1, .3, .3, .24, .12, dark, 'fur'], [-.19, .27, .34, .21, .08, .06, dark, 'fur', 0, 0, -.3], [.19, .27, .34, .21, .08, .06, dark, 'fur', 0, 0, .3], [-.18, .16, .335, .18, .16, .02, WHITE], [.18, .16, .335, .18, .16, .02, WHITE]],
+    [[-.16, .15, .35, .1, .12, .005, '#1a5ac8'], [.16, .15, .35, .1, .12, .005, '#1a5ac8'], [-.18, .18, .356, .034, .038, .003, WHITE], [.14, .18, .356, .034, .038, .003, WHITE]]);
+    // ears like sails, held out sideways
+    const ears = [-1, 1].map(s => make(head, s * .3, .24, 0, [[s * .2, -.04, 0, .42, .5, .08, coat, 'fur', 0, -s * .12], [s * .21, -.05, .046, .29, .36, .02, '#f09a9a', 'plain', 0, -s * .12], [s * .26, -.31, 0, .24, .14, .08, dark, 'fur'], [s * .26, .22, 0, .2, .08, .085, pale, 'fur']]));
+    for (const s of [-1, 1]) head.add([[s * .25, -.15, .36, .15, .15, .2, ivory, 'bone', .5, s * .5], [s * .4, -.29, .5, .14, .14, .24, ivory, 'bone', .25, s * .7], [s * .56, -.33, .68, .13, .13, .25, ivory, 'bone', -.15, s * .55], [s * .66, -.24, .87, .11, .11, .24, ivory, 'bone', -.6, s * .2], [s * .66, -.07, .96, .095, .22, .11, WHITE, 'bone', .1], [s * .61, .1, .94, .065, .17, .08, WHITE, 'bone', -.3, 0, -s * .35], [s * .29, -.19, .42, .19, .19, .07, GOLD, 'metal', .5, s * .5]]);
     let at = make(head, 0, -.04, .42);
     const trunk = [];
-    for (let k = 0; k < 5; k++) { const q = .24 - k * .025; at.add([[0, -.08, 0, q, .19, q, k % 2 ? c : pale, 'fur'], [0, -.16, 0, q * 1.04, .025, q * 1.04, dark]]); trunk.push(at); at = make(at, 0, -.16, 0); }
-    at.add([[0, -.03, .02, .13, .07, .15, '#c87a7a']]);
-    const legs = [[-.34, .24], [.34, .24], [-.32, -.42], [.32, -.42]].map(([x, z]) => {
-      const hip = make(body, x, -.22, z, [[0, -.16, 0, .3, .4, .33, c, 'fur']]);
-      const knee = make(hip, 0, -.34, 0, [[0, -.08, 0, .27, .24, .3, dark, 'fur'], [0, -.22, .02, .33, .11, .36, '#4a3024', 'fur'], [-.09, -.23, .2, .07, .08, .03, ice, 'bone'], [.02, -.23, .2, .07, .08, .03, ice, 'bone'], [.12, -.23, .2, .06, .08, .03, ice, 'bone']]);
+    for (let k = 0; k < 5; k++) { const q = .23 - k * .023; at.add([[0, -.09, 0, q, .2, q, k % 2 ? coat : pale, 'fur'], [0, -.175, 0, q * 1.06, .028, q * 1.06, dark]]); trunk.push(at); at = make(at, 0, -.175, 0); }
+    at.add([[0, -.03, .02, .15, .08, .17, '#f09a9a']]);
+    const legs = [[-.3, .2], [.3, .2], [-.27, -.44], [.27, -.44]].map(([x, z]) => {
+      const hip = make(body, x, -.2, z, [[0, -.2, 0, .26, .46, .28, coat, 'fur']]);
+      const knee = make(hip, 0, -.4, 0, [[0, -.14, 0, .23, .3, .25, dark, 'fur'], [0, -.32, .02, .31, .12, .34, '#3a2418', 'fur'], [-.09, -.33, .19, .08, .09, .03, hoof, 'bone'], [.01, -.33, .19, .08, .09, .03, hoof, 'bone'], [.11, -.33, .19, .07, .09, .03, hoof, 'bone']]);
       return { hip, knee };
     });
     return finish(R, (m, t) => {
       const w = ease(clamp(m.wind)), rush = m.charging > 0, run = rush ? 1 : m.moving, g = m.gait * (rush ? 2.8 : 1.9);
-      legs.forEach((l, k) => { const p = g + (k === 1 || k === 2 ? PI : 0), paw = k === 1 && m.wind > 0 ? w * (-.7 + sin(t * 16) * .45) : 0; l.hip.rotation.x = sin(p) * .55 * run + paw; l.knee.rotation.x = clamp(-cos(p)) * .75 * run - paw * 1.2; });
-      body.position.set(0, .84 + abs(sin(g)) * .07 * run + sin(t * 1.8 + m.id) * .012, 0);
-      body.rotation.set(w * .1 + (rush ? sin(g) * .09 : 0) + swing({ wind: 0, strike: m.strike }, 0, 0, -.14), 0, sin(g) * .05 * run);
-      head.rotation.set(rush ? .3 : swing(m, sin(t * 1.4 + m.id) * .05, .08, -.5), sin(t * .7 + m.id) * .16 * (1 - run) * (1 - w), 0);
-      ears.forEach((e, k) => e.rotation.y = (k ? 1 : -1) * (sin(t * 2.6 + m.id) * .25 + w * .5));
-      trunk.forEach((j, k) => { j.rotation.x = rush ? (k ? -.34 : -.5) : swing(m, (k < 2 ? -.08 : -.24) + sin(t * 1.9 - k * .7 + m.id) * .14 + sin(g) * .07 * run, k ? -.16 : -1.6, k ? -.12 : -1.3); j.rotation.z = sin(t * 1.3 - k + m.id) * .09 * (1 - w); });
-      tail.rotation.z = sin(t * 3 + m.id) * .4; tail.rotation.x = run * .5;
+      legs.forEach((l, k) => { const p = g + (k === 1 || k === 2 ? PI : 0), paw = k === 1 && m.wind > 0 ? w * (-.7 + sin(t * 16) * .45) : 0; l.hip.rotation.x = sin(p) * .6 * run + paw; l.knee.rotation.x = clamp(-cos(p)) * .9 * run - paw * 1.2; });
+      body.position.set(0, .98 + abs(sin(g)) * .1 * run + sin(t * 1.8 + m.id) * .02, 0);
+      body.rotation.set(w * .12 + (rush ? sin(g) * .1 : 0) + swing({ wind: 0, strike: m.strike }, 0, 0, -.16), 0, sin(g) * .08 * run);
+      const toot = !rush && run < .3 && m.wind <= 0 && m.strike <= 0 ? ease(clamp(sin(t * .8 + m.id) * 3 - 1.8)) : 0;      // a little trumpet now and then
+      head.rotation.set(rush ? .34 : swing(m, sin(t * 1.4 + m.id) * .07 + sin(g * 2) * .08 * run - toot * .18, .2, -.55), sin(t * .7 + m.id) * .2 * (1 - run) * (1 - w), 0);
+      ears.forEach((e, k) => e.rotation.y = (k ? 1 : -1) * (sin(t * 2.6 + m.id) * .3 + sin(g * 2 - 1) * .35 * run + w * .6 - toot * .4));
+      trunk.forEach((j, k) => { j.rotation.x = rush ? (k ? -.34 : -.5) : swing(m, mix((k < 2 ? -.08 : -.24) + sin(t * 1.9 - k * .7 + m.id) * .17 + sin(g - k * .6) * .12 * run, k ? -.55 : -.7, toot), k ? -.16 : -1.6, k ? -.12 : -1.3); j.rotation.z = sin(t * 1.3 - k + m.id) * .12 * (1 - w); });
+      tail.rotation.z = sin(t * 3 + m.id) * .5; tail.rotation.x = run * .5;
     });
   }
 
@@ -613,28 +704,29 @@ export function createCrittersB(THREE, kit) {
 
   /* ---------- seed: the Blight, a thorned rot-worm that tunnels ---------- */
   function blight(c) {
-    const [R, make] = start(), dark = shade(c, .55), belly = '#c8d060', thorn = '#e8e0b0', rot = '#b8ff3a', leaf = '#5a7a2a';
+    // hot sick magenta and acid yellow: the one thing in the garden that looks wrong
+    const [R, make] = start(), skin = tint(c, '#ff3ab0', .42), dark = shade(c, .5), belly = '#f4ff6a', thorn = '#fff6cc', rot = '#d8ff2a', leaf = '#b8a828', soil = '#3a1c1c';
     const mound = make(null);
-    loop(10, (a, k) => mound.add([[sin(a) * .55, .07, cos(a) * .55, .26, .15 + (k % 2) * .08, .22, k % 2 ? '#6a4a30' : '#4a3020', 'bark', k * .4, a, k * .2]]));
-    mound.add([[0, .015, 0, 1.1, .03, 1.1, '#2c1c14', 'crack']]);
-    loop(5, (a, k) => mound.add([[sin(a + .3) * .82, .08, cos(a + .3) * .82, .11, .11, .5, '#5c3f2a', 'bark', .2, a + .3], [sin(a + .55) * 1.04, .16, cos(a + .55) * 1.04, .07, .26, .07, '#5c3f2a', 'bark', .4, a, .4], [sin(a + .55) * 1.08, .3, cos(a + .55) * 1.08, .14, .06, .11, k % 2 ? c : leaf, 'leaf', 0, a]]));
+    loop(10, (a, k) => mound.add([[sin(a) * .54, .07, cos(a) * .54, .24, .15 + (k % 2) * .09, .2, k % 2 ? '#c89a5a' : soil, 'stone', k * .4, a, k * .2]]));
+    mound.add([[0, .015, 0, 1.06, .03, 1.06, soil, 'crack']]);
+    loop(5, (a, k) => mound.add([[sin(a + .3) * .78, .08, cos(a + .3) * .78, .1, .1, .46, '#6a3a5a', 'bark', .2, a + .3], [sin(a + .55) * 1, .16, cos(a + .55) * 1, .07, .26, .07, '#6a3a5a', 'bark', .4, a, .4], [sin(a + .55) * 1.04, .31, cos(a + .55) * 1.04, .15, .07, .12, k % 2 ? skin : leaf, 'leaf', 0, a]]));
     const dig = make(null);
     let at = make(dig, 0, .04, -.12);
     const segs = [];
     for (let k = 0; k < 5; k++) {
-      const q = .54 - k * .035, col = k % 2 ? c : dark;
-      at.add([[0, .14, 0, q, .28, q, col, 'scale'], [0, .14, 0, q * 1.1, .18, q * .7, col, 'scale'], [0, .14, q / 2 + .01, q * .6, .23, .05, belly, 'bone'], [0, .14, -q / 2 - .07, .09, .09, .2, thorn, 'bone', .55], [0, .22, -q / 2 - .17, .045, .045, .1, '#8a3a5a', 'bone', .55],
-        [-q / 2 - .07, .18, -.04, .18, .075, .075, thorn, 'bone', 0, 0, -.45], [q / 2 + .07, .18, -.04, .18, .075, .075, thorn, 'bone', 0, 0, .45]]);
-      at.glow([[(k % 2 ? 1 : -1) * q * .4, .13, q * .36, .13, .13, .13, rot], [(k % 2 ? -1 : 1) * (q / 2 + .015), .08, .06, .04, .09, .09, rot], [0, .14, q / 2 + .04, q * .45, .025, .005, '#8a9a30']]);
-      if (k === 1 || k === 3) { const s = k === 1 ? -1 : 1; at.add([[s * (q / 2 + .14), .24, .02, .26, .04, .04, leaf, 'bark', 0, 0, s * .5], [s * (q / 2 + .3), .34, .02, .22, .035, .15, leaf, 'leaf', 0, .3 * s, s * .6]]); }
+      const q = .52 - k * .028, col = k % 2 ? skin : tint(c, '#ff5ac8', .18);
+      at.add([[0, .14, 0, q, .24, q * .72, col, 'scale'], [0, .14, 0, q * .72, .24, q, col, 'scale'], [0, .14, 0, q * .9, .25, q * .9, col, 'scale'], [0, .012, 0, q * .86, .05, q * .86, dark, 'scale'], [0, .14, q / 2 + .012, q * .58, .21, .05, belly, 'bone'], [0, .14, -q / 2 - .08, .1, .1, .22, thorn, 'bone', .55], [0, .24, -q / 2 - .2, .05, .05, .11, '#ff2a6a', 'bone', .55],
+        [-q / 2 - .09, .19, -.04, .22, .085, .085, thorn, 'bone', 0, 0, -.45], [q / 2 + .09, .19, -.04, .22, .085, .085, thorn, 'bone', 0, 0, .45]]);
+      at.glow([[(k % 2 ? 1 : -1) * q * .38, .13, q * .37, .14, .14, .14, rot], [(k % 2 ? -1 : 1) * (q / 2 + .01), .1, .06, .05, .11, .11, rot]]);
+      if (k === 1 || k === 3) { const s = k === 1 ? -1 : 1; at.add([[s * (q / 2 + .16), .24, .02, .3, .05, .05, dark, 'bark', 0, 0, s * .5], [s * (q / 2 + .34), .35, .02, .26, .04, .19, leaf, 'leaf', 0, .3 * s, s * .6]]); }
       segs.push(at); at = make(at, 0, .25, 0);
     }
-    const head = make(at, 0, .02, 0, [[0, .2, -.02, .56, .48, .46, c, 'scale'], [0, .46, -.04, .4, .1, .34, dark, 'scale'], [0, .2, .215, .46, .4, .04, '#5a1030', 'scale'], [0, .2, .238, .32, .28, .02, '#14040a'], [-.2, .5, -.06, .09, .24, .09, thorn, 'bone', -.2, 0, .5], [.2, .5, -.06, .09, .24, .09, thorn, 'bone', -.2, 0, -.5], [0, .55, -.12, .08, .28, .08, thorn, 'bone', -.5]],
-      [[0, .2, .252, .14, .13, .01, '#ff5a8a'], [0, .2, .258, .06, .055, .005, '#ffd0a0'], [-.2, .45, .205, .085, .085, .02, rot], [-.07, .48, .21, .065, .065, .02, '#ffe86a'], [.08, .47, .21, .11, .11, .02, rot], [.21, .43, .2, .06, .06, .02, '#ffe86a'], [.08, .47, .224, .04, .06, .005, '#14040a'], [-.2, .45, .217, .03, .05, .005, '#14040a']]);
-    loop(10, (a, k) => head.add([[sin(a) * .18, .2 + cos(a) * .16, .27, .055, .11 + (k % 2) * .035, .055, WHITE, 'bone', 0, 0, -a + PI]]));
+    const head = make(at, 0, .02, 0, [...lump(0, .2, -.04, .6, .5, .46, skin, 'scale'), [0, .46, -.06, .38, .1, .32, dark, 'scale'], [0, .2, .2, .5, .44, .05, '#6a0a34', 'scale'], [0, .2, .228, .36, .32, .02, '#240410'], [-.22, .52, -.06, .1, .28, .1, thorn, 'bone', -.2, 0, .55], [.22, .52, -.06, .1, .28, .1, thorn, 'bone', -.2, 0, -.55], [0, .57, -.14, .09, .32, .09, thorn, 'bone', -.5]],
+      [[0, .2, .244, .16, .15, .01, '#ff3a7a'], [0, .2, .25, .07, .065, .005, '#ffe0b0'], [-.19, .47, .205, .12, .12, .02, rot], [-.01, .52, .205, .08, .08, .02, '#ffe86a'], [.17, .46, .205, .15, .15, .02, rot], [.17, .46, .22, .05, .09, .005, '#240410'], [-.19, .47, .22, .04, .07, .005, '#240410']]);
+    loop(10, (a, k) => head.add([[sin(a) * .2, .2 + cos(a) * .18, .265, .065, .13 + (k % 2) * .04, .065, WHITE, 'bone', 0, 0, -a + PI]]));
     // four thorny petals that open round the mouth
     const petals = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([x, y]) => {
-      const j = make(head, x * .27, .2 + y * .23, .17, [[x * .06, y * .06, .1, x ? .12 : .3, y ? .12 : .28, .24, dark, 'leaf'], [x * .04, y * .04, .26, x ? .09 : .2, y ? .09 : .18, .14, c, 'leaf'], [x * .02, y * .02, .37, .09, .09, .1, thorn, 'bone'], [-x * .005, -y * .005, .14, x ? .04 : .22, y ? .04 : .2, .2, '#c84a6a', 'scale']]);
+      const j = make(head, x * .29, .2 + y * .25, .17, [[x * .08, y * .08, .1, x ? .16 : .34, y ? .16 : .32, .22, dark, 'leaf'], [x * .07, y * .07, .25, x ? .12 : .24, y ? .12 : .22, .14, skin, 'leaf'], [x * .05, y * .05, .37, .1, .1, .12, thorn, 'bone'], [x * .0, y * .0, .13, x ? .05 : .26, y ? .05 : .24, .22, '#ff7a9a', 'scale']]);
       return { j, x, y };
     });
     return finish(R, (m, t) => {
@@ -644,58 +736,61 @@ export function createCrittersB(THREE, kit) {
       mound.rotation.y = a * Math.sin(g * 2) * .25; mound.scale.setScalar(1 + (m.wind > 0 ? sin(t * 45) * .05 * w + w * .12 : 0) + erupt * .3);
       const bend = [-.42, -.16, .12, .4, .5];
       segs.forEach((s, k) => {
-        s.rotation.x = mix(bend[k], bend[k] * (m.strike > 0 ? .25 : .12), max(w, erupt)) + sin(t * 2 - k * .7 + m.id) * .06 + sin(g - k * 1.3) * .22 * a;
-        s.rotation.z = sin(t * 1.6 - k * .8 + m.id) * .09 * (1 - w) + sin(g * .5 - k) * .1 * a;
-        s.scale.set(1 + sin(t * 3.2 - k + m.id) * .03 + erupt * .08, 1 + erupt * .02, 1 + sin(t * 3.2 - k + m.id) * .03 + erupt * .08);
+        s.rotation.x = mix(bend[k], bend[k] * (m.strike > 0 ? .25 : .12), max(w, erupt)) + sin(t * 2 - k * .7 + m.id) * .09 + sin(g - k * 1.3) * .32 * a;
+        s.rotation.z = sin(t * 1.6 - k * .8 + m.id) * .14 * (1 - w) + sin(g * .5 - k) * .14 * a;
+        s.scale.set(1 + sin(t * 3.2 - k + m.id) * .055 + erupt * .08, 1 + erupt * .02, 1 + sin(t * 3.2 - k + m.id) * .055 + erupt * .08);
       });
-      head.rotation.set(mix(.2 + sin(t * 1.7 + m.id) * .1, -.35, w) - erupt * .65, sin(t * .9 + m.id) * .24 * (1 - w), 0);
-      const open = m.strike > 0 ? swing(m, .16, 1, 1.2) : w * 1.1 + .16 + max(0, sin(t * 2.8 + m.id)) * .22;
+      head.rotation.set(mix(.2 + sin(t * 1.7 + m.id) * .14, -.35, w) - erupt * .65, sin(t * .9 + m.id) * .34 * (1 - w), 0);
+      const open = m.strike > 0 ? swing(m, .16, 1, 1.2) : w * 1.1 + .16 + max(0, sin(t * 2.8 + m.id)) * .3;
       for (const p of petals) p.j.rotation.set(-p.y * open, p.x * open, 0);
     });
   }
 
   /* ---------- volcano: the Ember King, a crowned lava toad ---------- */
   function emberToad(c) {
-    const [R, make] = start(), rock = '#3c2630', deep = '#241418', lava = '#ff6a1f', hot = '#ffd23d';
-    const hop = make(null), body = make(hop, 0, .54, 0, [[0, 0, -.06, 1.08, .52, .84, rock, 'crack'], [0, .3, -.14, .88, .2, .62, rock, 'crack'], [0, .42, -.22, .58, .1, .4, deep, 'crack'], [0, -.22, -.06, .94, .14, .76, c, 'scale']]);
-    body.glow([[-.2, .475, -.2, .3, .02, .06, lava, 'plain', 0, .5], [.06, .475, -.28, .24, .02, .05, lava, 'plain', 0, -.7], [.14, .475, -.12, .18, .02, .05, hot, 'plain', 0, .9], [-.545, .08, -.14, .02, .06, .4, lava, 'plain', .35], [.545, .08, -.14, .02, .06, .4, lava, 'plain', -.35], [-.545, -.04, .12, .02, .2, .05, hot, 'plain', .5], [.545, -.04, .12, .02, .2, .05, hot, 'plain', -.5], [0, .08, -.485, .06, .32, .02, lava, 'plain', 0, 0, .4], [.22, .04, -.485, .28, .05, .02, hot, 'plain', 0, 0, .3]]);
-    for (const [x, y, z, s] of [[-.34, .43, .0, .14], [.36, .41, -.3, .17], [-.18, .48, -.36, .11], [.28, .43, .04, .09], [-.52, .2, -.32, .12], [.52, .24, .06, .1]]) body.add([[x, y, z, s, s * .8, s, deep, 'stone', .3, .7]]).glow([[x, y + s * .42, z, s * .5, .02, s * .5, hot, 'plain', 0, .7]]);
-    const mouth = make(body, 0, .14, .36, [[0, .06, 0, 1.12, .2, .36, rock, 'crack'], [0, .18, -.02, .86, .08, .3, rock, 'crack'], [-.08, .11, .19, .07, .05, .02, deep], [.08, .11, .19, .07, .05, .02, deep]], [[0, -.045, .03, 1.04, .035, .32, lava]]);
-    for (let k = -4; k <= 4; k += 2) mouth.add([[k * .11, -.06, .17, .07, .1 + (abs(k) === 2) * .03, .05, '#fff0d0', 'bone']]);
-    const jaw = make(body, 0, .03, .22, [[0, -.08, .15, 1.04, .14, .38, c, 'scale']], [[0, -.005, .16, .9, .02, .32, '#c82a1a']]);
-    const throat = make(body, 0, -.14, .42, null, [[0, -.02, .0, .72, .26, .16, lava], [0, -.04, .07, .52, .2, .08, '#ff9a2a'], [0, -.06, .11, .28, .12, .04, hot]]);
-    throat.add([[-.2, -.02, .12, .03, .24, .02, deep, 'crack', 0, 0, .3], [.2, -.02, .12, .03, .24, .02, deep, 'crack', 0, 0, -.3], [0, .06, .12, .6, .025, .02, deep, 'crack']]);
+    const [R, make] = start(), skin = tint(c, '#ff7a14', .42), rock = '#24121a', lava = '#ff6a1f', hot = '#ffd23d', cream = '#ffe49a';
+    const hop = make(null), body = make(hop, 0, .52, 0, [...lump(0, .02, -.08, 1.02, .6, .82, skin, 'scale'), ...lump(0, .2, -.22, .68, .34, .54, skin, 'scale'), [0, -.22, .02, .9, .16, .76, cream, 'scale']]);
+    // black crust on his back, cracked with fire
+    body.add([[-.2, .36, -.24, .3, .12, .3, rock, 'crack', .1, .4], [.26, .34, -.3, .26, .12, .24, rock, 'crack', 0, -.5], [.02, .37, -.44, .24, .12, .2, rock, 'crack', -.35], [-.48, .1, -.18, .1, .24, .26, rock, 'crack', 0, 0, .25], [.48, .1, -.18, .1, .24, .26, rock, 'crack', 0, 0, -.25]]);
+    body.glow([[-.04, .385, -.24, .2, .02, .05, hot, 'plain', 0, .7], [.12, .39, -.14, .16, .02, .045, lava, 'plain', 0, -.8], [-.16, .375, -.42, .18, .02, .045, lava, 'plain', 0, -.3], [0, .06, -.5, .07, .34, .02, lava, 'plain', 0, 0, .4], [.22, .02, -.5, .3, .06, .02, hot, 'plain', 0, 0, .3]]);
+    const mouth = make(body, 0, .08, .34, [[0, .08, 0, 1.06, .18, .34, skin, 'scale'], [0, .18, -.02, .72, .08, .26, skin, 'scale'], [-.09, .13, .175, .08, .06, .02, rock], [.09, .13, .175, .08, .06, .02, rock], [0, -.005, .04, 1.08, .045, .32, rock]], [[0, -.035, .02, .96, .02, .3, hot]]);
+    for (let k = -4; k <= 4; k += 2) mouth.add([[k * .115, -.05, .18, .08, .11 + (abs(k) === 2) * .04, .05, WHITE, 'bone']]);
+    const jaw = make(body, 0, .0, .2, [[0, -.09, .15, 1.0, .14, .38, cream, 'scale'], [0, -.03, .15, 1.02, .04, .4, skin]], [[0, -.002, .16, .88, .02, .32, '#ff2a1a']]);
+    const throat = make(body, 0, -.16, .4, null, [[0, -.02, .0, .68, .24, .16, lava], [0, -.035, .07, .5, .19, .08, '#ffa82a'], [0, -.055, .11, .28, .12, .04, '#fff09a']]);
+    throat.add([[0, .07, .12, .56, .022, .02, rock, 'crack']]);
+    // big bulging eyes on top: unmistakably a toad
     const eyes = [-1, 1].map(s => {
-      const e = make(body, s * .38, .42, .3, [[0, .06, 0, .34, .3, .32, rock, 'crack'], [0, .23, .06, .38, .09, .28, deep, 'stone', 0, 0, s * .3]], [[0, .065, .17, .25, .2, .02, hot], [0, .065, .185, .065, .17, .01, deep], [-s * .06, .11, .192, .05, .05, .005, WHITE]]);
+      const e = make(body, s * .34, .36, .28, [...lump(0, .08, 0, .38, .36, .34, skin, 'scale'), [0, .29, .03, .34, .08, .26, rock, 'crack', 0, 0, s * .3]], [[0, .09, .175, .27, .24, .02, '#fff6b0'], [0, .085, .19, .09, .18, .01, rock], [-s * .06, .14, .198, .06, .06, .005, WHITE]]);
       return e;
     });
-    const crown = make(body, 0, .5, .08, [[0, .03, 0, .42, .12, .34, GOLD, 'metal'], [0, .03, .18, .09, .09, .02, '#c82a3a', 'metal', 0, 0, .785], [-.18, .19, .14, .08, .22, .08, GOLD, 'metal', 0, 0, .25], [0, .23, .15, .09, .3, .08, GOLD, 'metal'], [.18, .19, .14, .08, .22, .08, GOLD, 'metal', 0, 0, -.25], [-.17, .17, -.13, .08, .2, .08, GOLD, 'metal', 0, 0, .2], [.17, .17, -.13, .08, .2, .08, GOLD, 'metal', 0, 0, -.2]], [[0, .03, .2, .045, .045, .01, '#ffb0c0'], [-.13, .03, .175, .05, .05, .01, '#5ad8ff'], [.13, .03, .175, .05, .05, .01, '#5ad8ff']]);
-    const flames = [[.34, [[-.22, .14], [.22, .14], [0, .15, .09]]], [.31, [[-.2, -.13], [.2, -.13]]]].map(([y, spots]) => make(crown, 0, y, 0, null, spots.flatMap(([x, z, up = 0]) => [[x, .04 + up, z, .09, .11, .09, lava, 'plain', 0, .785], [x, .12 + up, z, .05, .09, .05, hot, 'plain', 0, .785]])));
-    let at = make(body, 0, .05, .34);
+    const crown = make(body, 0, .44, -.02, [[0, .03, 0, .36, .12, .3, GOLD, 'metal'], [0, .03, .16, .09, .09, .02, '#c82a3a', 'metal', 0, 0, .785], [-.15, .18, .12, .08, .22, .08, '#ffe07a', 'metal', 0, 0, .25], [0, .23, .13, .09, .3, .08, '#ffe07a', 'metal'], [.15, .18, .12, .08, .22, .08, '#ffe07a', 'metal', 0, 0, -.25], [-.15, .16, -.12, .08, .2, .08, GOLD, 'metal', 0, 0, .2], [.15, .16, -.12, .08, .2, .08, GOLD, 'metal', 0, 0, -.2]], [[0, .03, .18, .045, .045, .01, '#ffb0c0'], [-.11, .03, .155, .05, .05, .01, '#5ad8ff'], [.11, .03, .155, .05, .05, .01, '#5ad8ff']]);
+    const flames = [[.34, [[-.19, .12], [.19, .12], [0, .13, .09]]], [.3, [[-.17, -.12], [.17, -.12]]]].map(([y, spots]) => make(crown, 0, y, 0, null, spots.flatMap(([x, z, up = 0]) => [[x, .04 + up, z, .09, .11, .09, lava, 'plain', 0, .785], [x, .12 + up, z, .05, .09, .05, hot, 'plain', 0, .785]])));
+    let at = make(body, 0, .02, .34);
     const tongue = [];
-    for (let k = 0; k < 4; k++) { at.glow([[0, 0, .1, .2 - k * .02, .07, .22, k % 2 ? '#ff3a4a' : '#ff5a5a']]); tongue.push(at); at = make(at, 0, 0, .2); }
+    for (let k = 0; k < 4; k++) { at.glow([[0, 0, .1, .2 - k * .02, .07, .22, k % 2 ? '#ff2a6a' : '#ff5a8a']]); tongue.push(at); at = make(at, 0, 0, .2); }
     at.glow([[0, 0, .08, .24, .15, .18, hot]]);
     const haunches = [-1, 1].map(s => {
-      const thigh = make(body, s * .52, -.08, -.26, [[s * .1, .02, .06, .26, .36, .5, rock, 'crack', -.25], [s * .235, .06, .08, .02, .06, .3, lava, 'crack', -.25]]);
-      const foot = make(thigh, s * .15, -.18, .0, [[s * .02, -.1, -.08, .2, .18, .28, c, 'scale', .5], [s * .06, -.23, .14, .34, .1, .46, c, 'scale'], [-s * .05, -.245, .42, .09, .07, .14, hot], [s * .07, -.245, .43, .09, .07, .14, hot], [s * .19, -.245, .39, .09, .07, .12, hot]]);
+      const thigh = make(body, s * .5, -.08, -.24, [[s * .13, .03, .08, .3, .4, .52, skin, 'scale', -.25], [s * .285, .08, .1, .02, .1, .3, rock, 'crack', -.25]]);
+      const foot = make(thigh, s * .2, -.18, .02, [[s * .02, -.09, -.08, .2, .2, .28, skin, 'scale', .5], [s * .06, -.23, .16, .36, .1, .48, skin, 'scale'], [-s * .06, -.245, .45, .11, .08, .15, hot], [s * .07, -.245, .46, .11, .08, .15, hot], [s * .2, -.245, .42, .11, .08, .13, hot]]);
       return { thigh, foot, s };
     });
-    const fronts = [-1, 1].map(s => ({ s, j: make(body, s * .42, -.14, .3, [[s * .03, -.13, .02, .22, .34, .22, rock, 'crack'], [s * .06, -.34, .1, .32, .1, .3, c, 'scale'], [s * .06 - .1, -.355, .28, .07, .07, .1, hot], [s * .06, -.355, .29, .07, .07, .1, hot], [s * .06 + .1, -.355, .28, .07, .07, .1, hot]]) }));
+    const fronts = [-1, 1].map(s => ({ s, j: make(body, s * .45, -.14, .3, [[s * .04, -.12, .02, .22, .34, .22, skin, 'scale'], [s * .08, -.33, .12, .34, .1, .3, skin, 'scale'], [s * .08 - .11, -.345, .3, .09, .08, .12, hot], [s * .08, -.345, .31, .09, .08, .12, hot], [s * .08 + .11, -.345, .3, .09, .08, .12, hot]]) }));
     return finish(R, (m, t) => {
       const g = m.gait * 1.7, a = m.moving, w = ease(clamp(m.wind)), up = air(m), leaping = m.leap > 0, h = abs(sin(g)) * a;
-      hop.position.y = up * 1.35 + h * .26; hop.rotation.x = leaping ? mix(-.4, .35, clamp(1 - m.leap / .45)) : -h * .14;
-      body.position.y = .54 - w * .08 + sin(t * 2 + m.id) * .012; body.rotation.x = swing(m, 0, -.16, .12); body.scale.set(1 + w * .07, 1 + sin(t * 2 + m.id) * .02 - w * .09, 1);
+      hop.position.y = up * 1.35 + h * .34; hop.rotation.x = leaping ? mix(-.4, .35, clamp(1 - m.leap / .45)) : -sin(g * 2) * .16 * a;
+      body.position.y = .52 - w * .09 + sin(t * 2 + m.id) * .018; body.rotation.x = swing(m, 0, -.18, .14); body.scale.set(1 + w * .08 + (a - h) * .06, 1 + sin(t * 2 + m.id) * .03 - w * .1 - (a - h) * .08 + h * .06, 1);
       const puff = max(0, sin(t * 1.7 + m.id)) ** 3;
-      throat.scale.set(1 + puff * .12 + w * .55, 1 + puff * .35 + w * 1.05, 1 + puff * .7 + w * 2.1); throat.position.y = -.14 - w * .03;
-      const gape = leaping ? .25 : m.strike > 0 ? swing(m, 0, .1, .75) : w * .12;
+      throat.scale.set(1 + puff * .2 + w * .55, 1 + puff * .55 + w * 1.05, 1 + puff * 1.3 + w * 2.1); throat.position.y = -.16 - w * .03;
+      const gape = leaping ? .25 : m.strike > 0 ? swing(m, 0, .1, .75) : w * .14;
       jaw.rotation.x = gape; mouth.rotation.x = -gape * .45;
+      const flick = !m.strike && !m.wind && a < .3 ? clamp(sin(t * 1.1 + m.id * 2) * 6 - 5) : 0;       // tastes the air
       const lash = m.strike > 0 && !leaping ? sin(clamp((1 - m.strike) * 1.25) * PI) : 0;
-      tongue[0].visible = lash > .05 || gape > .3; tongue.forEach((j, k) => { j.scale.z = k ? 1 : .4 + lash * 1.5; j.rotation.x = sin(t * 22 - k) * .1 * lash + (k ? .02 : .12); });
-      eyes.forEach((e, k) => { const blink = sin(t * 1.3 + m.id + k * .12) > .96; e.scale.y = blink ? .55 : 1 + w * .16; e.position.y = .42 - (m.strike > 0 ? .05 : 0); });
-      for (const q of haunches) { q.thigh.rotation.x = leaping ? 1.1 : h * .6 - w * .22; q.foot.rotation.x = leaping ? .5 : -h * .45 + w * .22; q.thigh.rotation.z = q.s * w * .08; }
-      for (const q of fronts) q.j.rotation.set(leaping ? -1 : -h * .7 + swing(m, 0, .1, -.15), 0, q.s * w * .16);
-      crown.rotation.z = sin(t * 1.4 + m.id) * .06 + h * .14 * sin(g); crown.position.y = .5 + (leaping ? .1 : 0) + swing(m, 0, 0, .14);
-      flames.forEach((f, k) => f.scale.set(1 + sin(t * 13 + k * 2) * .05 + w * .1, .95 + sin(t * 17 + k * 2.6 + m.id) * .1 + w * .3, 1 + w * .1));
+      tongue[0].visible = lash > .05 || gape > .3 || flick > 0; tongue.forEach((j, k) => { j.scale.z = k ? 1 : .4 + lash * 1.5 + flick * .5; j.rotation.x = sin(t * 22 - k) * .1 * (lash + flick) + (k ? .02 : .12); });
+      eyes.forEach((e, k) => { const blink = sin(t * 1.3 + m.id + k * .35) > .93; e.scale.y = blink ? .5 : 1 + w * .2; e.position.y = .36 - (m.strike > 0 ? .05 : 0); });
+      for (const q of haunches) { q.thigh.rotation.x = leaping ? 1.1 : h * .8 - w * .25; q.foot.rotation.x = leaping ? .5 : -h * .6 + w * .25; q.thigh.rotation.z = q.s * w * .1; }
+      for (const q of fronts) q.j.rotation.set(leaping ? -1 : -h * .9 + swing(m, 0, .1, -.15), 0, q.s * w * .18);
+      crown.rotation.z = sin(t * 1.4 + m.id) * .08 + h * .2 * sin(g); crown.position.y = .44 + (leaping ? .12 : 0) + swing(m, 0, 0, .16) + h * .08;
+      flames.forEach((f, k) => f.scale.set(1 + sin(t * 13 + k * 2) * .08 + w * .1, .95 + sin(t * 17 + k * 2.6 + m.id) * .18 + w * .35, 1 + w * .1));
     });
   }
 
