@@ -20,6 +20,7 @@ function page() {
 const routes = {
   '/': ['text/html', page],
   '/lan.js': ['text/javascript', () => file('lan.js')],
+  '/crawl.js': ['text/javascript', () => file('crawl.js')],
   '/three.js': ['text/javascript', () => fs.readFileSync(require.resolve('three').replace(/three\.cjs$/, 'three.module.min.js'))]
 };
 const server = http.createServer((req, res) => {

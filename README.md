@@ -4,7 +4,9 @@
 
 Blocky 3D pixel dungeon brawler for 2-4 players, built as one HTML page (`index.html`) and run as a private Claude artifact.
 
-Built so far: 5 maps (including a Christmas North Pole), goblin customization, multiplayer, practice bots, KOs and rounds, chests and loot, 24 weapons, 8 camera modes, emotes, awards, effects and sounds. Still to do: spike traps, barrels, the pit lever.
+Built so far: brawl mode (5 maps, up to 4 players, bots) and a solo dungeon crawl (procedural floors in 6 terrains, 6 monster types, relics, 2 floor bosses and 3 random final bosses). 30 weapons with rarity, skins, back gear, pets, music. Still to do: co-op for the dungeon, spike traps, barrels, the pit lever.
+
+`index.html` is the engine and brawl mode; `crawl.js` is the dungeon crawl.
 
 ## Play over home Wi-Fi (much less lag)
 
