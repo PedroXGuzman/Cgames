@@ -21,7 +21,12 @@ There are two modes:
 | `quest.js`, `story.js`, `missions_action.js`, `missions_puzzle.js`, `hazards.js` | Quest director, dialogue, jobs and floor dangers |
 | `exits_a.js`, `exits_b.js` | The way off each floor |
 | `finale.js` | The last boss |
+| `music.js`, `music/` | The soundtrack, and the table of which track plays where |
 | `server.js`, `lan.js` | Home Wi-Fi mode |
+
+## Music
+
+Ten tracks in `music/` (MP3). The table at the top of `music.js` says what plays in the lobby, the camp, each arena, each dungeon place and each boss fight; a new map or boss adds one line there. A track is fetched only when first wanted, and the old chiptune plays if one cannot load. Music volume, "Music: on/off" and "Sound: on/off" are in the pause sheet.
 
 ## Play over home Wi-Fi (much less lag)
 

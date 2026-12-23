@@ -1985,7 +1985,14 @@ export function createCrawl(api) {
   const lock = () => run.boss && !run.boss.dead && run.boss.intro <= .5 ? run.boss : null;
   // the last boss is framed by his own rig: distance, pitch and height, facing north
   const bossCam = () => { const b = lock(); return b?.custom ? b.custom.camera(b) : null; };
+  // what the soundtrack should be on just now (music.js turns this into a track)
+  const cue = () => {
+    const b = run.boss;
+    if (run.over && !(run.endT > 0) || run.phase === 'relic') return 'camp';
+    if (b && (!b.gone || b.custom)) return 'boss:' + b.key;           // the last boss's tune runs on through his farewell
+    return run.sk.startsWith('boss') ? 'camp' : 'floor:' + run.sk;
+  };
   // screens on their side (tablets and phones) look a little further up, or the sight on the horizon sits under the header
   const wide = aspect => clamp(((aspect ?? 1) - 1.15) / .18, 0, 1);
-  return { setSeed, tilt: aspect => run.temple ? -.6 : run.open ? -.36 - .12 * wide(aspect) : 0, lift: aspect => run.temple && !run.boss ? 4.4 : run.open ? .7 + .25 * wide(aspect) : 0, pull: () => run.temple ? 1.6 : 1, forceTemple: f => run.forceTemple = f, interact, nearLabel, spend, stat, isOpen: () => run.open || run.temple, elsewhere, hostPeer: () => run.hostPeer, cameraShot, bossCam, ridePose, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, openExit, loadFloor, goto, warn, quest, types: TYPES, themed: THEMED, BOSSES: Object.keys(BOSSES) };
+  return { setSeed, tilt: aspect => run.temple ? -.6 : run.open ? -.36 - .12 * wide(aspect) : 0, lift: aspect => run.temple && !run.boss ? 4.4 : run.open ? .7 + .25 * wide(aspect) : 0, pull: () => run.temple ? 1.6 : 1, forceTemple: f => run.forceTemple = f, interact, nearLabel, spend, stat, isOpen: () => run.open || run.temple, elsewhere, hostPeer: () => run.hostPeer, cameraShot, bossCam, ridePose, cue, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, openExit, loadFloor, goto, warn, quest, types: TYPES, themed: THEMED, BOSSES: Object.keys(BOSSES) };
 }

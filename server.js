@@ -23,11 +23,17 @@ const routes = {
   '/three.js': ['text/javascript', () => fs.readFileSync(require.resolve('three').replace(/three\.cjs$/, 'three.module.min.js'))]
 };
 for (const name of fs.readdirSync(__dirname)) if (name.endsWith('.js') && name !== 'server.js') routes['/' + name] = ['text/javascript', () => file(name)];
+// the soundtrack: the mp3 files in music/, which the devices may keep for a day
+const tunes = path.join(__dirname, 'music');
+if (fs.existsSync(tunes)) for (const name of fs.readdirSync(tunes)) if (name.endsWith('.mp3')) routes['/music/' + name] = ['audio/mpeg', () => fs.readFileSync(path.join(tunes, name))];
 const server = http.createServer((req, res) => {
   const route = routes[req.url.split('?')[0]];
   if (!route) return res.writeHead(404).end('Not found');
-  res.writeHead(200, { 'content-type': route[0] + '; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(route[1]());
+  let body;
+  try { body = route[1](); } catch { return res.writeHead(404).end('Not found'); }     // a file taken away since the start
+  const audio = route[0].startsWith('audio/');
+  res.writeHead(200, { 'content-type': route[0] + (audio ? '' : '; charset=utf-8'), 'content-length': Buffer.byteLength(body), 'cache-control': audio ? 'max-age=86400' : 'no-store' });
+  res.end(body);
 });
 
 const players = new Map();   // socket -> { id, presence }
