@@ -11,7 +11,7 @@
 export function createTitan(ctx) {
   const { THREE, kit } = ctx, M = kit.MATS;
   const CZ = 1.5, RAD = 13.5, BZ = -22, TAU = Math.PI * 2, DEATH = 5.4;
-  const TR = [0, 0, 3.6, 3.6, 3], CLOCK = [1, 1.1, 1.2], REST = [.5, .4, .25], SIDE = [7, 5, 3.8], SHARE = [1, 1, .95, .9];
+  const TR = [0, 0, 3.6, 3.6, 3], CLOCK = [1, 1.1, 1.2], REST = [.5, .4, .25], SIDE = [5.5, 4, 3.2], SHARE = [1, 1, .95, .9];
   const WARN = { L: [1, .9, .8], M: [1.2, 1.05, .95], H: [1.4, 1.25, 1.15], B: [1.7, 1.7, 1.7] };
   const DMG = { L: 12, M: 18, H: 26, B: 32 };
   const GOLD = '#ffc83d', GOLD_D = '#a86e14', GOLD_L = '#ffe48a', NIGHT = '#2a1052', NIGHT_L = '#47207e', NIGHT_D = '#170934', VOID = '#06010d', VIOLET = '#b06bff', LAVA = '#ff5a1f', EYE = '#ffd23d', STONE = '#3a2a34', STONE_L = '#53404a', CRIMSON = '#8a1c3a';
@@ -157,12 +157,12 @@ export function createTitan(ctx) {
   const ID = Object.fromEntries(MOVES.map((m, i) => [m?.key, i]));
   const DECKS = [
     ['scythe', 'grab', 'thief', 'spikes', 'eruption', 'gaze', 'grab', 'spikes', 'scythe'],
-    ['gaze', 'grab', 'both', 'eruption', 'thief', 'scythe', 'gaze', 'both'],
-    ['wall', 'scythe', 'nobody', 'gaze', 'thief', 'both', 'wall', 'grab', 'nobody', 'spikes']
+    ['gaze', 'both', 'scythe', 'eruption', 'thief', 'both', 'gaze', 'both'],
+    ['wall', 'both', 'nobody', 'gaze', 'thief', 'scythe', 'wall', 'both', 'nobody', 'gaze']
   ];
 
   /* ---------- the side dish: a fan of coins out of the crown, on its own clock ---------- */
-  const COINS = 7, SPREAD = .22, COIN_V = 7.5, MOUTH_Z = -13;
+  const COINS = 9, SPREAD = .19, COIN_V = 7.5, MOUTH_Z = -13;
   function coinShapes(pt, out) {
     if (!(S.sideT >= 0) || S.phase > 3) return;
     const w = warnOf('L'), u = pt - S.sideT; if (u < 0 || u > w + 4) return;
@@ -1644,7 +1644,8 @@ export function createTitan(ctx) {
     const gate = gateHp(b);
     let d = clamp(dmg, .007 * b.max, .04 * b.max);
     d = Math.max(0, Math.min(d, S.allow * b.max, b.hp - gate));
-    S.allow -= d / b.max;
+    if (d > 0 && b.hp - d - gate < .025 * b.max) d = b.hp - gate;    // a last sliver goes with the blow, not into a window of its own
+    S.allow = Math.max(0, S.allow - d / b.max);
     if (S.allow <= .001 || b.hp - d <= gate + .5) {
       if (S.win > .5) { S.win = .5; ctx.floatText(0, 7, -9, 'HE PULLS BACK', '#ffffff'); tone(160, 70, .5, 'sawtooth', .14); }
     }

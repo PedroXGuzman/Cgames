@@ -764,7 +764,7 @@ export function createTitan(ctx) {
     for (const key of BKEYS) Q[key] = snap || Q[key] === undefined ? P[key] : Q[key] + (P[key] - Q[key]) * k;
     P.hands.forEach((h, i) => { for (const key of HKEYS) Q.hands[i][key] = snap || !L.posed ? h[key] : Q.hands[i][key] + (h[key] - Q.hands[i][key]) * k; });
     L.posed = true;
-    const head = G.head, size = 1.02;
+    const head = G.head, size = L.flashed ? 1.07 : 1.02;                  // and her head jolts
     head.position.set(Q.hx, Q.hy, Q.hz); head.rotation.set(Q.pitch, Q.yaw, Q.roll); head.scale.setScalar(size);
     G.halves[0].rotation.y = -Q.fold; G.halves[1].rotation.y = Q.fold;
     G.body.position.set(Q.hx * .28, -1.35 - Q.sink, Q.bz);
@@ -1360,8 +1360,11 @@ export function createTitan(ctx) {
   }
   function fan(x, z, n) {
     const sx = clamp(x * .25, -3, 3), sz = CZ - H - .4, dir = Math.atan2(x - sx, z - sz), speed = S.phase === 3 ? 7.5 : 8.5 * PACE[ph()];
+    // under rule three a goblin moves a square at a time, so fewer cards, with room between them for one hop
+    const gap = S.phase === 3 ? .42 : .2;
+    if (S.phase === 3) n = Math.min(n, 3);
     for (let k = 0; k < n; k++) {
-      const d = dir + (k - (n - 1) / 2) * .2;
+      const d = dir + (k - (n - 1) / 2) * gap;
       ctx.bolt(sx, .9, sz, d, speed, '#ffe6a0', Math.round(DMG.L * RELIEF[goblins() - 1]), .42);
       L.shots.push({ x: sx, z: sz, dir: d, speed, born: L.clock, life: 2.6 });
     }
@@ -1462,6 +1465,7 @@ export function createTitan(ctx) {
     const max = b.max, gate = S.phase === 1 ? max * 2 / 3 : S.phase === 2 ? max / 3 : 1;
     let d = clamp(dmg, .007 * max, .04 * max);       // a spoon counts; one ultimate cannot take the window in a hit
     d = Math.max(0, Math.min(d, S.allow * max, b.hp - gate));
+    if (d > 0 && b.hp - d - gate < .025 * max) d = b.hp - gate;      // a last sliver goes with the blow, not into a window of its own
     S.allow = Math.max(0, S.allow - d / max);
     if (S.allow <= .001 || b.hp - d <= gate + .5) {
       if (S.win > .5) { S.win = .5; ctx.floatText(weakAt()[0], 5.5, weakAt()[1], 'SHE PULLS BACK', WHITE); tone(160, 70, .5, 'sawtooth', .14); }
@@ -1495,10 +1499,10 @@ export function createTitan(ctx) {
     if (Math.random() < dt * 14) { const a = rand(0, TAU); ctx.emit(x + Math.sin(a) * tg.r, .2, z + Math.cos(a) * tg.r, ['#ffe14d', '#fff6c8'], { n: 1, speed: .1, up: 3, g: -1, life: .7, size: .16 }); }
     flash(hurtNow);
   }
-  function flash(on) {                             // her whole face blinks white when struck
+  function flash(on) {                             // her crown blinks when struck (her whole head would be a blank blob)
     if (on === !!L.flashed) return;
     L.flashed = on;
-    G.head.traverse(o => { if (!o.isMesh) return; if (on) { o.userData.was = o.material; o.material = G.white; } else if (o.userData.was) o.material = o.userData.was; });
+    G.crown.traverse(o => { if (!o.isMesh) return; if (on) { o.userData.was = o.material; o.material = G.white; } else if (o.userData.was) o.material = o.userData.was; });
   }
 
   /* ---------- phase changes ---------- */
@@ -1560,7 +1564,7 @@ export function createTitan(ctx) {
     for (let k = 0; k < 90; k++) {
       if (!burst) { hide(G.confetti, k); continue; }
       const p = BITS[k + 10], y = 2 + p.u * 14 + u * 2 - u * u * (1 + p.v), swirl = pick === 2 ? u * 2.4 : u * .5;
-      put(G.confetti, k, Math.cos(p.a + swirl) * (2 + p.v * 10), Math.max(.12, y), CZ + Math.sin(p.a + swirl) * (2 + p.w * 9), y > .12 ? u * 7 * p.w : 0, p.a + u * 3, y > .12 ? u * 4 * p.u : 0, pick === 1 ? 2 : 1);
+      put(G.confetti, k, Math.cos(p.a + swirl) * (2 + p.v * 10), Math.max(.12, y), CZ + Math.min(1.5, Math.sin(p.a + swirl) * (2 + p.w * 9)), y > .12 ? u * 7 * p.w : 0, p.a + u * 3, y > .12 ? u * 4 * p.u : 0, pick === 1 ? 2 : 1);
     }
     // and there she is, goblin sized
     const tiny = G.tiny, show = d > 3.05;
@@ -1597,7 +1601,7 @@ export function createTitan(ctx) {
     // she wears her own copies of the shared materials, with a clear hole round this goblin
     G.lit = copy(M.body, THREE.MeshLambertMaterial); G.lamp = copy(M.glow, THREE.MeshBasicMaterial);
     G.plain = M.body; G.plainGlow = M.glow;
-    G.white = holed(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+    G.white = holed(new THREE.MeshBasicMaterial({ color: '#ffc4d8' }));
     G.starMat = new THREE.MeshBasicMaterial({ color: '#fff0d0', fog: false }); G.own.push(G.starMat);
     G.aim = new THREE.Object3D();
     S.want = pickWant();
@@ -1608,7 +1612,8 @@ export function createTitan(ctx) {
     b.x = 0; b.y = 0; b.z = BZ; b.invuln = 1;
     Object.assign(b.target, { visible: false, x: 0, y: -60, z: BZ, r: .1 });
     // room to see all of her
-    if (stage.fog) { G.fog = [stage.fog.near, stage.fog.far]; stage.fog.near = 55; stage.fog.far = 135; }
+    if (stage.fog) { G.fog = [stage.fog.near, stage.fog.far, stage.fog.color.clone()]; stage.fog.near = 55; stage.fog.far = 135; }
+    if (stage.background?.isColor) G.bg = stage.background.clone();
     const before = stage.onBeforeRender;
     G.before = before;
     stage.onBeforeRender = (renderer, s, camera, target) => { before?.call(stage, renderer, s, camera, target); if (!camera.isPerspectiveCamera) return; L.wide = camera.aspect > 1.7; L.tall = camera.aspect < 1; if (camera.far < 170) { camera.far = 170; camera.updateProjectionMatrix(); } };
@@ -1773,7 +1778,8 @@ export function createTitan(ctx) {
     G.root.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); });
     Object.values(G.geo).forEach(g => g.dispose());
     G.own.forEach(m => m.dispose());
-    if (G.fog && stage.fog) [stage.fog.near, stage.fog.far] = G.fog;
+    if (G.fog && stage.fog) { stage.fog.near = G.fog[0]; stage.fog.far = G.fog[1]; stage.fog.color.copy(G.fog[2]); }
+    if (G.bg && stage.background?.isColor) stage.background.copy(G.bg);
     stage.onBeforeRender = G.before ?? (() => {});
     if (me && (L.lifted || L.hop)) { me.y = 0; me.vy = 0; }
     L.lifted = false; L.marks = []; L.shots = []; L.cards = []; L.rolling = [];

@@ -128,7 +128,7 @@ export function createTitan(ctx) {
     };
     if (key === 'tray') out.push({ kind: 'frontX', on: .2 / pace, hit: .2 / pace + W.H[p], tier: 'H', dir: seq % 2 ? 1 : -1, speed: 15 });
     if (key === 'napkin') napkin(.25 / pace, W.M[p]);
-    if (key === 'stomp') { const [x, z] = stompAt(ax, az); out.push({ kind: 'ring', x, z, r: 9, inner: 3, on: .25 / pace, hit: .25 / pace + W.M[p], tier: 'M' }); }
+    if (key === 'stomp') { const [x, z] = stompAt(ax, az); out.push({ kind: 'ring', x, z, r: phase === 2 ? 7.5 : 9, inner: 3, on: .25 / pace, hit: .25 / pace + W.M[p], tier: 'M' }); }
     if (key === 'cloches') cloches(.25 / pace);
     if (key === 'stare') {
       const on = .3 / pace, hit = on + W.M[p];
@@ -392,6 +392,11 @@ export function createTitan(ctx) {
       l.box(0, 0, 0, 28.6, .04, GAP, '#0b0910');
       l.box(0, .015, -GAP / 2 + .33, 28.6, .03, .66, '#6a4632', 'wood'); l.box(0, .02, -GAP / 2 + .82, 28.6, .02, .32, '#2a1c1e');
       for (let k = -6; k <= 6; k++) l.box(k * 2.2 + .4, .03, -GAP / 2 + .33, .34, .02, .7, '#9a6a44', 'wood');
+    });
+    // the last bonk: cloth laid across every drop, so nobody strolls over thin air
+    G.bridges = many(field, NSEG, (b, l) => {
+      for (let i = -5; i <= 5; i++) l.box(i * 28.6 / 11, 0, 0, 28.6 / 11 + .02, .05, GAP + .06, !i ? '#57365a' : i & 1 ? '#444760' : '#3c3f57', 'cloth');
+      for (const x of [-3.1, 3.1]) l.box(x, .032, 0, .18, .02, GAP, '#a88a50');
     });
     // what slides at you
     G.sticks = many(field, NOB / 2, (b, l) => {     // candlesticks
@@ -1413,6 +1418,8 @@ export function createTitan(ctx) {
     for (let k = 0; k < NSEG; k++) {
       const g = gapZ(k, sc);
       G.tables.set(k, 0, 0, g + GAP / 2); G.pits.set(k, 0, .012, g); G.lands.set(k, 0, 0, g);
+      const laid = S.phase === 4 ? ramp(L.p4 ?? 0, .1 + k * .1, .7 + k * .1) : 0;
+      if (laid > 0) G.bridges.set(k, 0, .02 - (1 - laid) * 2, g); else G.bridges.hide(k);
     }
     for (let j = 0; j < NOB; j++) {
       const o = obstacle(j, sc), set = o.kind ? G.boats : G.sticks, i = j >> 1, hop = inGap(o.z, sc, .9) ? .5 : 0;
@@ -1421,7 +1428,7 @@ export function createTitan(ctx) {
       if (L.sf > 0 && o.z > -12 && o.z < 12 && Math.random() < dt * 10) ctx.emit?.(o.x, .15, o.z - 1.1, ['#cfd8ea', '#8a8fa8'], { n: 2, speed: 1.4, up: 1.2, g: 3, life: .4, size: .18 });
     }
     for (let k = 0; k < 13; k++) G.catchers.set(k, (k - 6) * 2.15, 0, CATCH + 1.5 + Math.abs(k - 6) * -.14 + (L.sf > 0 ? Math.sin(t * 7 + k) * .1 : 0), PI, .22 + Math.sin(t * 3 + k) * .12, 0, 1.2);
-    G.tables.done(); G.pits.done(); G.lands.done(); G.sticks.done(); G.boats.done(); G.catchers.done();
+    G.tables.done(); G.pits.done(); G.bridges.done(); G.lands.done(); G.sticks.done(); G.boats.done(); G.catchers.done();
   }
 
   /* ---------- what can be hit ---------- */
@@ -1676,7 +1683,7 @@ export function createTitan(ctx) {
     G.flat = color => { if (!flats.has(color)) flats.set(color, own(new THREE.MeshBasicMaterial({ color, map: null }))); return flats.get(color); };
     const clearCopy = (base, Type) => { const mat = new Type({ vertexColors: true, map: kit.atlas }); mat.onBeforeCompile = base.onBeforeCompile; mat.customProgramCacheKey = base.customProgramCacheKey; return holed(mat); };
     G.lit = clearCopy(M.body, THREE.MeshLambertMaterial); G.glow = clearCopy(M.glow, THREE.MeshBasicMaterial);
-    G.flashMat = holed(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+    G.flashMat = holed(new THREE.MeshBasicMaterial({ color: '#ffe9a0' }));
     G.wallMat = kit.seeThrough(own(new THREE.MeshLambertMaterial({ color: '#4a3428', side: THREE.DoubleSide })), 1.02);
     G.catchMat = own(new THREE.MeshBasicMaterial({ color: '#ff5a4a' }));
     Object.assign(S, { phase: 1, trans: 0, move: 0, t: 0, seq: 0, ax: 0, az: 3, bx: NONE, bz: 0, win: 0, allow: 0, open: 0, seed: 1 + (Math.random() * 9000 | 0), pt: 0, chair: [0, 0, 0, 0], seated: 0, clear: 0, ramps: 0, scroll: 0 });
@@ -1687,6 +1694,7 @@ export function createTitan(ctx) {
     b.x = 0; b.y = 0; b.z = BZ; b.invuln = 0;
     Object.assign(b.target, { visible: false, x: 0, y: -60, z: BZ, r: .1 });
     if (stage.fog) { G.fog = [stage.fog.near, stage.fog.far, stage.fog.color.getHex()]; stage.fog.near = 50; stage.fog.far = 118; }
+    if (stage.background?.isColor) G.bg = stage.background.clone();
     const before = stage.onBeforeRender;
     G.before = before;
     stage.onBeforeRender = (renderer, s, camera, target) => { before?.call(stage, renderer, s, camera, target); if (!camera.isPerspectiveCamera) return; L.wide = camera.aspect > 1.7; L.tall = camera.aspect < 1; if (camera.far < 170) { camera.far = 170; camera.updateProjectionMatrix(); } };
@@ -1700,7 +1708,8 @@ export function createTitan(ctx) {
     const gate = S.phase < 3 ? b.max * (1 - S.phase / 3) : 1;
     let d = clamp(dmg, .007 * b.max, .04 * b.max);
     d = Math.max(0, Math.min(d, S.allow * b.max, b.hp - gate));
-    S.allow -= d / b.max;
+    if (d > 0 && b.hp - d - gate < .025 * b.max) d = b.hp - gate;    // a last sliver goes with the blow, not into a window of its own
+    S.allow = Math.max(0, S.allow - d / b.max);
     if (S.allow <= .001 || b.hp - d <= gate + .5) {
       if (S.win > .5) { const [x, z, y] = kneelAt(); float(x, y + 4, z, 'HE PULLS BACK', '#ffffff'); tone(160, 70, .5, 'sawtooth', .14); }
       S.win = Math.min(S.win, .5);
@@ -1738,6 +1747,7 @@ export function createTitan(ctx) {
     Object.values(G.geo).forEach(g => g.dispose());
     G.own.forEach(m => m.dispose());
     if (G.fog && stage.fog) { stage.fog.near = G.fog[0]; stage.fog.far = G.fog[1]; stage.fog.color.setHex(G.fog[2]); }
+    if (G.bg && stage.background?.isColor) stage.background.copy(G.bg);
     stage.onBeforeRender = G.before ?? (() => {});
     hero.value.set(0, 0, 0, 0);
     G = null;
@@ -1822,8 +1832,8 @@ export function createTitan(ctx) {
       camera(b) {
         const tall = L.tall ? 7 : 0, wide = L.wide ? 2 : 0;
         let c;
-        if (S.phase === 2) c = { dist: 18, pitch: .7, lift: 1.4 };
-        else if (S.phase === 3) c = { dist: 17.5, pitch: .66, lift: 1.6 };
+        if (S.phase === 2) c = { dist: 21, pitch: .52, lift: 6 };
+        else if (S.phase === 3) c = { dist: 20, pitch: .54, lift: 5 };
         else if (S.phase === 4) c = { dist: 15, pitch: .55, lift: 2 };
         else c = { dist: 15, pitch: .41, lift: 3.6 };
         if (S.phase === 1 && S.open > 0) c = { dist: 16, pitch: .55, lift: 2 };
