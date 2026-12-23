@@ -1,19 +1,26 @@
 // Mordax, the Hollow Crown: the last king of the old table, gorged on stolen chairs until his empty crown
 // rings the crater. The end of Act IV, and the hardest of the titans.
-//   THE THRONE      bait him: carry a gold sack to the golden plate, his greedy hand sticks, bonk the crown jewel.
-//   THE GOLD TIDE   the hoard floods the floor: dunes drift, standing still sinks you, dunes are cover.
-//   TWO TABLES      the crater splits into the Ember and the Hollow table, and every Roll changes world.
+// The way in is a ride: he bowls giant coins of his own hoard into the arena. HOP ON one (walk into it) and it
+// carries you off, fast: steer with the stick and RAM the crown jewel that hangs swinging in front of him. After two
+// or three rams it swings back into his crown, the jewel drops to the floor and the window is open. His attacks still
+// come while you ride, and a hit spins you out.
+//   THE THRONE      learn to ride: steer, hop with a Roll, hit the jewel at speed.
+//   THE GOLD TIDE   the hoard floods the floor: ride the dunes; on foot, standing still sinks you; dunes are cover.
+//   TWO TABLES      the crater splits into Ember and Hollow, every Roll changes table, coin and all: flip past the
+//                   walls and rifts, and reach the jewel at the table whose colour it wears.
 //   CHAIRS! COME HOME!   the stolen chairs march: ride one into the crown.
 // Every pose, telegraph and danger comes from the few numbers in state(), so guests draw exactly what the host plays
 // and each device judges only its own goblin. The camera must use custom.camera(b), and custom.shot(b, camera)
-// for the entrance and the death. Optional ctx extras, all safe to leave out: swings(), status(key, {dur}), drop().
+// for the entrance and the death. Optional ctx extras, all safe to leave out: status(key, {dur}), drop(), say.
+// Riding and ramming are read from party positions alone, so nothing else is needed from the engine.
 
 export function createTitan(ctx) {
   const { THREE, kit } = ctx, M = kit.MATS;
   const CZ = 1.5, RAD = 13.5, BZ = -22, TAU = Math.PI * 2, DEATH = 5.4;
-  const TR = [0, 0, 3.6, 3.6, 3], CLOCK = [1, 1.1, 1.2], REST = [.5, .4, .25], SIDE = [5.5, 4, 3.2], SHARE = [1, 1, .95, .9];
+  const ALLOW = [.112, .083, .083, .083];         // by goblins: the most of his health one window may take (a team swings faster)
+  const TR = [0, 0, 3.6, 3.6, 3], CLOCK = [1, 1.1, 1.2], REST = [.4, .3, .2], SIDE = [4.4, 3.4, 2.8], SHARE = [1, 1, .95, .9];
   const WARN = { L: [1, .9, .8], M: [1.2, 1.05, .95], H: [1.4, 1.25, 1.15], B: [1.7, 1.7, 1.7] };
-  const DMG = { L: 12, M: 18, H: 26, B: 32 };
+  const DMG = { L: 14, M: 22, H: 30, B: 38 };        // a notch over the other titans: he is the last of them
   const GOLD = '#ffc83d', GOLD_D = '#a86e14', GOLD_L = '#ffe48a', NIGHT = '#2a1052', NIGHT_L = '#47207e', NIGHT_D = '#170934', VOID = '#06010d', VIOLET = '#b06bff', LAVA = '#ff5a1f', EYE = '#ffd23d', STONE = '#3a2a34', STONE_L = '#53404a', CRIMSON = '#8a1c3a';
   const CHAIRS = ['#e08a48', '#d05038', '#e8b858', '#a8704a', '#e07080', '#70a868', '#5a90d0', '#b080d8'], NCHAIR = 24;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
@@ -27,7 +34,7 @@ export function createTitan(ctx) {
   let G = null;                                   // everything built for the fight
   // the whole fight, as state() sends it
   const S = {};
-  const reset = () => Object.assign(S, { phase: 1, trans: 0, move: 0, t: 0, seq: 0, ax: 0, az: 4, bx: 0, bz: 4, win: 0, allow: 0, open: 0, seed: 1, pt: 0, sacks: [0, 0, 0, 0], thief: 0, hand: 0, chairs: 0, sideT: -1, sideDir: 0, wc: 0 });
+  const reset = () => Object.assign(S, { phase: 1, trans: 0, move: 0, t: 0, seq: 0, ax: 0, az: 4, bx: 0, bz: 4, win: 0, allow: 0, open: 0, seed: 1, pt: 0, coin: 0, ct: 0, riders: 0, hand: 0, chairs: 0, sideT: -1, sideDir: 0, wc: 0 });
   reset();
   // what only this device needs to remember
   const L = {};
@@ -70,27 +77,32 @@ export function createTitan(ctx) {
     return 32;
   }
 
-  /* ---------- where things live ---------- */
-  const SPOTS = [[0, 11], [8, 8], [10.5, 1], [-8, 8], [-10.5, 1], [7, -6], [-7, -6], [0, -3]];
-  const PLATES = [[[0, 4], [-5.5, 1.5], [5.5, 1.5]], [[0, 1.5], [0, 3], [0, 0]], [[0, 4], [-4.5, -1], [4.5, -1]]];
-  const plateAt = () => PLATES[tier()][(S.seed + S.wc) % 3];
-  const homeAt = i => SPOTS[(S.seed + i * 3) % 8];
-  const jewelAt = () => { const [x, z] = plateAt(); return [x, z + 1]; };
+  /* ---------- where the jewel lands when it has smacked him ---------- */
+  const DROPS = [[[0, 5], [-5.5, 2.5], [5.5, 2.5]], [[0, 2.5], [0, 4], [0, 1]], [[0, 5], [-4.5, 0], [4.5, 0]]];
+  const jewelAt = () => DROPS[tier()][(S.seed + S.wc) % 3];
   const RAM = [0, -8.6], JEWEL_DOWN = [0, -5.5];           // where the crown is rammed, and where its jewel rolls
-  const sackCount = () => clamp(goblins() + 1, 2, 4);
-  const plateWorld = () => (S.wc + 1) % 2;        // 0 Ember, 1 Hollow: the sacks are always at the other table
-  const lying = (x, z) => 1000 + clamp(Math.round((x + 14) * 2), 0, 56) * 100 + clamp(Math.round((z - CZ + 14) * 2), 0, 56);
-  const unlie = v => [Math.floor((v - 1000) / 100) / 2 - 14, (v - 1000) % 100 / 2 - 14 + CZ];
-  const restingAt = i => S.sacks[i] >= 1000 ? unlie(S.sacks[i]) : homeAt(i);
-  const RUN = 3.2, BOW = 1.2;
-  function thief(pt = S.pt) {                     // the waiter who bows by a sack, then makes off with it
-    if (!(S.thief > 0)) return null;
-    const i = (S.thief - 1) % 8, start = Math.floor((S.thief - 1) / 8) / 10, u = pt - start;
-    if (i > 3 || S.sacks[i] !== 0 && S.sacks[i] < 1000) return null;
-    const [x0, z0] = restingAt(i), x1 = x0 >= 0 ? 7 : -7, z1 = -10.5, far = Math.max(.1, Math.hypot(x1 - x0, z1 - z0));
-    const k = clamp((u - BOW) * (RUN + tier() * .3) / far, 0, 1);
-    return { i, u, start, running: u > BOW, gone: k >= 1, x: lerp(x0, x1, k), z: lerp(z0, z1, k), face: Math.atan2(x1 - x0, z1 - z0) };
+
+  /* ---------- THE RIDE: his own coins, bowled into the arena, and the jewel to ram with them ---------- */
+  // S.coin = 1 (coins are out) + 2 * rams + 16 * bit.  bit: two tables, which one the jewel hangs in.
+  // S.ct: seconds since he bowled them (below 0 while he winds up).  S.riders: which coin each goblin is on, base 8.
+  const WIND = 1.1, OUT = 1, NCOIN = 4, RIDE_H = 1.45, TOP = 10, TURN = 4.2, LIFE = 20, JEWEL_Z = -7.6, RAM_R = 2.5;
+  const coinsOut = () => S.coin % 2 === 1, ramsOf = () => Math.floor(S.coin / 2) % 8, bitOf = () => Math.floor(S.coin / 16) % 2;
+  const need = () => (S.phase === 1 ? 2 : 3) + (goblins() >= 3 ? 1 : 0);
+  const riderCoin = slot => slot >= 0 && slot < NCOIN && coinsOut() ? Math.floor(S.riders / 8 ** slot) % 8 - 1 : -1;
+  const taken = k => [0, 1, 2, 3].some(slot => riderCoin(slot) === k);
+  const coinCount = () => Math.max(2, goblins());
+  // a coin nobody is on: out of his hand, then round and round the floor
+  function coinAt(k, ct) {
+    const dir = k % 2 ? -1 : 1, w = dir * (3.6 + tier() * .3) / 6, a0 = (S.seed % 7) * .9 + k * TAU / coinCount();
+    const ring = t => { const a = a0 + w * t; return [Math.sin(a) * 6.2, 3.5 + Math.cos(a) * 6.2]; };
+    const hand = [dir * 5.5, -9];
+    if (ct < 0) return { x: hand[0], z: hand[1], up: 4.5 * ramp(-ct, 0, .5) + .5, face: 0, waiting: true };
+    const k2 = ramp(ct, 0, OUT), [rx, rz] = ring(Math.max(0, ct - OUT));
+    const x = lerp(hand[0], rx, k2), z = lerp(hand[1], rz, k2), a = a0 + w * Math.max(0, ct - OUT);
+    return { x, z, up: (1 - k2) * 4.5, face: ct < OUT ? Math.atan2(rx - hand[0], rz - hand[1]) : a + dir * Math.PI / 2 };
   }
+  // the jewel hangs low on its chain, swinging from side to side, waiting to be hit
+  const jewelSwing = ct => [Math.sin(ct * (.6 + tier() * .1) + S.seed) * (4 + tier() * .7), JEWEL_Z];
 
   /* ---------- the chairs, once they break loose ---------- */
   function marchAt(k, pt) {
@@ -139,7 +151,7 @@ export function createTitan(ctx) {
         if (t < w) push(out, { ...base, r0: 13.2, r1: 14.1, live: false, f: t / w, travel: -1 });
         else { const r = 14.2 - (t - w) * v; if (r > -.5) push(out, { ...base, r0: r - .5, r1: r + .5, live: true, f: 1 }); }
       } },
-    { key: 'thief', dur: () => 1.5, shapes() {} },
+    { key: 'coins', dur: () => 999, shapes() {} },          // the ride: his other attacks carry on underneath
     { key: 'wall', dur: () => warnOf('H') + 28.5 / (7 * CLOCK[tier()]) + .2,
       shapes(t, out) {
         const w = warnOf('H'), v = 7 * CLOCK[tier()], base = { k: 'slab', door: S.bx, dh: 1.75, dmg: DMG.H, knock: 10, world: S.hand, src: 'wall', id: 'wl' + S.seq };
@@ -155,10 +167,10 @@ export function createTitan(ctx) {
       shapes(t, out) { MOVES[3].shapes(t, out); MOVES[2].shapes(t, out); } }
   ];
   const ID = Object.fromEntries(MOVES.map((m, i) => [m?.key, i]));
-  const DECKS = [
-    ['scythe', 'grab', 'thief', 'spikes', 'eruption', 'gaze', 'grab', 'spikes', 'scythe'],
-    ['gaze', 'both', 'scythe', 'eruption', 'thief', 'both', 'gaze', 'both'],
-    ['wall', 'both', 'nobody', 'gaze', 'thief', 'scythe', 'wall', 'both', 'nobody', 'gaze']
+  const DECKS = [                                  // his attacks carry on under a ride, so one between rides is plenty
+    ['coins', 'grab', 'coins', 'scythe', 'spikes', 'coins', 'eruption', 'coins', 'gaze', 'grab'],
+    ['coins', 'both', 'coins', 'gaze', 'eruption', 'coins', 'scythe', 'coins', 'both', 'grab'],
+    ['coins', 'nobody', 'coins', 'wall', 'gaze', 'coins', 'both', 'coins', 'scythe', 'nobody']
   ];
 
   /* ---------- the side dish: a fan of coins out of the crown, on its own clock ---------- */
@@ -580,7 +592,7 @@ export function createTitan(ctx) {
     const col = new THREE.Color();
     for (let k = 0; k < NCHAIR; k++) { G.chairBody.setColorAt(k, col.set(CHAIRS[k % CHAIRS.length])); for (let q = 0; q < 4; q++) G.chairLeg.setColorAt(k * 4 + q, col); }
     G.chairBody.count = NCHAIR; G.chairLeg.count = NCHAIR * 4;
-    G.links = stamp(b => { b.box(0, 0, 0, .34, .5, .14, '#ffffff', 'metal'); b.box(0, 0, 0, .12, .36, .28, '#c8c8c8', 'metal'); }, 170);
+    G.links = stamp(b => { b.box(0, 0, 0, .34, .5, .14, '#ffffff', 'metal'); b.box(0, 0, 0, .12, .36, .28, '#c8c8c8', 'metal'); }, 230);
   }
 
   /* ---------- the hoard: the flood, its dunes, and the coins lying on them ---------- */
@@ -638,44 +650,21 @@ export function createTitan(ctx) {
     }
   }
 
-  /* ---------- sacks, plate, waiter, telegraphs, the golden marker and the little king ---------- */
+  /* ---------- telegraphs, the golden marker and the little king ---------- */
   function buildProps() {
-    const sack = b => {
-      b.box(0, .34, 0, .92, .62, .8, '#c8a06a', 'cloth'); b.box(0, .32, 0, .74, .68, .98, '#b88c58', 'cloth'); b.box(0, .3, 0, 1.08, .46, .62, '#b88c58', 'cloth');
-      b.box(0, .78, 0, .62, .3, .54, '#c8a06a', 'cloth'); b.box(0, .97, 0, .4, .14, .38, '#8a2a2a', 'cloth'); b.box(0, 1.13, 0, .54, .2, .46, '#c8a06a', 'cloth'); b.box(.3, .9, .22, .1, .34, .06, '#8a2a2a', 'cloth', 0, 0, .5);
-    };
-    G.sack = stamp(sack, 4);
-    G.sackGold = stamp(b => {
-      b.box(0, .4, .5, .42, .42, .06, '#ffd23d', 'metal'); b.box(0, .4, .54, .2, .2, .03, '#fff0a0'); b.box(0, 1.27, 0, .34, .14, .3, '#ffd23d'); b.box(-.14, 1.24, .1, .2, .1, .2, '#fff0a0'); b.box(.55, .08, .45, .3, .1, .3, '#ffc83d', 'plain', 0, .5); b.box(-.5, .06, .5, .26, .08, .26, '#ffd23d');
-    }, 4, G.root, true);
-    // the golden plate
-    const plate = G.plate = group(G.root);
-    model(plate, (b, l) => {
-      for (let k = 0; k < 4; k++) b.box(0, .05 + k * .002, 0, 2.7, .1, 2.7, GOLD_D, 'metal', 0, k * Math.PI / 8);
-      for (let k = 0; k < 24; k++) { const a = k / 24 * TAU; b.box(Math.sin(a) * 1.68, .14, Math.cos(a) * 1.68, .48, .2, .3, k % 2 ? GOLD : GOLD_L, 'metal', 0, a); }
-      for (let k = 0; k < 2; k++) b.box(0, .11 + k * .002, 0, 1.9, .06, 1.9, GOLD, 'metal', 0, k * Math.PI / 4);
-      for (let k = 0; k < 8; k++) { const a = k / 8 * TAU; l.box(Math.sin(a) * 1.2, .15, Math.cos(a) * 1.2, .16, .02, .34, '#fff6c8', 'plain', 0, a); }
-      l.box(0, .16, .12, 1, .02, .2, '#c8305a'); for (const [x, h] of [[-.42, .42], [0, .6], [.42, .42]]) l.box(x, .16, .02 - h / 2, .18, .02, h, '#c8305a');
-    });
-    G.plateRing = mesh(plate, G.geo.hoop, soft('#ffd23d', .7), 0, .22, 0); G.plateRing.rotation.x = -Math.PI / 2;
-    // the waiter
-    const w = G.waiter = group(G.root); w.rotation.order = 'YXZ';
-    G.waiterTop = group(w, 0, .66, 0);
-    model(G.waiterTop, (b, l) => {
-      b.box(0, .34, 0, .58, .68, .34, '#181420', 'cloth'); b.box(0, .4, .18, .24, .5, .03, '#f4f4f8', 'cloth'); b.box(0, .62, .2, .22, .1, .04, '#d8344a'); b.box(0, -.08, -.2, .5, .45, .08, '#181420', 'cloth', -.3);
-      b.box(0, .96, 0, .46, .46, .42, '#f4f4f8'); l.box(0, 1, .22, .28, .05, .02, '#8a94b4'); b.box(0, 1.24, 0, .5, .12, .46, '#181420', 'cloth');
-      for (const s of [-1, 1]) { b.box(s * .38, .36, .06, .14, .5, .16, '#181420', 'cloth', -.5); b.box(s * .38, .16, .24, .18, .18, .18, '#ffffff'); }
-      b.box(.38, .2, .46, .7, .06, .7, '#cfd8ea', 'metal');
-    }, { cast: true });
-    G.waiterLegs = [-1, 1].map(s => { const g = group(w, s * .15, .68, 0); model(g, b => { b.box(0, -.33, 0, .18, .66, .2, '#181420', 'cloth'); b.box(0, -.64, .07, .2, .1, .34, '#0c0a12'); }, { cast: true }); return g; });
-    w.visible = false;
     // telegraphs: little pixel squares that lie on whatever the floor is doing
     const pool = (n, mat) => { const m = new THREE.InstancedMesh(G.geo.unit, mat, n); m.frustumCulled = false; m.userData.noShadow = true; m.count = 0; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); G.root.add(m); return { m, n: 0, max: n }; };
     const flatMat = (opacity, order) => own(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: opacity < 1, opacity, depthWrite: opacity >= 1 }));
     G.fill = pool(2200, flatMat(.6)); G.edge = pool(1500, flatMat(1)); G.ghost = pool(700, flatMat(.34));
-    G.blocks = pool(150, own(new THREE.MeshBasicMaterial({ color: '#ffffff' })));
+    G.blocks = pool(360, own(new THREE.MeshBasicMaterial({ color: '#ffffff' })));
     G.rifts = stamp(b => { b.box(0, 0, 0, 2.5, .03, 1.5, '#ffffff'); b.box(0, .002, 0, 1.5, .03, 2.5, '#ffffff'); b.box(0, .004, 0, 2.12, .03, 2.12, '#ffffff'); }, 8, G.root, true);
     G.worldRings = pool(4 * 28, own(new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false })));
+    // the great coins you ride, standing on edge (one unit across, so they can be any size): bright, to be seen
+    G.wheel = stamp(b => {
+      for (let k = 0; k < 4; k++) b.box(0, 0, 0, .26 + k * .004, .9, .4, '#e8a41e', 'plain', k * Math.PI / 4);
+      for (let k = 0; k < 16; k++) { const a = k / 16 * TAU; b.box(0, Math.cos(a) * .47, Math.sin(a) * .47, .34, .11, .21, k % 2 ? '#ffd23d' : '#fff2a0', 'plain', a); }
+      for (const s of [-1, 1]) { b.box(s * .15, 0, 0, .03, .5, .5, '#ffc83d', 'plain', .785); b.box(s * .17, .03, 0, .03, .1, .44, '#fff6c8'); for (const z of [-.16, 0, .16]) b.box(s * .17, .14, z, .03, z ? .18 : .26, .09, '#fff6c8'); b.box(s * .17, -.14, 0, .03, .1, .44, CRIMSON); }
+    }, NCOIN, G.root, true);
     G.coinMesh = stamp(b => { b.box(0, 0, 0, .66, .66, .18, '#ffd23d'); b.box(0, 0, 0, .86, .4, .14, '#e89a10'); b.box(0, 0, 0, .4, .86, .14, '#e89a10'); b.box(0, 0, 0, .28, .28, .24, '#fff6c8'); }, COINS, G.root, true);
     // the golden arrow over whatever can be hit
     const mark = G.mark = group(G.root);
@@ -703,74 +692,61 @@ export function createTitan(ctx) {
   /* =====================================================================================================
      RUNNING THE FIGHT (host)
      ===================================================================================================== */
-  const worldOf = q => q.peer === L.myPeer ? L.world : q.y > .015 && q.y < .3 ? 1 : 0;
+  const worldOf = q => q.peer === L.myPeer ? L.world : q.y > .015 && q.y < .3 || q.y > RIDE_H + .015 && q.y < RIDE_H + .3 ? 1 : 0;
   function gateHp(b) { return S.phase === 1 ? b.max * 2 / 3 : S.phase === 2 ? b.max / 3 : 1; }
   const talk = (key, who, text, color) => { if (!L.said[key]) { L.said[key] = 1; ctx.say?.(who, text, color); } };
   const NIB = '#7dff8a', HIM = VIOLET;
 
-  function takeSwings() {
-    if (ctx.swings) return ctx.swings() ?? [];
-    const me = ctx.me;                             // without swings() only this goblin's own attacks are known
-    return me.attackT >= 0 && me.dead <= 0 ? [{ peer: L.myPeer, x: me.x, y: me.y, z: me.z }] : [];
+  /* ---------- the ride (host) ---------- */
+  function rollOut() {
+    const list = crew(), q = list.find(q => q.alive);
+    if (!q) return false;
+    const bit = S.phase === 3 ? 1 - worldOf(q) : 0;                // the first jewel of Two Tables makes you Roll
+    S.coin = 1 + 16 * bit; S.ct = -WIND; S.riders = 0; L.ramAt = -9; L.trail = {}; L.ramBy = null;
+    return true;
   }
-
-  function hostSacks(b, dt, list, swings) {
-    const n = sackCount(), [px, pz] = plateAt(), th = thief(), worlds = S.phase === 3;
-    for (let i = 0; i < 4; i++) {
-      if (i >= n) { if (S.sacks[i]) S.sacks[i] = 0; continue; }
-      const v = S.sacks[i];
-      if (v >= 1 && v <= 4) {                                            // somebody is carrying it
-        const q = list[v - 1];
-        if (!q || !q.alive) { const at = L.carryAt[i] ?? homeAt(i); S.sacks[i] = lying(at[0], at[1]); L.lie[i] = 0; continue; }
-        L.carryAt[i] = [q.x, q.z];
-        if (swings.some(s => s.peer === q.peer)) {                       // swinging a weapon drops the loot
-          S.sacks[i] = lying(q.x, q.z); L.lie[i] = 0; L.noPick[q.peer] = L.clock + 1.3; continue;
+  function endRide() { S.coin = 0; S.ct = 0; S.riders = 0; }
+  function hostRide(b, list) {
+    for (let k = 0; k < list.length && k < 4; k++) {
+      const q = list[k], coin = riderCoin(k);
+      if (!q.alive) { if (coin >= 0) S.riders -= (coin + 1) * 8 ** k; continue; }
+      if (coin < 0) {                                              // walk into a coin and it takes you with it
+        if (S.ct < OUT * .5) continue;
+        for (let c = 0; c < coinCount(); c++) {
+          if (taken(c)) continue;
+          const at = coinAt(c, S.ct); if (Math.hypot(q.x - at.x, q.z - at.z) > 1.5 || at.up > 1.2) continue;
+          S.riders += (c + 1) * 8 ** k; tone(300, 900, .2, 'square', .14); break;
         }
-        const was = L.prev[q.peer], still = !was || Math.hypot(q.x - was[0], q.z - was[1]) < 2.2 * dt + .01;
-        const on = L.lock <= 0 && Math.hypot(q.x - px, q.z - pz) < 1.8 && (!worlds || worldOf(q) === plateWorld());
-        L.stand[i] = on ? (L.stand[i] ?? 0) + (still ? dt : dt * .25) : 0;
-        if (L.stand[i] >= .5) {
-          S.sacks[i] = -1; L.stand[i] = 0;
-          if (S.win > 0) S.win += 1.5; else if (S.open <= 0) S.open = .001;
-        }
-      } else if (v === 0 || v >= 1000) {                                 // lying about: walk into it to pick it up
-        if (th && th.i === i && th.running) continue;
-        const [x, z] = restingAt(i);
-        const k = list.findIndex((q, k) => q.alive && !S.sacks.includes(k + 1) && !(L.noPick[q.peer] > L.clock) && Math.hypot(q.x - x, q.z - z) < 1.15 && (!worlds || worldOf(q) === 1 - plateWorld()));
-        if (k >= 0) {
-          if (th && th.i === i) S.thief = 0;
-          S.sacks[i] = k + 1; L.carryAt[i] = [x, z]; L.stand[i] = 0;
-        } else if (v >= 1000 && S.phase === 2) {                          // treasure swallows what is left lying
-          L.lie[i] = (L.lie[i] ?? 0) + dt;
-          if (L.lie[i] > 5) { S.sacks[i] = 0; L.lie[i] = 0; ctx.floatText(x, surf(x, z) + 1.4, z, 'SANK!', '#ffd23d'); }
-        }
+        continue;
+      }
+      // how fast this rider has really been going over the last fifth of a second
+      const trail = L.trail[q.peer] ??= [];
+      trail.push([L.clock, q.x, q.z]); while (trail.length > 2 && L.clock - trail[1][0] > .2) trail.shift();
+      const [t0, x0, z0] = trail[0], fast = L.clock - t0 > .05 && Math.hypot(q.x - x0, q.z - z0) / (L.clock - t0) > 5.6;
+      const [jx, jz] = jewelSwing(S.ct);
+      if (fast && ramsOf() < need() && L.clock - L.ramAt > 1.1 && Math.hypot(q.x - jx, q.z - jz) < RAM_R && (S.phase !== 3 || worldOf(q) === bitOf())) {
+        L.ramAt = L.clock;
+        const rams = ramsOf() + 1, bit = S.phase === 3 ? 1 - bitOf() : 0;
+        S.coin = 1 + 2 * rams + 16 * bit;
       }
     }
-    // the thief: bonk him before he gets away
-    if (S.thief > 0) {
-      const t = thief();
-      if (!t) S.thief = 0;
-      else if (swings.some(s => Math.hypot(s.x - t.x, s.z - t.z) < 2)) {
-        S.sacks[t.i] = lying(t.x, t.z); L.lie[t.i] = 0; S.thief = 0;
-        ctx.floatText(t.x, surf(t.x, t.z) + 2, t.z, 'BONK!', '#ffe14d'); tone(600, 200, .2, 'square', .14);
-      } else if (t.gone) { S.sacks[t.i] = 0; S.thief = 0; ctx.floatText(t.x, surf(t.x, t.z) + 2, t.z, 'TAKEN BACK', '#d8b8ff'); }
+    if (ramsOf() >= need()) {                                      // right in the crown, a beat after the last clang
+      if (L.clock - L.ramAt > .35) { endRide(); if (S.move === ID.coins) S.move = 0; S.open = .001; }
+      return;
     }
-    for (const q of list) L.prev[q.peer] = [q.x, q.z];
+    if (S.ct > LIFE) { endRide(); if (S.move === ID.coins) { S.move = 0; S.t = 0; } L.cool = .8; }          // the coins topple over
   }
 
   function begin(b, key, list) {
     const alive = list.filter(q => q.alive);
     if (!alive.length) return false;
-    let thiefOf = -1;
-    if (key === 'thief') {
-      const free = [...Array(sackCount()).keys()].filter(i => S.sacks[i] === 0 || S.sacks[i] >= 1000);
-      if (S.thief > 0 || !free.length) return false;
-      thiefOf = free[(S.seq + S.seed) % free.length];
+    if (key === 'coins') {
+      if (coinsOut() || !rollOut()) return false;
+      S.seq = (S.seq + 1) % 1000; S.move = ID.coins; S.t = 0; S.hand = 0;
+      return true;
     }
     S.seq = (S.seq + 1) % 1000; S.move = ID[key]; S.t = 0;
-    // greed first: whoever carries gold is the one he reaches for
-    const carriers = alive.filter(q => S.sacks.includes(list.indexOf(q) + 1));
-    const a = key === 'grab' || key === 'both' ? carriers[S.seq % (carriers.length || 1)] ?? alive[S.seq % alive.length] : alive[S.seq % alive.length];
+    const a = alive[S.seq % alive.length];
     const other = alive.length > 1 ? alive[(alive.indexOf(a) + 1) % alive.length] : a;
     let [ax, az] = inside(a.x, a.z, 12.4), [bx, bz] = inside(other.x, other.z, 12.4);
     if (S.phase === 3) {
@@ -779,40 +755,39 @@ export function createTitan(ctx) {
     } else S.hand = 0;
     if (key === 'wall') { bx = clamp(ax + (S.seq % 2 ? 1 : -1) * (2.5 + (S.seq % 3)), -8, 8); bz = 0; }
     Object.assign(S, { ax: r1(ax), az: r1(az), bx: r1(bx), bz: r1(bz) });
-    if (key === 'thief') S.thief = Math.round(S.pt * 10) * 8 + thiefOf + 1;
     return true;
   }
 
   function startPhase(b, n) {
-    S.phase = n; S.trans = TR[n]; S.pt = 0; S.move = 0; S.t = 0; S.win = 0; S.open = 0; S.allow = 0; S.thief = 0; S.sideT = -1; S.chairs = 0;
-    S.sacks = [0, 0, 0, 0];
-    L.winOpen = false; L.lock = 3; L.cool = .8; L.side = SIDE[Math.min(2, n - 1)]; L.deck = []; L.deaths = 0; L.lie = []; L.stand = [];
+    S.phase = n; S.trans = TR[n]; S.pt = 0; S.move = 0; S.t = 0; S.win = 0; S.open = 0; S.allow = 0; S.coin = 0; S.ct = 0; S.riders = 0; S.sideT = -1; S.chairs = 0;
+    L.winOpen = false; L.cool = .8; L.side = SIDE[Math.min(2, n - 1)]; L.deck = []; L.deaths = 0;
     if (n === 2) soup();                            // a bowl each, before the floor goes under
   }
   function soup() { for (const q of ctx.party().slice(0, 4)) if (q.alive) ctx.drop?.(q.x, q.z, [40]); }
 
   function closeWindow() {
-    S.open = 0; S.win = 0; L.winOpen = false; S.wc = (S.wc + 1) % 60; S.sacks = S.sacks.map(v => v === -1 ? 0 : v);
-    L.lock = 6; L.cool = .9;
-    ctx.floatText(plateAt()[0], 3, plateAt()[1], 'HE TEARS FREE', '#d8b8ff'); tone(80, 320, .7, 'sawtooth', .2); ctx.shake(.4);
+    S.open = 0; S.win = 0; L.winOpen = false; S.wc = (S.wc + 1) % 60;
+    L.cool = .9; L.deck = L.deck.filter((k, n) => n || k !== 'coins');        // he hits back before he bowls again
+    ctx.floatText(jewelAt()[0], 3, jewelAt()[1], 'HE SNATCHES IT BACK', '#d8b8ff'); tone(80, 320, .7, 'sawtooth', .2); ctx.shake(.4);
   }
 
-  function hostTurn(b, dt, swings) {
+  function hostTurn(b, dt) {
     const list = crew();
     for (const q of list) { if (L.alive[q.peer] && !q.alive) L.deaths++; L.alive[q.peer] = q.alive; }
     if (S.trans) return;
     if (S.phase === 4) return hostMarch(b, dt, list);
-    L.lock = Math.max(0, L.lock - dt);
-    hostSacks(b, dt, list, swings);
-    // greed wins: the hand slams the plate, sticks, and the jewel is within reach
+    if (coinsOut()) hostRide(b, list);
+    // the jewel is in his own face: it falls, and it can be hit
     if (S.open >= 1 && !L.winOpen) {
       L.winOpen = true;
-      S.win = 6 + .5 * (goblins() - 1) + 1.5 * Math.max(0, S.sacks.filter(v => v === -1).length - 1) + (L.deaths >= 2 ? 1 : 0);
-      S.allow = .12;
+      S.win = 6 + .5 * (goblins() - 1) + (L.deaths >= 2 ? 1 : 0);
+      S.allow = ALLOW[goblins() - 1];
       begin(b, 'grab', list);
     }
     if (L.winOpen && S.win <= 0) closeWindow();
     const gated = b.hp <= gateHp(b) + .5, slam = S.open > 0 && !L.winOpen;
+    // once the coins are rolling he goes on attacking: the bowling is over, the ride is not
+    if (S.move === ID.coins && S.ct > OUT + .4) { S.move = 0; S.t = 0; L.cool = .5; }
     if (S.move && S.t >= MOVES[S.move].dur()) { S.move = 0; S.t = 0; L.cool = REST[tier()] + (L.deaths >= 2 ? .2 : 0); }
     const flying = S.sideT >= 0 && S.pt - S.sideT < warnOf('L') + 3.6;
     if (gated && !L.winOpen && !slam && S.open <= 0) {
@@ -872,14 +847,42 @@ export function createTitan(ctx) {
         ctx.floatText(me.x, me.y + 2.4, me.z, L.world ? 'HOLLOW' : 'EMBER', L.world ? '#c8a0ff' : '#ff9a4a');
       }
     } else L.world = 0;
-    const carrying = slot >= 0 && S.phase < 4 && S.sacks.includes(slot + 1), chair = S.phase === 4 && slot >= 0 && slot < 4 && S.open < 1 ? riderChair(slot) : -1;
-    // loot is heavy, and a marching chair is quick
-    const factor = chair >= 0 ? 1.6 : carrying ? .85 : 1, dx = me.x - L.px, dz = me.z - L.pz, step = Math.hypot(dx, dz);
-    if (factor !== 1 && step < 1.2 && !(me.dodgeT > 0)) {
-      let x = L.px + dx * factor, z = L.pz + dz * factor;
-      if (factor > 1) [x, z] = inside(x, z, RAD);
-      me.x = x; me.z = z;
+    const chair = S.phase === 4 && slot >= 0 && slot < 4 && S.open < 1 ? riderChair(slot) : -1;
+    // a marching chair is quick
+    const dx = me.x - L.px, dz = me.z - L.pz, step = Math.hypot(dx, dz);
+    if (chair >= 0 && step < 1.2 && !(me.dodgeT > 0)) [me.x, me.z] = inside(L.px + dx * 1.6, L.pz + dz * 1.6, RAD);
+    // on a coin: it goes where it is pointed, fast; the stick turns it, a Roll is a hop
+    const coin = S.phase < 4 && !S.trans ? riderCoin(slot) : -1;
+    if (coin >= 0) {
+      if (!L.riding) { const at = coinAt(coin, S.ct); L.riding = true; L.h = step > .002 ? Math.atan2(dx, dz) : at.face; L.v = 5; L.rx = me.x; L.rz = me.z; L.hop = 0; L.idle = 0; }
+      const held = step > .002 && step < 1.2 && !(me.dodgeT > 0);
+      L.idle = held ? 0 : L.idle + dt;        // a Roll alone is a hop, not steering
+      // let go of the stick and the coin goes back to rolling in its ring, well short of the jewel: a ram has to be aimed
+      let want = held ? Math.atan2(dx, dz) : null;
+      if (L.idle > .5) { const ox = L.rx, oz = L.rz - 3.5; want = Math.atan2(ox, oz) + Math.PI / 2 + clamp((Math.hypot(ox, oz) - 6.2) * .35, -1.2, 1.2); }
+      if (want !== null) { const d = want - L.h; L.h += clamp(Math.atan2(Math.sin(d), Math.cos(d)), -TURN * dt, TURN * dt); }
+      if (rolled && S.phase !== 3) L.hop = .5;            // in Two Tables the height says which table you are at
+      L.hop = Math.max(0, L.hop - dt);
+      L.v = Math.min(TOP, L.v + 7 * dt);
+      L.rx += Math.sin(L.h) * L.v * dt; L.rz += Math.cos(L.h) * L.v * dt;
+      // off the rim like a marble, and off the jewel like a bell
+      const bounce = (cx, cz, r, inward) => {
+        const ox = L.rx - cx, oz = L.rz - cz, d = Math.hypot(ox, oz);
+        if (inward ? d <= r : d >= r || d < .01) return false;
+        const nx = ox / d * (inward ? -1 : 1), nz = oz / d * (inward ? -1 : 1), hx = Math.sin(L.h), hz = Math.cos(L.h), into = hx * nx + hz * nz;
+        L.rx = cx + ox / d * r; L.rz = cz + oz / d * r;
+        if (into < 0) L.h = Math.atan2(hx - 2 * into * nx, hz - 2 * into * nz);
+        return true;
+      };
+      bounce(0, CZ, RAD - .7, true);
+      const [jx, jz] = jewelSwing(S.ct);
+      if (S.ct > 0 && (S.phase !== 3 || L.world === bitOf()) && bounce(jx, jz, RAM_R - .35, false)) { L.v = 7; ctx.shake(.3); }
+      me.x = L.rx; me.z = L.rz; me.kx = 0; me.kz = 0; me.face = L.h;
+      me.y = surf(me.x, me.z) + RIDE_H + Math.sin((1 - L.hop / .5) * Math.PI) * (L.hop > 0 ? 1.3 : 0) + (S.phase === 3 && L.world ? .03 : 0); me.vy = 18 * dt;
+      L.px = me.x; L.pz = me.z; L.lifted = true; L.still = 0; L.sink = 0; L.buried = false;
+      return;
     }
+    if (L.riding) { L.riding = false; me.y = surf(me.x, me.z); me.vy = 0; }
     // the gold: stand still and it has you
     const f = flood(), calm = S.trans || S.win > 0 || S.open > 0 || b.intro > 0;
     if (L.buried) {
@@ -928,6 +931,7 @@ export function createTitan(ctx) {
       if (h.k === 'seg' && !h.from) { const s = Math.sin(h.dir), c = Math.cos(h.dir), v = dx * c - dz * s, side = v < 0 ? -1 : 1; dx = c * side; dz = -s * side; }
       const d = Math.hypot(dx, dz);
       strike(h.src, h.dmg, d > .05 ? dx / d : 0, d > .05 ? dz / d : 1, h.knock);
+      if (L.riding) { L.v = 1.5; ctx.floatText(me.x, me.y + 2.4, me.z, 'SPIN OUT!', '#ffffff'); tone(700, 120, .4, 'sawtooth', .14); }
       if (h.lava) ctx.status?.('burn', { dur: 2 });
       ctx.fx?.sparks?.(me.x, me.y + .9, me.z, ['#ffffff', h.world === 1 ? VIOLET : LAVA], 18, 10, 4);
     }
@@ -1060,63 +1064,63 @@ export function createTitan(ctx) {
   }
   let b0 = true;                                   // false while nothing should be drawn on the floor
 
-  function drawSacks(list) {
-    const d = G.dummy, th = thief(), n = sackCount(), live = S.phase < 4 && !S.trans;
-    let count = 0;
-    for (let i = 0; i < n; i++) {
-      const v = S.sacks[i];
-      let x, y, z, s = 1, tint = '#ffffff', lean = 0;
-      if (!live) break;
-      if (v >= 1 && v <= 4) {
-        const q = list[v - 1]; if (!q) continue;
-        x = q.x; z = q.z; y = (q.peer === L.myPeer ? ctx.me.y : q.y) + 1.5 + Math.abs(Math.sin(L.clock * 8)) * .08; s = .78;
-      } else if (v === -1) {
-        const [px, pz] = plateAt(), o = [[-.75, .5], [.75, .5], [-.55, -.6], [.55, -.6]][i];
-        x = px + o[0]; z = pz + o[1]; y = surf(x, z) + .16; s = .8;
-      } else {
-        [x, z] = restingAt(i);
-        if (th && th.i === i && th.running) { x = th.x + Math.sin(th.face) * .4; z = th.z + Math.cos(th.face) * .4; y = surf(x, z) + 1.12; s = .7; lean = .2; }
-        else y = surf(x, z) + .02;
-        const away = S.phase === 3 && L.world !== 1 - plateWorld();
-        if (away) { s *= .62; tint = '#7a60b0'; }
-        // a sparkle over every sack you can take, and its table's colour under it
-        if (!lean) {
-          const c = S.phase === 3 ? (plateWorld() ? '#ff8a3a' : '#c890ff') : '#ffd23d';
-          arcDots(away ? G.ghost : G.edge, x, z, .95 + Math.sin(L.clock * 4 + i) * .07, 0, TAU, .5, .17, c, .02);
-          if (!away) for (let k = 0; k < 3; k++) { const u = (L.clock * .7 + k / 3 + i * .17) % 1; dot(G.blocks, x + Math.sin(k * 2.1 + i) * .5, y + 1.3 + u * 1.4, z + Math.cos(k * 2.1) * .3, .12 * (1 - u), .24 * (1 - u), .12 * (1 - u), '#fff6c8'); }
-        }
-      }
-      d.position.set(x, y, z); d.rotation.set(lean, Math.sin(i * 2.2) * .4, Math.sin(L.clock * 3 + i) * .04); d.scale.setScalar(s); d.updateMatrix();
-      G.sack.setMatrixAt(count, d.matrix); G.sackGold.setMatrixAt(count, d.matrix); G.sack.setColorAt(count, col(tint)); G.sackGold.setColorAt(count, col(tint)); count++;
+  const WORLD_HUE = ['#ff8a2a', '#b06bff'];
+  // the coins, the goblins on them, and the jewel hanging there to be hit
+  function drawRide(dt, list) {
+    const me = ctx.me, d = G.dummy, out = coinsOut() && S.phase < 4 && !S.trans;
+    let n = 0;
+    G.gem.scale.setScalar(1);
+    if (!out) { G.wheel.count = 0; return; }
+    const wheel = (x, y, z, face, size, roll) => { if (n >= NCOIN) return; d.position.set(x, y, z); d.rotation.set(roll, face, 0, 'YXZ'); d.scale.setScalar(size); d.updateMatrix(); G.wheel.setMatrixAt(n++, d.matrix); };
+    const ridden = {};
+    list.forEach((q, slot) => {
+      const c = riderCoin(slot); if (c < 0 || !q.alive) return;
+      ridden[c] = 1;
+      const mine = q.peer === L.myPeer, x = mine ? me.x : q.x, y = mine ? me.y : q.y, z = mine ? me.z : q.z, face = mine ? L.h ?? me.face : L.faces[q.peer] ?? 0;
+      wheel(x, y - RIDE_H * .5, z, face, RIDE_H * 1.02, L.clock * 14);
+      if (Math.random() < dt * 30) ctx.emit(x - Math.sin(face) * .8, y - RIDE_H + .2, z - Math.cos(face) * .8, ['#ffd23d', '#fff6c8'], { n: 2, speed: 2, up: 2, g: 6, life: .35, size: .18 });
+      if (mine) { const fx = Math.sin(face), fz = Math.cos(face); for (let k = 1; k <= 4; k++) square(G.edge, x + fx * (1 + k * .8), z + fz * (1 + k * .8), .3 - k * .04, '#ffffff', .03, face + .785); }
+    });
+    for (let c = 0; c < coinCount(); c++) {
+      if (ridden[c] || taken(c)) continue;
+      const at = coinAt(c, S.ct), floor = surf(at.x, at.z), gone = ramp(S.ct, LIFE - 1.5, LIFE);
+      wheel(at.x, floor + .9 * (1 - gone * .7) + at.up, at.z, at.face, 1.8, at.waiting ? L.clock * 3 : S.ct * 5);
+      arcDots(G.edge, at.x, at.z, 1.3 + Math.sin(L.clock * 6 + c) * .08, 0, TAU, .45, .22, '#ffe14d', .02);
+      if (S.ct > 0 && riderCoin(L.slot) < 0) { const y = floor + 2.7 + Math.abs(Math.sin(L.clock * 5 + c)) * .35; for (let k = -2; k <= 2; k++) dot(G.blocks, at.x + k * .22, y + Math.abs(k) * .2, at.z + k * .001, .22, .2, .16, '#ffe14d'); }
     }
-    for (const m of [G.sack, G.sackGold]) { m.count = count; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
-    // the plate
-    const [px, pz] = plateAt(), show = S.phase < 4 && !(S.trans && S.trans < TR[S.phase] - .2);
-    G.plate.visible = show;
-    if (show) {
-      const away = S.phase === 3 && L.world !== plateWorld(), locked = L.clock < (L.lockShown ?? 0);
-      G.plate.position.set(px, surf(px, pz) + .02 - (away ? .03 : 0), pz);
-      G.plate.scale.set(away ? .72 : 1, 1, away ? .72 : 1);
-      const carried = S.sacks.some(v => v >= 1 && v <= 4);
-      G.plateRing.scale.setScalar(1.9 + (carried && S.open <= 0 ? (L.clock * 1.6 % 1) * .6 : 0));
-      G.plateRing.material.opacity = locked || S.open > 0 ? .15 : carried ? .95 : .45;
-      G.plateRing.material.color.set(S.phase === 3 ? plateWorld() ? '#c890ff' : '#ff8a3a' : '#ffd23d');
-      if (S.phase === 3 && away) arcDots(G.ghost, px, pz, 2, 0, TAU, .55, .24, plateWorld() ? '#c890ff' : '#ff8a3a');
-      if (carried && S.open <= 0 && !away && !locked) {     // show the carrier where to go
-        for (let k = 0; k < 4; k++) { const a = k * TAU / 4 + .785, r = 2.6 - (L.clock * 2 % 1) * .7; square(G.edge, px + Math.sin(a) * r, pz + Math.cos(a) * r, .34, '#ffe14d', .06, a); square(G.edge, px + Math.sin(a) * (r + .42), pz + Math.cos(a) * (r + .42), .22, '#ffe14d', .06, a); }
-      }
+    G.wheel.count = n; G.wheel.instanceMatrix.needsUpdate = true;
+    // the jewel: low on its chain, ringed in the colour that counts; knocked up into his face by every ram
+    const two = S.phase === 3, hue = two ? WORLD_HUE[bitOf()] : '#ffd23d', away = two && L.world !== bitOf();
+    const [jx, jz] = jewelSwing(S.ct), down = ramp(S.ct, -WIND, .5), since = L.clock - (L.bellAt ?? -9), kicked = since < 1 ? Math.sin(since * Math.PI) : 0;
+    const x = lerp(jx, 0, kicked * .7), z = lerp(jz, -11, kicked), y = lerp(10, surf(jx, jz) + 1.7, down) + kicked * 6;
+    G.pendant.position.set(x, y, z); G.cur.gem = { x, y, z };
+    G.gem.rotation.set(0, L.clock * (1.5 + kicked * 20), Math.sin(L.clock * 4) * .12); G.gem.scale.setScalar(away ? 1.1 : 1.6);
+    const beat = Math.sin(L.clock * 8) * .15;
+    arcDots(away ? G.ghost : G.edge, jx, jz, RAM_R + beat, 0, TAU, .45, .36, away ? hue : '#ffffff', .03);
+    arcDots(away ? G.ghost : G.edge, jx, jz, RAM_R - .55 + beat, 0, TAU, .45, .26, hue, .04);
+    for (let k = 0; k < 10; k++) { const a = k / 10 * TAU + L.clock * 4; dot(G.blocks, x + Math.sin(a) * 2, y + Math.sin(a * 2 + L.clock * 6) * .4, z + Math.cos(a) * 2, .3, .3, .3, k % 2 ? '#ffffff' : hue, a); }
+    for (let k = 0; k < need(); k++) dot(G.blocks, x + (k - (need() - 1) / 2) * .8, y + 2.9, z, .5, .5, .2, k < ramsOf() ? '#5cff8a' : '#3a2a44');        // rams so far
+    for (let k = 0; k < 3; k++) { const u = (L.clock * 1.3 + k / 3) % 1; for (let s = -2; s <= 2; s++) square(G.ghost, jx + s * .34, jz + 6 - u * 3 + Math.abs(s) * .3, .34, hue, .02); }
+    if (away && riderCoin(L.slot) >= 0 && !(flaring() && S.hand === bitOf())) {                        // chevrons over your own head: Roll to its table
+      const y2 = me.y + 2.4 + Math.abs(Math.sin(L.clock * 7)) * .2;
+      for (let s = -2; s <= 2; s++) for (const lift of [0, .75]) dot(G.blocks, me.x + s * .36, y2 + lift + Math.abs(s) * .3, me.z + s * .001, .36, .28, .2, hue);
     }
-    // the waiter
-    const t = live ? th : null;
-    G.waiter.visible = !!t && !t.gone;
-    if (t && !t.gone) {
-      G.waiter.position.set(t.x + (t.running ? 0 : .9), surf(t.x, t.z) + (t.running ? Math.abs(Math.sin(t.u * 14)) * .14 : 0), t.z);
-      G.waiter.rotation.set(0, t.running ? t.face : -.9, 0);
-      G.waiterTop.rotation.x = t.running ? .22 : Math.sin(clamp(t.u / BOW, 0, 1) * Math.PI) * .9;
-      G.waiterLegs.forEach((g, k) => g.rotation.x = t.running ? Math.sin(t.u * 14 + k * Math.PI) * .8 : 0);
-      G.waiter.scale.setScalar(1.35);
-      arcDots(G.edge, t.x + (t.running ? 0 : .9), t.z, .8, 0, TAU, .42, .18, '#ffffff', .03);
+  }
+  // what every device hears and sees of the ride
+  function rideCues() {
+    const out = coinsOut(), rams = out ? ramsOf() : 0, mine = riderCoin(L.slot) >= 0;
+    if (out && !L.wasOut) {
+      tone(90, 240, .7, 'square', .14); tone(1200, 1800, .25, 'triangle', .1, .2);
+      ctx.callout?.('HOP ON!'); talk('ride', 'Nib', 'His own coins! Hop on one and RAM THE JEWEL!', NIB); if (S.phase === 3) talk('ride3', 'Nib', 'Roll flips the coin too! Match the jewel\'s colour!', NIB);
     }
+    if (mine && !L.wasMine) { ctx.floatText(ctx.me.x, ctx.me.y + 2.6, ctx.me.z, 'WHEEE!', '#ffe14d'); tone(400, 1200, .3, 'square', .12); }
+    if (rams > (L.wasRams ?? 0)) {
+      const [x, z] = jewelSwing(S.ct), y = surf(x, z), f = 330 * Math.pow(1.26, rams);
+      L.bellAt = L.clock; tone(f, f * .5, .6, 'square', .18); tone(f * 2, f, .9, 'triangle', .14); tone(70, 35, .5, 'sawtooth', .2); ctx.shake(.6 + rams * .12);
+      ctx.floatText(x, y + 4.6, z, rams >= need() ? 'SMASH!' : `CLANG! ${rams}/${need()}`, '#ffe14d');
+      ctx.ring(x, y + .1, z, '#ffffff', 4 + rams, .3); ctx.emit(x, y + 1.6, z, ['#ffffff', '#ffd23d', '#ff3a7a'], { n: 50, speed: 11, up: 7, size: .32 }); ctx.fx?.shock?.(x, y + 1.6, z, '#ffe14d', 3);
+    }
+    L.wasOut = out; L.wasRams = out ? rams : (S.open > 0 ? L.wasRams : 0); L.wasMine = mine;
   }
 
   /* ---------- the chairs: hanging from him, then marching home ---------- */
@@ -1136,7 +1140,7 @@ export function createTitan(ctx) {
   function drawChairs(b, list) {
     const t = L.clock, cp = G.crown.position, links = G.d2;
     let nl = 0;
-    const link = (x, y, z, rx, ry, rz, s, hex) => { if (nl >= 170) return; links.position.set(x, y, z); links.rotation.set(rx, ry, rz); links.scale.setScalar(s); links.updateMatrix(); G.links.setMatrixAt(nl, links.matrix); G.links.setColorAt(nl, col(hex)); nl++; };
+    const link = (x, y, z, rx, ry, rz, s, hex) => { if (nl >= 230) return; links.position.set(x, y, z); links.rotation.set(rx, ry, rz); links.scale.setScalar(s); links.updateMatrix(); G.links.setMatrixAt(nl, links.matrix); G.links.setColorAt(nl, col(hex)); nl++; };
     const loose = S.phase === 4 || b.dead > 0;
     const riders = {};
     if (S.phase === 4 && S.open < 1) for (let slot = 0; slot < 4; slot++) { const c = riderChair(slot), q = list[slot]; if (c >= 0 && q && q.alive) riders[c] = q; }
@@ -1245,7 +1249,15 @@ export function createTitan(ctx) {
         for (const h of P.hands) { const s = h.x < 0 ? -1 : 1; reach(h, s * 12, 11, -15, up * (1 - back)); reach(h, s * 10, 1.4, -13, down * (1 - back)); h.curl = lerp(h.curl, 1.2, up); }
         P.erupt = up * (1 - back); P.glare = .2 + up * .5;
       }
-      if (key === 'thief') { const h = P.hands[side], k = Math.sin(clamp(mt / 1.4, 0, 1) * Math.PI), th = thief(); if (th) reach(h, th.x * .6, 5, th.z * .5 - 7, k); h.curl = lerp(h.curl, .1, k); }
+      if (key === 'coins') {                                  // he hefts them up and bowls them out
+        const lift = ramp(mt, 0, .7), fling = ramp(mt, WIND - .15, WIND + .25), back = ramp(mt, WIND + .7, WIND + 1.5);
+        for (const h of P.hands) {
+          const s = h.x < 0 ? -1 : 1;
+          reach(h, s * 6, 8, -13, lift * (1 - fling)); reach(h, s * 5.5, 1.4, -8.8, fling * (1 - back));
+          h.curl = lerp(h.curl, .2, lift * (1 - back)); h.pitch = lerp(h.pitch, -.6 + fling, lift * (1 - back));
+        }
+        P.lookX = 0; P.lookZ = 6; P.angry = lift; P.glare = .5;
+      }
       if (key === 'wall') {
         const w = warnOf('H'), up = ramp(mt, 0, w), down = clamp((mt - w + .18) / .18, 0, 1) ** 2, back = ramp(mt, w + .6, w + 1.3);
         for (const h of P.hands) { const s = h.x < 0 ? -1 : 1; reach(h, s * 9, 10, -12, up * (1 - back)); reach(h, clamp(S.bx + s * 6, -12, 12), .9, -10.5, down * (1 - back)); h.curl = lerp(h.curl, 1.3, up * (1 - back)); h.yaw = lerp(h.yaw, 0, up); }
@@ -1257,15 +1269,16 @@ export function createTitan(ctx) {
         for (const h of P.hands) { const s = h.x < 0 ? -1 : 1; reach(h, s * 14, 13, -16, k); h.curl = lerp(h.curl, -.2, k); h.pitch = lerp(h.pitch, -1, k); }
       }
     }
-    // the slam and the window: greed wins, and he cannot lift his hand
+    // his own jewel in his face: hands limp, crown knocked askew, and the jewel lying where you can reach it
     if (S.phase < 4 && S.open > 0) {
-      const [px, pz] = plateAt(), h = P.hands[px < 0 ? 0 : 1], k = ease(S.open), y = surf(px, pz);
-      const tug = S.win > 0 ? Math.sin(t * 9) * .09 : 0;
-      h.x = lerp(h.x, px + (px < 0 ? -.3 : .3), k); h.z = lerp(h.z, pz - 3, k); h.y = lerp(h.y, y + 1.15 + tug, k) + Math.sin(S.open * Math.PI) * 7;
-      h.pitch = lerp(h.pitch, .05, k); h.yaw = lerp(h.yaw, 0, k); h.curl = lerp(h.curl, .75, k); h.drum = 0; h.size = 1;
-      const [jx, jz] = jewelAt();
-      P.gem.x = lerp(P.gem.x, jx, k); P.gem.y = lerp(P.gem.y, y + 2.25, k); P.gem.z = lerp(P.gem.z, jz - .2, k);
-      P.lean += .11 * k; P.crown.y -= .9 * k; P.tiltX += .1 * k; P.narrow = .45 + Math.abs(Math.sin(t * 5)) * .2; P.lookX = px; P.lookZ = pz; P.stuck = k;
+      const [jx, jz] = jewelAt(), k = ease(S.open), y = surf(jx, jz), tug = S.win > 0 ? Math.sin(t * 9) * .1 : 0;
+      for (const h of P.hands) {
+        const s = h.x < 0 ? -1 : 1;
+        reach(h, s * 10.5, 1 + surf(s * 10.5, -8.5), -10.5, k); h.pitch = lerp(h.pitch, .1, k); h.yaw = lerp(h.yaw, -s * .7, k); h.curl = lerp(h.curl, .1, k); h.drum = 0;
+      }
+      P.gem.x = lerp(0, jx, k); P.gem.y = lerp(8, y + 2.05 + tug, k) + Math.sin(k * Math.PI) * 3; P.gem.z = lerp(-11, jz - .2, k);
+      P.lean += .12 * k + Math.sin(t * 2.3) * .03 * k; P.crown.y -= 1.1 * k; P.tiltX += .11 * k; P.tiltZ += Math.sin(t * 3.1) * .09 * k;
+      P.narrow = .3 + Math.abs(Math.sin(t * 11)) * .3; P.lookX = Math.sin(t * 4) * 12; P.lookZ = 6; P.stuck = k;
     }
     if (S.phase === 4) {
       const k = S.trans ? ramp(TR[4] - S.trans, .2, 2.6) : 1, hit = S.open >= 1;
@@ -1373,17 +1386,21 @@ export function createTitan(ctx) {
   function setWeak(b) {
     const tg = b.target, live = !b.dead && !(b.intro > 0) && !S.trans;
     const open = live && (S.phase < 4 ? S.win > 0 : S.open >= 1 && L.sinceRam > .7);
-    if (!open) { tg.visible = false; tg.x = 0; tg.y = -60; tg.z = BZ; tg.r = .1; G.mark.visible = false; L.weakOn = false; flashGem(false); return; }
+    if (!open) {
+      G.mark.visible = false; L.weakOn = false;
+      flashGem(false);
+      tg.visible = false; tg.x = 0; tg.y = -60; tg.z = BZ; tg.r = .1;
+      return;
+    }
     const [x, z] = S.phase === 4 ? JEWEL_DOWN : jewelAt(), y = surf(x, z);
     tg.visible = true; tg.x = x; tg.y = y; tg.z = z; tg.r = 1.7; tg.height = 3;
     if (!L.weakOn) {
       L.weakOn = true; tone(880, 1320, .12, 'triangle', .12); tone(1175, 1760, .14, 'triangle', .12, .1);
       ctx.floatText(x, y + 4.4, z, 'HIT IT!', '#ffe14d');
-      talk('jewel', 'Nib', 'His hand is stuck! Bonk the crown jewel!', NIB);
+      talk('jewel', 'Nib', 'He smacked himself silly! Bonk the fallen jewel!', NIB);
     }
     G.mark.visible = true; G.mark.position.set(x, y, z);
-    if (tg.flashT > (L.flashT ?? 0) + .02) L.flashEnd = L.clock + .09;
-    L.flashT = tg.flashT;
+    if (tg.flashT > 0 && L.flashEnd < L.clock) L.flashEnd = L.clock + .09;
     const hurt = L.clock < (L.flashEnd ?? 0);
     G.markArrow.position.y = 4.4 + Math.abs(Math.sin(L.clock * 5)) * .6; G.markArrow.rotation.y = Math.sin(L.clock * 2) * .5; G.markArrow.scale.setScalar(hurt ? .95 : .66);
     G.markRing.scale.setScalar(tg.r * (hurt ? 1.14 : 1 + Math.sin(L.clock * 7) * .06)); G.markFill.scale.setScalar(tg.r);
@@ -1407,7 +1424,6 @@ export function createTitan(ctx) {
       if (move === 'spikes' || move === 'both') for (let k = 0; k < 6; k++) tone(520 + k * 110, 520 + k * 110, .08, 'triangle', .09, k * .12);
       if (move === 'gaze') tone(90, 1400, 1.2, 'sine', .16);
       if (move === 'eruption') tone(50, 130, 1.1, 'sawtooth', .18);
-      if (move === 'thief') { tone(900, 1200, .1, 'square', .08); tone(1200, 900, .1, 'square', .08, .14); talk('thief', 'Nib', 'A waiter is taking a sack back! Bonk him!', NIB); }
       if (move === 'wall') { tone(300, 70, 1.3, 'square', .14); if (S.hand === L.world) ctx.callout?.('THE DOOR, OR ROLL!'); }
       if (move === 'nobody') { ctx.callout?.(S.hand === L.world ? 'NOBODY EATS! ROLL!' : 'NOBODY EATS! STAY PUT!'); for (let k = 0; k < 4; k++) tone(180 + k * 70, 160 + k * 70, .3, 'sawtooth', .18, k * .38); }
     }
@@ -1415,7 +1431,7 @@ export function createTitan(ctx) {
     const move = MOVES[S.move].key, t = S.t, prev = L.cueT; L.cueT = t;
     const at = v => prev < v && t >= v;
     const w = move === 'nobody' ? WARN.B[0] : move === 'gaze' || move === 'scythe' || move === 'wall' ? warnOf('H') : move === 'grab' ? Math.max(warnOf('M'), 1) : warnOf('M');
-    if (move === 'thief' || !at(w)) return;
+    if (move === 'coins' || !at(w)) return;
     if (move === 'grab' || move === 'both') for (const [x, z] of [[S.ax, S.az], ...(second() ? [[S.bx, S.bz]] : [])]) { const y = surf(x, z); ctx.shake(.45); ctx.ring(x, y + .05, z, '#ffffff', 3.6, .35); ctx.emit(x, y + .3, z, ['#ffd23d', '#c8a0ff', '#fff'], { n: 34, speed: 8, up: 5, size: .28 }); ctx.fx?.shock?.(x, y + .5, z, '#c8a0ff', 3); tone(90, 28, .45, 'sawtooth', .22); }
     if (move === 'scythe') { tone(1500, 90, .7, 'sawtooth', .18); ctx.shake(.25); }
     if (move === 'eruption') { ctx.shake(.6); tone(70, 30, 1.2, 'sawtooth', .24); for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; ctx.emit(Math.sin(a) * 15, 0, CZ + Math.cos(a) * 15, ['#ff5a1f', '#ffd23d'], { n: 6, speed: 3, up: 11, size: .34 }); } }
@@ -1508,13 +1524,14 @@ export function createTitan(ctx) {
     const intro = b.intro > 0, dead = b.dead > 0;
     const list = crew();
     L.myPeer = ctx.party()[0]?.peer;
+    L.slot = list.findIndex(q => q.peer === L.myPeer);
     for (const q of list) {                       // which way the others are walking, for the chairs they ride
       const was = L.seenAt[q.peer];
       if (was && Math.hypot(q.x - was[0], q.z - was[1]) > .02) { L.faces[q.peer] = Math.atan2(q.x - was[0], q.z - was[1]); L.seenAt[q.peer] = [q.x, q.z]; }
       else if (!was) L.seenAt[q.peer] = [q.x, q.z];
     }
     if (isHost && !L.wasHost) {                   // taking over mid-fight: pick up where the state says we are
-      L.cool = .8; L.winOpen = S.open >= 1 && S.phase < 4; L.side = SIDE[tier()]; L.lock = 0; L.alive = {}; L.prev = {}; L.stand = []; L.lie = [];
+      L.cool = .8; L.winOpen = S.open >= 1 && S.phase < 4; L.side = SIDE[tier()]; L.alive = {};
     }
     L.wasHost = isHost;
     const was = S.win;
@@ -1522,22 +1539,22 @@ export function createTitan(ctx) {
       S.pt = Math.min(999, S.pt + dt);
       if (S.trans) S.trans = Math.max(0, S.trans - dt);
       if (S.move) S.t += dt * pace();
+      if (S.coin) S.ct += dt;
       if (S.phase < 4) {
         if (S.win > 0) S.win = Math.max(0, S.win - dt);
         else if (S.open > 0 && S.open < 1) S.open = Math.min(1, S.open + dt / .7);
       }
-      const swings = takeSwings();
-      if (isHost) hostTurn(b, dt, swings);
+      if (isHost) hostTurn(b, dt);
     }
     // what follows is the same on every device, worked out from the state
-    if (was > 0 && S.win <= 0 && S.phase < 4) L.lockShown = L.clock + 6;
-    if (S.phase < 4 && S.open >= 1 && !L.slammed) {
+    if (was > 0 && S.win <= 0 && S.phase < 4) L.lockShown = L.clock + 2.5;
+    if (S.phase < 4 && S.open >= .5 && !L.slammed) {          // the jewel lands on the floor
       L.slammed = true;
-      const [x, z] = plateAt(), y = surf(x, z);
-      ctx.shake(.9); ctx.ring(x, y + .05, z, '#ffffff', 5, .35); ctx.ring(x, y + .05, z, GOLD, 8, .55); ctx.emit(x, y + .4, z, ['#ffd23d', '#fff6c8', '#c8881c'], { n: 60, speed: 9, up: 7, size: .3 }); ctx.fx?.shock?.(x, y + .6, z, '#ffd23d', 3.6); tone(80, 30, .6, 'sawtooth', .26); tone(1000, 2000, .25, 'square', .1, .1);
-      ctx.callout?.('GREED WINS!');
+      const [x, z] = jewelAt(), y = surf(x, z);
+      ctx.shake(.9); ctx.flash?.('#fff0a0'); ctx.ring(x, y + .05, z, '#ffffff', 5, .35); ctx.ring(x, y + .05, z, GOLD, 8, .55); ctx.emit(x, y + .4, z, ['#ffd23d', '#fff6c8', '#ff3a7a'], { n: 60, speed: 9, up: 7, size: .3 }); ctx.emit(0, 9, -10, [GOLD, '#fff', '#ff3a7a'], { n: 80, speed: 11, up: 6, size: .34 }); ctx.fx?.shock?.(x, y + .6, z, '#ffd23d', 3.6); tone(80, 30, .6, 'sawtooth', .26); tone(1600, 90, .7, 'square', .16);
+      ctx.callout?.('RIGHT IN THE CROWN!');
     }
-    if (S.open < .5) L.slammed = false;
+    if (!(S.open > 0)) L.slammed = false;
     if (S.phase === 4 && S.open >= 1) {
       if (L.sinceRam === 0) {
         ctx.callout?.('CRACK!'); ctx.shake(1.3); ctx.flash?.('#fff0a0'); tone(1600, 100, .6, 'square', .2); tone(70, 25, 1.2, 'sawtooth', .28); ctx.ring(RAM[0], .2, RAM[1], '#ffffff', 5, .3); ctx.emit(RAM[0], 1.4, RAM[1], [GOLD, '#fff', '#ff3a7a'], { n: 90, speed: 11, up: 9, size: .34 }); ctx.fx?.shock?.(0, 2, RAM[1], '#ffd23d', 2.6);
@@ -1553,13 +1570,14 @@ export function createTitan(ctx) {
     if (intro) glow = entrance(b, dt);
     else if (dead) {
       b.x = 0; b.z = CZ + 1;
-      if (!L.dead) { L.dead = true; S.move = 0; S.trans = 0; S.win = 0; S.sideT = -1; G.mark.visible = false; L.buried = false; L.sink = 0; if (L.lifted) { ctx.me.y = 0; ctx.me.vy = 0; L.lifted = false; } S.phase = 4; S.open = 1; L.sinceRam = 9; G.snap = false; }
+      if (!L.dead) { L.dead = true; S.move = 0; S.trans = 0; S.win = 0; S.coin = 0; S.riders = 0; S.sideT = -1; G.mark.visible = false; L.buried = false; L.sink = 0; if (L.lifted) { ctx.me.y = 0; ctx.me.vy = 0; L.lifted = false; } S.phase = 4; S.open = 1; L.sinceRam = 9; G.snap = false; }
       deathScene(b, dt);
     } else {
       applyPose(posing(b), b, dt);
       localGoblin(b, dt);
       judge(dt);
       cues(b);
+      rideCues();
       transition(b, isHost);
     }
     const me = ctx.me;
@@ -1571,8 +1589,7 @@ export function createTitan(ctx) {
     if (G.tide.visible) shapeTide(f);
     scenery(dt, b, glow);
     drawDangers();
-    drawSacks(intro || dead ? [] : list);
-    if (intro || dead) G.plate.visible = G.waiter.visible = false;
+    if (!intro && !dead) drawRide(dt, list); else { G.gem.scale.setScalar(1); G.wheel.count = 0; }
     drawChairs(b, list);
     drawBeams();
     // who stands at which table
@@ -1616,8 +1633,8 @@ export function createTitan(ctx) {
     reset();
     S.seed = 1 + Math.abs((b.aspect ?? 0) * 17 + Math.round(b.max ?? 0)) % 97;
     Object.assign(L, {
-      clock: 0, myPeer: ctx.party()[0]?.peer, wasHost: ctx.isHost(), said: {}, cool: 1.2, side: SIDE[0], lock: 2, deck: [], deaths: 0, alive: {}, prev: {}, stand: [], lie: [], noPick: {}, carryAt: [], winOpen: false,
-      world: 0, dodge: 0, wasDead: false, sink: 0, still: 0, buried: false, choke: 0, lifted: false, px: ctx.me.x, pz: ctx.me.z, hit: new Set(), srcAt: {}, sinceRam: 0, weakOn: false, flashT: 0, flashEnd: 0,
+      clock: 0, myPeer: ctx.party()[0]?.peer, wasHost: ctx.isHost(), said: {}, cool: 1, side: SIDE[0], deck: [], deaths: 0, alive: {}, winOpen: false,
+      world: 0, dodge: 0, wasDead: false, sink: 0, still: 0, buried: false, choke: 0, lifted: false, riding: false, h: 0, v: 0, rx: 0, rz: 0, hop: 0, slot: 0, trail: {}, ramAt: -9, bellAt: -9, wasOut: false, wasRams: 0, wasMine: false, px: ctx.me.x, pz: ctx.me.z, hit: new Set(), srcAt: {}, sinceRam: 0, weakOn: false, flashT: 0, flashEnd: 0,
       cueKey: '', cueT: 0, transAt: 99, slammed: false, lockShown: 0, deadT: 0, deadChairs: null, dead: false, ember: 0, faces: {}, seenAt: {}, tall: false, wide: false
     });
     G.me = { y: ctx.me.y, vy: ctx.me.vy };
@@ -1638,11 +1655,11 @@ export function createTitan(ctx) {
     if (!b || b.dead || b.intro > 0 || S.trans || !(dmg > 0)) return 0;
     if (S.phase === 4) return S.open >= 1 ? b.hp : 0;
     if (!(S.win > 0)) {
-      if (L.clock - (L.clang ?? -9) > 1) { L.clang = L.clock; const [x, z] = plateAt(); ctx.floatText(x, surf(x, z) + 3, z, 'CLANG', '#cfd8ea'); }
+      if (L.clock - (L.clang ?? -9) > 1) { L.clang = L.clock; ctx.floatText(0, 7, -9, 'CLANG', '#cfd8ea'); }
       return 0;
     }
     const gate = gateHp(b);
-    let d = clamp(dmg, .007 * b.max, .04 * b.max);
+    let d = clamp(dmg, .0112 * b.max, .035 * b.max);
     d = Math.max(0, Math.min(d, S.allow * b.max, b.hp - gate));
     if (d > 0 && b.hp - d - gate < .025 * b.max) d = b.hp - gate;    // a last sliver goes with the blow, not into a window of its own
     S.allow = Math.max(0, S.allow - d / b.max);
@@ -1652,10 +1669,10 @@ export function createTitan(ctx) {
     return d;
   }
 
-  const state = () => [S.phase, r2(S.trans), S.move, r2(S.t), S.seq, S.ax, S.az, S.bx, S.bz, r2(S.win), r3(S.allow), r2(S.open), S.seed, r2(S.pt), ...S.sacks, S.thief, S.hand, S.chairs, S.sideT, S.sideDir, S.wc];
+  const state = () => [S.phase, r2(S.trans), S.move, r2(S.t), S.seq, S.ax, S.az, S.bx, S.bz, r2(S.win), r3(S.allow), r2(S.open), S.seed, r2(S.pt), S.coin, r2(S.ct), S.riders, S.hand, S.chairs, S.sideT, S.sideDir, S.wc];
   function apply(b, n) {
-    if (!Array.isArray(n) || n.length < 24 || !n.every(Number.isFinite)) return;
-    const [phase, trans, move, t, seq, ax, az, bx, bz, win, allow, open, seed, pt, s1, s2, s3, s4, th, hand, chairs, sideT, sideDir, wc] = n;
+    if (!Array.isArray(n) || n.length < 22 || !n.every(Number.isFinite)) return;
+    const [phase, trans, move, t, seq, ax, az, bx, bz, win, allow, open, seed, pt, coin, ct, riders, hand, chairs, sideT, sideDir, wc] = n;
     const changed = phase !== S.phase;
     if (changed) { S.phase = clamp(phase | 0, 1, 4); S.trans = clamp(trans, 0, TR[S.phase]); L.transAt = -1; S.pt = pt; }
     else {
@@ -1666,7 +1683,8 @@ export function createTitan(ctx) {
     else if (Math.abs(t - S.t) > .3) S.t = t;
     if (!win || Math.abs(win - S.win) > .3) S.win = win;
     if (!open || open >= 1 || Math.abs(open - S.open) > .3) S.open = clamp(open, 0, 1);
-    Object.assign(S, { seq: seq | 0, ax, az, bx, bz, allow, seed: seed | 0, sacks: [s1, s2, s3, s4].map(v => v | 0), thief: th | 0, hand: hand ? 1 : 0, chairs: chairs | 0, sideT, sideDir, wc: wc | 0 });
+    if (!(coin % 2) || !(S.coin % 2) || Math.abs(ct - S.ct) > .2) S.ct = ct;
+    Object.assign(S, { seq: seq | 0, ax, az, bx, bz, allow, seed: seed | 0, coin: coin | 0, riders: riders | 0, hand: hand ? 1 : 0, chairs: chairs | 0, sideT, sideDir, wc: wc | 0 });
   }
 
   function dispose() {
@@ -1685,25 +1703,29 @@ export function createTitan(ctx) {
     G = null;
   }
 
+  const flaring = () => S.phase === 3 && S.move === ID.nobody && S.t <= WARN.B[0] + .1;      // a whole table is about to be hit
   function hud(b) {
     if (b?.dead) return 'The chairs march home';
     if (b?.intro > 0) return 'Mordax rises...';
-    const list = crew(), slot = list.findIndex(q => q.peer === L.myPeer), carrying = slot >= 0 && S.sacks.includes(slot + 1);
+    const list = crew(), slot = list.findIndex(q => q.peer === L.myPeer), name = w => w ? 'HOLLOW' : 'EMBER';
     if (S.phase === 4) return S.trans ? 'The chairs break loose!' : S.open >= 1 ? 'BONK the fallen jewel!' : slot >= 0 && riderChair(slot) >= 0 ? 'RAM THE CROWN!' : 'Ride a chair into the crown!';
     if (S.trans) return S.phase === 2 ? 'The hoard is rising!' : 'The table splits in two!';
     if (L.buried) return 'BURIED! ROLL OUT!';
     if (S.win > 0) return 'BONK THE CROWN JEWEL!';
-    if (S.move === ID.nobody) return S.hand === L.world ? 'ROLL! Leave this table!' : 'Stay at this table!';
-    if (S.move === ID.wall && S.hand === L.world) return 'Use the door, or Roll over';
+    if (S.open > 0) return 'Right in the crown!';
+    // NOBODY EATS and the walls are usually cast while everyone is riding: they outrank the jewel
+    if (flaring() && S.hand === L.world) return 'ROLL! Leave this table!';
+    if (S.phase === 3 && S.move === ID.wall && S.hand === L.world && -12.2 + Math.max(0, S.t - warnOf('H')) * 7 * CLOCK[tier()] < ctx.me.z + 1) return 'WALL! Use the door, or Roll';
+    if (coinsOut()) {
+      if (riderCoin(slot) < 0) return S.ct < 0 ? 'He is bowling his coins...' : 'HOP ON a rolling coin!';
+      if (S.phase === 3 && L.world !== bitOf()) return flaring() && S.hand === bitOf() ? `WAIT! ${name(bitOf())} is burning` : `ROLL: the jewel is in ${name(bitOf())}`;
+      return `Steer! RAM THE JEWEL ${ramsOf()}/${need()}`;
+    }
+    if (flaring()) return 'Stay at this table!';
     if (S.phase === 2 && S.move === ID.gaze) return 'Get behind a tall dune!';
     if (S.phase === 2 && L.still > .5) return 'Keep moving or you sink!';
-    if (L.clock < L.lockShown) return 'He is nursing that hand...';
-    if (S.phase === 3) {
-      const sw = 1 - plateWorld(), name = w => w ? 'HOLLOW' : 'EMBER';
-      if (carrying) return L.world === plateWorld() ? 'Stand on the golden plate!' : `ROLL to the ${name(plateWorld())} plate`;
-      return L.world === sw ? 'Grab a sack of gold!' : `ROLL: the gold is in ${name(sw)}`;
-    }
-    return carrying ? 'Stand on the golden plate!' : 'Grab a sack of gold!';
+    if (L.clock < L.lockShown) return 'He reels the jewel back...';
+    return 'Dodge! His coins come next';
   }
 
   return {
@@ -1734,9 +1756,8 @@ export function createTitan(ctx) {
       info: () => ({ phase: S.phase, move: MOVES[S.move]?.key ?? null, win: r2(S.win), open: r2(S.open), step: S.wc }),
       // where the things a player can see are, for tests and bots
       peek: () => ({
-        plate: { x: plateAt()[0], z: plateAt()[1], world: plateWorld(), locked: L.lock > 0 },
-        sacks: S.sacks.slice(0, sackCount()).map((v, i) => { const [x, z] = restingAt(i); return { x, z, carried: v >= 1 && v <= 4 ? v - 1 : -1, laid: v === -1, world: 1 - plateWorld() }; }),
-        thief: thief(), world: L.world, buried: !!L.buried, still: L.still, trans: S.trans,
+        ride: coinsOut() ? { t: S.ct, rams: ramsOf(), need: need(), bit: bitOf(), jewel: jewelSwing(S.ct), ahead: jewelSwing(S.ct + .5), riders: [0, 1, 2, 3].map(riderCoin), coins: Array.from({ length: coinCount() }, (_, k) => ({ ...coinAt(k, S.ct), taken: taken(k), next: coinAt(k, S.ct + .4) })), h: L.h, v: L.v } : null,
+        jewel: { x: jewelAt()[0], z: jewelAt()[1] }, world: L.world, buried: !!L.buried, still: L.still, trans: S.trans,
         chairs: S.phase === 4 ? Array.from({ length: NCHAIR }, (_, k) => marchAt(k, S.pt)) : [], riding: [0, 1, 2, 3].map(riderChair), ram: { x: RAM[0], z: RAM[1] }, rammed: S.phase === 4 && S.open >= 1
       }),
       hud,
@@ -1744,7 +1765,7 @@ export function createTitan(ctx) {
       // behind the goblin, high enough to read the floor and tipped up so the crown fills the sky
       camera(b) {
         const win = S.win > 0 || S.open > 0;
-        const c = S.phase === 4 ? { dist: 15.5, pitch: .6, lift: 2.4 } : win ? { dist: 13, pitch: .56, lift: 2.2 } : S.phase === 3 ? { dist: 14.5, pitch: .62, lift: 2.6 } : S.phase === 2 ? { dist: 15, pitch: .66, lift: 2.4 } : { dist: 14, pitch: .47, lift: 3.5 };
+        const c = S.phase === 4 ? { dist: 15.5, pitch: .6, lift: 2.4 } : coinsOut() && riderCoin(L.slot) >= 0 ? { dist: 16.5, pitch: .68, lift: 1.8 } : win ? { dist: 13, pitch: .56, lift: 2.2 } : S.phase === 3 ? { dist: 14.5, pitch: .62, lift: 2.6 } : S.phase === 2 ? { dist: 15, pitch: .66, lift: 2.4 } : { dist: 14, pitch: .47, lift: 3.5 };
         return { dist: c.dist + (L.wide ? 1.5 : 0) + (L.tall ? 7 : 0), pitch: c.pitch, lift: c.lift, yaw: 0, track: 0 };
       },
       // the entrance and the goodbye have their own camera; returns false the rest of the time
