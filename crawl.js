@@ -6,48 +6,27 @@ export function createCrawl(api) {
   const ease = v => v * v * (3 - 2 * v), outBack = v => 1 + 2.7 * (v - 1) ** 3 + 1.7 * (v - 1) ** 2;
   const turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k);
   let N = 41;                               // open realms use a bigger grid
-  const fx = api.fx, life = api.life;
+  const fx = api.fx, world = api.world, kit = api.kit;
   const seeded = seed => { let a = seed >>> 0 || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
   const shuffled = (list, R) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = R() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
   /* ---------- biomes ---------- */
-  const BIOMES = [
-    { name: 'Sunny Meadow', gen: 'field', dress: 'meadow', theme: { sky: '#6fb6e8', brick: [62, 128, 54], floor: [112, 158, 70], leaf: true, flame: ['#ffcf4a', '#fff6c8'], light: [.7, .6, .3], base: [.9, .9, .82], air: ['#fff7a8', '#ffffff'] } },
+  const BIOMES = [                               // the underground floors
     { name: 'Forgotten Crypt', gen: 'rooms', dress: 0, theme: { sky: '#0b0810', brick: [138, 126, 148], floor: [120, 108, 118], flame: ['#ff8a1e', '#fff0a0'], light: [1, .66, .3], base: [.36, .33, .48], air: ['#ff8a1e', '#ffd24a'] } },
-    { name: 'Frozen Tundra', gen: 'field', dress: 2, ice: true, theme: { sky: '#9cc4e4', brick: [150, 186, 214], floor: [196, 214, 232], flame: ['#3db8ff', '#e8fbff'], light: [.4, .6, .9], base: [.72, .78, .9], air: ['#ffffff'] } },
     { name: 'Magma Caverns', gen: 'cave', dress: 1, lava: true, theme: { sky: '#1c0703', brick: [112, 70, 62], floor: [96, 74, 70], flame: ['#ff3d0a', '#ffd23d'], light: [1, .5, .18], base: [.5, .3, .28], air: ['#ff5a1f', '#ffb02e'] } },
-    { name: 'Scorched Sands', gen: 'field', dress: 'desert', theme: { sky: '#e8b878', brick: [186, 138, 82], floor: [214, 180, 118], flame: ['#ff8a1e', '#fff0a0'], light: [.6, .4, .2], base: [.92, .84, .7], air: ['#e8c890'] } },
     { name: 'Glowshroom Hollow', gen: 'cave', dress: 'shroom', theme: { sky: '#0c0620', brick: [74, 58, 112], floor: [66, 78, 110], flame: ['#3dffd0', '#d0fff0'], light: [.3, .9, .8], base: [.42, .36, .66], air: ['#3dffd0', '#ff6adf'] } }
   ];
-
-  const REALMS = [
-    { name: 'Skyreach Meadows', gen: 'realm', open: true, dress: 'meadow', feature: 'river', vista: 'sky', theme: { water: [.35, .75, 1], sky: '#8fd0ff', brick: [70, 140, 60], floor: [106, 166, 74], leaf: true, flame: ['#ffcf4a', '#fff6c8'], wallH: .9, light: [.7, .6, .3], base: [.95, .95, .86], air: ['#fff7a8', '#ffffff', '#ffd1f0'] } },
-    { name: 'Crystal Wilds', gen: 'realm', open: true, dress: 'shroom', feature: 'chasm', vista: 'aurora', theme: { water: [.45, .2, 1], sky: '#170f38', brick: [80, 66, 130], floor: [64, 82, 130], flame: ['#3dffd0', '#d0fff0'], wallH: .9, light: [.3, .9, .8], base: [.62, .58, .92], air: ['#3dffd0', '#ff6adf', '#8fe4ff'] } },
-    { name: 'Sunset Dunes', gen: 'realm', open: true, dress: 'desert', feature: 'bones', vista: 'dusk', theme: { water: [1, .6, .3], sky: '#ff9a62', brick: [176, 108, 70], floor: [222, 164, 100], flame: ['#ff8a1e', '#fff0a0'], wallH: .9, light: [.6, .4, .2], base: [.95, .8, .68], air: ['#ffd9a0'] } }
-,
-    { name: 'The Elderwood', gen: 'realm', open: true, feature: 'forest', dress: 'meadow', vista: 'sky', theme: { sky: '#7ab8c8', brick: [58, 104, 62], floor: [84, 128, 70], leaf: true, wallH: .9, flame: ['#ffcf4a', '#fff6c8'], light: [.6, .7, .4], base: [.76, .86, .74], air: ['#d8ff8a', '#fff7a8'] } },
-    { name: 'The Fallen Kingdom', gen: 'realm', open: true, feature: 'castle', dress: 'meadow', vista: 'dusk', theme: { water: [.2, .4, .7], sky: '#b88aa8', brick: [92, 96, 84], floor: [118, 134, 96], leaf: true, wallH: .9, flame: ['#ff8a1e', '#fff0a0'], light: [.6, .45, .3], base: [.86, .78, .76], air: ['#ffd9a0'] } }
-  ];
+  const REALMS = world.REALMS;                     // the open-air journeys
   const TEMPLE = { name: 'The Hollow Temple', gen: 'temple', temple: true, dress: 0, theme: { wallH: 6.5, sky: '#05040c', brick: [96, 92, 108], floor: [88, 82, 98], flame: ['#3a8aff', '#bfe0ff'], light: [.55, .45, 1], base: [.42, .38, .56], air: ['#6a5cff', '#2a1c66'] } };
 
   /* ---------- procedural floor layouts ---------- */
   function generate(kind, biome, R) {
+    if (kind === 'realm') return world.plan(biome, R, N);
     const pick = a => a[R() * a.length | 0];
     const g = Array.from({ length: N }, () => Array(N).fill(1));   // 1 wall, 0 floor
-    const land = { pits: new Set(), bridges: new Set(), props: new Map(), trees: [], ribs: [], spires: [], rocks: [], sets: [], castle: null, river: null };
     const carve = (i0, j0, i1, j1) => { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (i > 0 && j > 0 && i < N - 1 && j < N - 1) g[i][j] = 0; };
     if (kind === 'temple') {
       carve(10, 7, 30, 39);
-    } else if (kind === 'realm') {                                  // wide open country: each realm has its own landform
-      carve(1, 1, N - 2, N - 2);
-      shape_realm(g, biome.feature, R, land);
-    } else if (false) {
-      for (let k = 0; k < 34; k++) {
-        const i = 4 + (R() * (N - 10) | 0), j = 4 + (R() * (N - 10) | 0), shape = R();
-        if (shape < .6) { const rad = 1 + (R() * 2 | 0); for (let a = -rad; a <= rad; a++) for (let b = -rad; b <= rad; b++) if (a * a + b * b <= rad * rad && R() < .8) g[i + a][j + b] = 1; }
-        else if (shape < .8) for (let a = 0; a < 5; a++) g[i + a - 2 > 0 ? i + a - 2 : 1][j] = a === 2 ? 0 : 1;
-        else for (let a = 0; a < 5; a++) g[i][Math.max(1, j + a - 2)] = a === 2 ? 0 : 1;
-      }
     } else if (kind === 'arena') {
       carve(8, 8, 32, 32);
       for (const [a, b] of [[12, 12], [28, 12], [12, 28], [28, 28]]) g[a][b] = g[a + 1][b] = g[a][b + 1] = g[a + 1][b + 1] = 1;
@@ -69,12 +48,6 @@ export function createCrawl(api) {
         return n >= 5 ? 1 : 0;
       }));
       c.forEach((col, i) => col.forEach((v, j) => g[i][j] = v));
-    } else {                                                        // open field with copses and ruins
-      carve(1, 1, N - 2, N - 2);
-      for (let k = 0; k < 46; k++) {
-        const i = 3 + (R() * (N - 7) | 0), j = 3 + (R() * (N - 7) | 0), w = 1 + (R() * 3 | 0), h = 1 + (R() * 3 | 0);
-        for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) if (R() < 0.85) g[i + a][j + b] = 1;
-      }
     }
     // keep only the largest connected area so everything can be reached
     const seen = new Set(); let best = [];
@@ -99,81 +72,17 @@ export function createCrawl(api) {
       if (dist([ci, cj], start) < 8 || dist([ci, cj], exit) < 5) continue;
       for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (a * a + b * b <= r * r && g[ci + a]?.[cj + b] === 0) hazards.push([ci + a, cj + b, biome.ice ? 2 : 1]);
     }
-    const bad = new Set([...hazards.filter(h => h[2] === 1).map(h => h[0] * N + h[1]), ...land.bridges]);
+    const bad = new Set(hazards.filter(h => h[2] === 1).map(h => h[0] * N + h[1]));
     const spots = shuffled(best.filter(c => !bad.has(c[0] * N + c[1]) && dist(c, start) > 9), R);
-    const layout = { g, start, exit, hazards, spots, land, terrain: null };
+    const layout = { g, start, exit, hazards, spots, land: { pits: new Set(), bridges: new Set(), props: new Map() }, terrain: null };
     if (kind === 'temple') {                                       // steps rise to the god's dais
       const foot = api.toWorld(17), top = api.toWorld(12);
       layout.terrain = (x, z) => 2.2 * clamp((foot - z) / (foot - top), 0, 1);
-    } else if (kind === 'realm' || (kind === 'field' && biome.name !== 'Frozen Tundra')) layout.terrain = hills(layout, R);
+    }
     return layout;
   }
-  function shape_realm(g, feature, R, land) {
-    const solid = (i, j, h, list) => { if (i > 1 && j > 1 && i < N - 2 && j < N - 2) { g[i][j] = 1; land.props.set(i * N + j, h); list?.push([i, j]); } };
-    const drop = (i, j) => { if (i > 0 && j > 0 && i < N - 1 && j < N - 1) { g[i][j] = 1; land.pits.add(i * N + j); } };
-    const deck = (i, j) => { if (i > 0 && j > 0 && i < N - 1 && j < N - 1) { g[i][j] = 0; land.pits.delete(i * N + j); land.bridges.add(i * N + j); } };
-    if (feature === 'river' || feature === 'chasm') {
-      const mid = 26 + (R() * 8 | 0), phase = R() * 6, amp = 4 + R() * 3;
-      land.river = { mid, phase, amp };
-      const at = i => Math.round(mid + Math.sin(i * .14 + phase) * amp);
-      for (let i = 1; i < N - 1; i++) for (let w = -2; w <= 2; w++) drop(i, at(i) + w);
-      for (const bx of [10, 29, 48]) for (let i = bx; i < bx + 3; i++) for (let w = -4; w <= 4; w++) if (land.pits.has(i * N + at(i) + w)) deck(i, at(i) + w);
-    }
-    if (feature === 'castle') {
-      const c = land.castle = { i0: 19, i1: 41, j0: 18, j1: 40 };
-      for (let i = c.i0 - 5; i <= c.i1 + 5; i++) for (let j = c.j0 - 5; j <= c.j1 + 5; j++) if (i < c.i0 - 3 || i > c.i1 + 3 || j < c.j0 - 3 || j > c.j1 + 3) drop(i, j);   // the moat
-      for (let k = -2; k <= 2; k++) for (let o = 3; o <= 6; o++) { deck(30 + k, c.j0 - o); deck(30 + k, c.j1 + o); deck(c.i0 - o, 29 + k); deck(c.i1 + o, 29 + k); }
-      for (let i = c.i0; i <= c.i1; i++) for (const j of [c.j0, c.j1]) if (Math.abs(i - 30) > 2) solid(i, j, 7);
-      for (let j = c.j0; j <= c.j1; j++) for (const i of [c.i0, c.i1]) if (Math.abs(j - 29) > 2) solid(i, j, 7);
-      for (const [ti, tj] of [[c.i0, c.j0], [c.i1, c.j0], [c.i0, c.j1], [c.i1, c.j1]]) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) solid(ti + a, tj + b, 16);
-      for (let i = 26; i <= 34; i++) for (let j = c.j0 + 1; j <= c.j0 + 4; j++) solid(i, j, 18);      // the keep
-    }
-    if (feature === 'forest') for (let k = 0; k < 90 && land.trees.length < 20; k++) {
-      const i = 4 + (R() * (N - 9) | 0), j = 4 + (R() * (N - 9) | 0);
-      if (land.trees.some(t => Math.hypot(t[0] - i, t[1] - j) < 8)) continue;
-      land.trees.push([i, j]); for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) solid(i + a, j + b, 22);
-    }
-    if (feature === 'bones') for (let k = 0; k < 7; k++) for (const side of [-6, 6]) { const i = 30 + side, j = 14 + k * 5; solid(i, j, 11); land.ribs.push([i, j, -Math.sign(side), k]); }
-    if (feature === 'chasm') for (let k = 0; k < 26; k++) { const i = 4 + (R() * (N - 8) | 0), j = 4 + (R() * (N - 8) | 0); if (!land.bridges.has(i * N + j) && !land.pits.has(i * N + j)) solid(i, j, 14, land.spires); }
-    const PICKS = { river: ['village', 'windmill', 'waterfall', 'camp', 'stones', 'village'], forest: ['camp', 'waterfall', 'stones', 'greatsword', 'village', 'graveyard'], castle: ['graveyard', 'village', 'camp', 'windmill', 'greatsword'], chasm: ['stones', 'greatsword', 'camp', 'waterfall', 'stones'], bones: ['shipwreck', 'camp', 'greatsword', 'shipwreck', 'stones', 'graveyard'] };
-    const want = shuffled(PICKS[feature] ?? [], R);
-    for (let k = 0; k < 400 && land.sets.length < Math.min(5, want.length); k++) {
-      const i = 6 + (R() * (N - 12) | 0), j = 6 + (R() * (N - 12) | 0);
-      if (land.sets.some(t => Math.hypot(t[1] - i, t[2] - j) < 13)) continue;
-      let clear = true;
-      for (let a = -4; a <= 4 && clear; a++) for (let b = -4; b <= 4; b++) { const key = (i + a) * N + j + b; if (g[i + a]?.[j + b] !== 0 || land.pits.has(key) || land.bridges.has(key)) { clear = false; break; } }
-      if (!clear) continue;
-      const name = want[land.sets.length];
-      land.sets.push([name, i, j]);
-      for (const [a, b] of life.places[name]) solid(i + a, j + b, 5);
-    }
-    const rocks = feature === 'forest' ? 12 : feature === 'castle' ? 14 : 22;       // boulders scattered everywhere
-    for (let k = 0; k < rocks; k++) {
-      const i = 4 + (R() * (N - 8) | 0), j = 4 + (R() * (N - 8) | 0);
-      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) if (R() < .7 && !land.bridges.has((i + a) * N + j + b) && !land.pits.has((i + a) * N + j + b) && !land.props.has((i + a) * N + j + b)) solid(i + a, j + b, 2.4, land.rocks);
-    }
-  }
-  // rolling hills, kept flat where people and structures need it
-  function hills(layout, R) {
-    const bumps = Array.from({ length: N > 50 ? 22 : 9 }, () => ({ x: api.toWorld(3 + R() * (N - 6)), z: api.toWorld(3 + R() * (N - 6)), r: 6 + R() * 6, h: 1.2 + R() * 2.6 }));
-    const flats = [layout.start, layout.exit, ...layout.spots.slice(0, 6), ...layout.spots.slice(34, 39)].map(([i, j]) => [api.toWorld(i), api.toWorld(j)]);
-    const pads = layout.land.sets.map(([, i, j]) => [api.toWorld(i), api.toWorld(j)]);
-    const c = layout.land.castle, river = layout.land.river, edge = api.toWorld(N - 2);
-    const ease01 = v => { const t = clamp(v, 0, 1); return t * t * (3 - 2 * t); };
-    return (x, z) => {
-      let h = .3 + Math.sin(x * .21) * Math.cos(z * .17) * .3;
-      for (const b of bumps) { const d = (x - b.x) ** 2 + (z - b.z) ** 2; if (d < b.r * b.r * 4) h += b.h * Math.exp(-d / (b.r * b.r) * 1.4); }
-      let m = ease01((edge - Math.max(Math.abs(x), Math.abs(z))) / 6);
-      for (const [px, pz] of pads) { const d = Math.hypot(x - px, z - pz); if (d < 13) m *= ease01((d - 6.5) / 6.5); }
-      for (const [fx_, fz_] of flats) { const d = Math.abs(x - fx_) + Math.abs(z - fz_); if (d < 9) m *= ease01((d - 3) / 6); }
-      if (river) { const i = x / 1.5 + (N - 1) / 2, rz = api.toWorld(river.mid + Math.sin(i * .14 + river.phase) * river.amp); m *= ease01((Math.abs(z - rz) - 7) / 7); }
-      if (c) { const dx = Math.max(api.toWorld(c.i0 - 7) - x, 0, x - api.toWorld(c.i1 + 7)), dz = Math.max(api.toWorld(c.j0 - 7) - z, 0, z - api.toWorld(c.j1 + 7)); m *= ease01(Math.hypot(dx, dz) / 7); }
-      return Math.min(4.5, h) * m;
-    };
-  }
-
   function floorDef(layout, biome) {
-    const chests = layout.spots.slice(0, 6);
+    const chests = (layout.nooks ? [...layout.nooks.map(n => [n.i + n.side * 2, n.j - 1]), ...layout.areas.slice(1).map(a => a.cells[2])] : layout.spots).slice(0, 6);
     while (chests.length < 6) chests.push(layout.start);
     return {
       custom: true, dress: biome.dress, theme: biome.theme, spawns: [layout.start], chests, terrain: layout.terrain,
@@ -189,112 +98,14 @@ export function createCrawl(api) {
   }
 
   /* ---------- monster bodies ---------- */
-  const mats = [];
   const group = (parent, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
   const part = (parent, list, x = 0, y = 0, z = 0) => { const g = blocks(list); g.position.set(x, y, z); parent.add(g); return g; };
   const eyes = (p, y, z, gap, c = '#ff2a3d', s = 0.1) => part(p, [[c, s, s, .04, -gap, y, z, 1], [c, s, s, .04, gap, y, z, 1]]);
-  const RIGS = {
-    slime(c) {
-      const root = new THREE.Group(), body = group(root);
-      part(body, [[c, .9, .6, .9, 0, .3, 0], [c, .7, .2, .7, 0, .68, 0], ['#ffffff', .18, .1, .04, -.2, .62, .4, 1]]); eyes(body, .42, .47, .18, '#10131f', .14);
-      return { root, pose(m, t) { const h = Math.abs(Math.sin(m.gait * 1.3)); body.position.y = h * 0.55 * m.moving; const sq = m.wind ? m.wind * 0.45 : (1 - h) * 0.22 * m.moving + Math.sin(t * 4) * 0.04; body.scale.set(1 + sq, 1 - sq, 1 + sq); } };
-    },
-    skeleton(c) {
-      const root = new THREE.Group(), hips = group(root, 0, .55), bone = '#e8e2cc';
-      const legL = group(hips, -.16), legR = group(hips, .16), armL = group(hips, -.34, .55), armR = group(hips, .34, .55), head = group(hips, 0, .82);
-      for (const l of [legL, legR]) part(l, [[bone, .12, .5, .12, 0, -.27, 0], [bone, .16, .08, .24, 0, -.52, .05]]);
-      part(hips, [[bone, .1, .62, .1, 0, .3, -.04], [bone, .46, .07, .24, 0, .52, 0], [bone, .4, .07, .22, 0, .38, 0], [bone, .34, .07, .2, 0, .24, 0], [c, .42, .14, .26, 0, .02, 0]]);
-      part(head, [[bone, .46, .4, .42, 0, .1, 0], [bone, .3, .12, .3, 0, -.14, .04]]); eyes(head, .1, .22, .11);
-      for (const a of [armL, armR]) part(a, [[bone, .1, .55, .1, 0, -.26, 0]]);
-      part(armR, [['#8d8a99', .08, .06, .85, 0, -.52, .42], ['#5a3a1c', .24, .08, .08, 0, -.52, .02]]);
-      return { root, pose(m, t) {
-        const s = Math.sin(m.gait * 2.4) * .8 * m.moving; legL.rotation.x = s; legR.rotation.x = -s; armL.rotation.x = -s * .7;
-        armR.rotation.x = m.strike > 0 ? -2.8 + (1 - m.strike) * 3.6 : m.wind ? -2.8 * ease(m.wind) : s * .6 - .3;
-        hips.rotation.y = m.strike > 0 ? .5 - (1 - m.strike) : m.wind * -.6; hips.rotation.x = .1 * m.moving + (m.strike > 0 ? .25 : 0); head.rotation.z = Math.sin(t * 3 + m.id) * .08;
-      } };
-    },
-    bat(c) {
-      const root = new THREE.Group(), body = group(root, 0, 1.2), wl = group(body, -.2), wr = group(body, .2);
-      part(body, [[c, .42, .4, .34, 0, 0, 0], [c, .1, .2, .08, -.14, .28, 0], [c, .1, .2, .08, .14, .28, 0], ['#fff', .05, .12, .03, -.07, -.18, .18], ['#fff', .05, .12, .03, .07, -.18, .18]]); eyes(body, .06, .19, .1);
-      part(wl, [[c, .55, .05, .34, -.3, 0, 0], [c, .3, .05, .24, -.68, -.02, -.06]]); part(wr, [[c, .55, .05, .34, .3, 0, 0], [c, .3, .05, .24, .68, -.02, -.06]]);
-      return { root, pose(m, t) { const f = Math.sin(t * 17 + m.id) * .85; wl.rotation.z = -f; wr.rotation.z = f; body.position.y = 1.15 + Math.sin(t * 5 + m.id) * .16 - (m.strike > 0 ? Math.sin(m.strike * Math.PI) * .6 : 0) + m.wind * .5; body.rotation.x = m.strike > 0 ? .7 : .15 * m.moving; } };
-    },
-    archer(c) {
-      const r = RIGS.skeleton(c), bow = blocks([['#8a5a2b', .08, .8, .1, 0, 0, 0], ['#8a5a2b', .08, .1, .26, 0, .42, -.1], ['#8a5a2b', .08, .1, .26, 0, -.42, -.1], ['#fff', .02, .86, .02, 0, 0, -.2]]);
-      bow.position.set(-.34, 1.05, .45); r.root.add(bow);
-      return { root: r.root, pose(m, t) { r.pose(m, t); bow.scale.z = 1 + m.wind * 1.4; bow.rotation.x = m.strike > 0 ? -.3 : 0; } };
-    },
-    boar(c) {
-      const root = new THREE.Group(), body = group(root, 0, .55), head = group(body, 0, .05, .6), legs = [[-.28, .34], [.28, .34], [-.28, -.34], [.28, -.34]].map(([x, z]) => group(body, x, -.2, z));
-      part(body, [[c, .8, .6, 1.05, 0, .05, 0], ['#3a2a1c', .2, .18, .9, 0, .4, -.05]]);
-      part(head, [[c, .56, .48, .44, 0, 0, .14], ['#e8a0a0', .3, .2, .12, 0, -.08, .4], ['#fff3d0', .08, .26, .08, -.25, -.06, .36], ['#fff3d0', .08, .26, .08, .25, -.06, .36]]); eyes(head, .1, .37, .17);
-      for (const l of legs) part(l, [['#3a2a1c', .18, .36, .18, 0, -.18, 0]]);
-      return { root, pose(m, t) {
-        const run = m.charging ? 1 : m.moving, s = Math.sin(m.gait * (m.charging ? 5 : 2.6)) * .9 * run;
-        legs[0].rotation.x = legs[3].rotation.x = s; legs[1].rotation.x = legs[2].rotation.x = -s;
-        body.rotation.x = m.wind ? .3 * m.wind : m.charging ? Math.sin(m.gait * 10) * .12 : 0; head.rotation.x = m.wind ? .5 * m.wind : m.charging ? .35 : Math.sin(t * 2) * .08; body.position.x = m.wind ? Math.sin(t * 60) * .05 : 0;
-      } };
-    },
-    mage(c) {
-      const root = new THREE.Group(), body = group(root, 0, .2), head = group(body, 0, 1.15), orb = group(body), hands = group(body, 0, .8);
-      part(body, [[c, .8, .3, .7, 0, .15, 0], [c, .62, .4, .52, 0, .48, 0], [c, .48, .36, .4, 0, .85, 0], ['#ffd23d', .5, .08, .42, 0, .68, 0, 1]]);
-      part(head, [['#15101f', .4, .36, .36, 0, 0, 0], [c, .6, .08, .56, 0, .2, 0], [c, .38, .22, .36, 0, .34, -.03], [c, .2, .22, .2, 0, .54, -.1]]); eyes(head, 0, .19, .1, '#39ffef');
-      part(hands, [['#d8c8a8', .16, .16, .16, -.52, 0, .2], ['#d8c8a8', .16, .16, .16, .52, 0, .2]]);
-      part(orb, [['#ff5ef0', .26, .26, .26, 0, 0, 0, 1], ['#fff', .12, .12, .42, 0, 0, 0, 1]]);
-      return { root, pose(m, t) { body.position.y = .25 + Math.sin(t * 2.4 + m.id) * .12; hands.position.y = .8 + m.wind * .7; hands.rotation.y = Math.sin(t * 3) * .1; orb.position.set(Math.sin(t * 3) * .7 * (1 - m.wind), 1.1 + m.wind * .9, Math.cos(t * 3) * .7 * (1 - m.wind) + m.wind * .5); orb.rotation.set(t * 4, t * 5, 0); orb.scale.setScalar(1 + m.wind * 1.4 + m.strike); } };
-    }
-  };
-  Object.assign(RIGS, {
-    knight(c) {
-      const root = new THREE.Group(), hips = group(root, 0, .6), steel = '#aab2c8';
-      const legL = group(hips, -.2), legR = group(hips, .2), armL = group(hips, -.46, .62), armR = group(hips, .46, .62), head = group(hips, 0, .95), plume = group(head, 0, .34);
-      for (const l of [legL, legR]) part(l, [['#4a5068', .2, .52, .24, 0, -.28, 0], [steel, .24, .16, .34, 0, -.52, .05]]);
-      part(hips, [[steel, .66, .6, .44, 0, .42, 0], [c, .22, .62, .06, 0, .4, .23], ['#4a5068', .6, .16, .4, 0, .08, 0], [steel, .26, .22, .34, -.44, .7, 0], [steel, .26, .22, .34, .44, .7, 0]]);
-      part(head, [[steel, .48, .46, .46, 0, .04, 0], ['#15101f', .36, .08, .04, 0, .06, .24]]); eyes(head, .06, .26, .09, '#ff5a3d', .07); part(plume, [[c, .1, .28, .4, 0, .08, -.08]]);
-      part(armL, [[steel, .18, .5, .2, 0, -.26, 0], [c, .12, .82, .62, -.08, -.34, .3], ['#ffd23d', .04, .3, .2, -.16, -.34, .3]]);
-      part(armR, [[steel, .18, .5, .2, 0, -.26, 0], ['#e8ecf8', .1, .06, 1.1, 0, -.52, .58], ['#ffd23d', .36, .08, .08, 0, -.52, .06]]);
-      return { root, pose(m, t) {
-        const s = Math.sin(m.gait * 2.2) * .65 * m.moving, w = ease(m.wind), k = m.strike; legL.rotation.x = s; legR.rotation.x = -s;
-        hips.position.y = .6 + Math.abs(Math.cos(m.gait * 2.2)) * .06 * m.moving - (k > 0 ? .14 * k : 0) + w * .06;
-        armR.rotation.set(k > 0 ? -3 + (1 - k) * 4 : m.wind ? -3 * w : -.4 + Math.sin(t * 2 + m.id) * .06, 0, m.wind ? -.3 * w : 0);
-        armL.rotation.set(-.5 - (m.stun > 0 ? -.6 : .15), m.wind ? .5 * w : .2, 0);
-        hips.rotation.set(k > 0 ? .4 * k : -.2 * w, k > 0 ? -.5 + (1 - k) : -.55 * w, 0); head.rotation.y = -hips.rotation.y * .6; plume.rotation.x = -m.moving * .5 + Math.sin(t * 6 + m.id) * .15;
-      } };
-    },
-    spider(c) {
-      const root = new THREE.Group(), body = group(root, 0, .45), legs = [];
-      part(body, [[c, .6, .42, .56, 0, 0, .12], [c, .82, .6, .74, 0, .1, -.5], ['#ff2a6d', .24, .08, .34, 0, .42, -.5, 1], ['#fff', .06, .14, .06, -.12, -.2, .42], ['#fff', .06, .14, .06, .12, -.2, .42]]);
-      eyes(body, .06, .41, .08, '#ff2a3d', .08); eyes(body, .17, .41, .18, '#ff2a3d', .06);
-      for (let k = 0; k < 8; k++) { const side = k % 2 ? 1 : -1, hip = group(body, side * .28, 0, .34 - (k >> 1) * .24); hip.rotation.y = side * (((k >> 1) - 1.5) * -.45); part(hip, [['#1d1626', .5, .09, .09, side * .25, .14, 0], ['#1d1626', .09, .58, .09, side * .52, -.13, 0]]); legs.push({ hip, side, k }); }
-      return { root, pose(m, t) {
-        const air = m.leap > 0 ? 1 : 0;
-        for (const { hip, side, k } of legs) { const p = m.gait * 6 + (k % 4) * 1.7; hip.rotation.z = side * (air ? .8 : Math.max(0, Math.sin(p)) * .45 * m.moving + (k < 2 ? m.wind * 1.1 : -m.wind * .2) + Math.sin(t * 3 + k) * .03); hip.position.z = .34 - (k >> 1) * .24 + Math.cos(p) * .07 * m.moving; }
-        body.position.y = .45 - m.wind * .18 + Math.sin(t * 4 + m.id) * .03 + (air ? Math.sin((1 - m.leap / .45) * Math.PI) * 1.6 : 0); body.rotation.x = -m.wind * .35 + (air ? .3 : 0);
-      } };
-    },
-    wisp(c) {
-      const root = new THREE.Group(), core = group(root, 0, 1), shell = group(core), flames = [];
-      part(core, [['#ffffff', .24, .24, .24, 0, 0, 0, 1]]); part(shell, [[c, .46, .46, .14, 0, 0, 0, 1], [c, .14, .46, .46, 0, 0, 0, 1], [c, .46, .14, .46, 0, 0, 0, 1]]); eyes(core, .02, .25, .09, '#15101f', .08);
-      for (let k = 0; k < 5; k++) flames.push(part(root, [[c, .16, .16, .16, 0, 0, 0, 1]]));
-      return { root, pose(m, t) {
-        core.position.y = 1 + Math.sin(t * 5 + m.id) * .18; shell.rotation.set(t * 3, t * 4, 0); core.scale.setScalar(1 + m.wind * 1.1 + (m.wind ? Math.sin(t * 50) * .15 : 0));
-        flames.forEach((f, k) => { const a = t * (4 + m.wind * 9) + k * 1.256; f.position.set(Math.sin(a) * (.55 - m.wind * .3), 1 + Math.cos(a * 1.3) * .35, Math.cos(a) * (.55 - m.wind * .3)); });
-      } };
-    },
-    necro(c) {
-      const root = new THREE.Group(), body = group(root, 0, .15), head = group(body, 0, 1.3), staff = group(body, .5, .9), skulls = group(body, 0, 1.2), arm = group(body, -.42, 1);
-      part(body, [['#15101f', .84, .4, .7, 0, .2, 0], ['#15101f', .64, .5, .52, 0, .62, 0], ['#15101f', .52, .4, .4, 0, 1.02, 0], [c, .12, 1.1, .05, 0, .62, .27]]);
-      part(head, [['#d8d0b8', .36, .34, .32, 0, 0, .02], ['#15101f', .5, .16, .46, 0, .2, -.02], ['#15101f', .12, .4, .42, -.24, 0, -.02], ['#15101f', .12, .4, .42, .24, 0, -.02]]); eyes(head, .01, .19, .08, '#5cff9a', .09);
-      part(staff, [['#4a3525', .09, 1.6, .09, 0, 0, 0], ['#5cff9a', .24, .24, .24, 0, .92, 0, 1], ['#d8d0b8', .34, .08, .08, 0, .74, 0]]);
-      part(arm, [['#d8d0b8', .12, .12, .4, 0, 0, .2]]);
-      for (let k = 0; k < 3; k++) part(skulls, [['#d8d0b8', .2, .2, .2, 0, 0, 0], ['#5cff9a', .12, .05, .02, 0, .02, .11, 1]], Math.sin(k * 2.09) * .9, 0, Math.cos(k * 2.09) * .9);
-      return { root, pose(m, t) {
-        const w = ease(m.wind); body.position.y = .2 + Math.sin(t * 2 + m.id) * .09 + w * .25; skulls.rotation.y = t * (1.4 + w * 6); skulls.position.y = 1.2 + w * .8;
-        staff.position.set(.5 - w * .2, .9 + w * .7, .1); staff.rotation.set(-w * .4 + m.strike * 1.1, 0, -.1 - w * .3); arm.rotation.x = -w * 2.2; head.rotation.x = -w * .35 + m.strike * .4;
-      } };
-    }
-  });
+  const RIGS = api.rigs;
   const TYPES = {
+    brute: { hp: 420, speed: 2.1, reach: 3.2, wind: .95, rest: 1.2, dmg: 24, r: .8, colors: ['#8a3a3a', '#3a5a8a', '#5a3a7a'], xp: 90, slam: true },
+    nest: { hp: 130, speed: 0, reach: 0, wind: 1, rest: 1, dmg: 0, r: .8, colors: ['#7a3a8a', '#3a7a4a'], xp: 30, still: true, hatch: true },
+    cage: { hp: 70, speed: 0, reach: 0, wind: 1, rest: 1, dmg: 0, r: .8, colors: ['#8a8496'], xp: 14, still: true },
     knight: { hp: 110, speed: 2, reach: 1.9, wind: .7, rest: 1.4, dmg: 20, r: .42, colors: ['#b3263f', '#2f6fd6', '#2e7d4f'], xp: 22, guard: true },
     spider: { hp: 34, speed: 3.4, reach: 5, wind: .45, rest: 1.6, dmg: 13, r: .4, colors: ['#3a2456', '#1f3a2a'], xp: 11, leaper: true, weave: true },
     wisp: { hp: 22, speed: 3, reach: 2.2, wind: .95, rest: 1, dmg: 26, r: .25, colors: ['#4ad8ff', '#ff5ef0', '#ffb02e'], xp: 10, bomb: true },
@@ -309,7 +120,7 @@ export function createCrawl(api) {
   const ROSTER = [['slime', 'bat', 'spider'], ['slime', 'skeleton', 'spider', 'wisp', 'bat'], ['skeleton', 'archer', 'knight', 'bat', 'spider'], ['knight', 'boar', 'archer', 'wisp', 'spider', 'mage'], ['knight', 'mage', 'necro', 'boar', 'archer', 'skeleton', 'wisp']];
 
   /* ---------- run state ---------- */
-  const run = { allies: [], events: [], stats: { might: 0, vit: 0, swift: 0, arc: 0 }, points: 0, host: true, age: 0, hits: [], hseq: 0, done: new Map(), seen: new Set(), blasts: [], shotsSent: [], killed: [], eseq: 0, tag: 'x', seed: 1, picked: 0, phase: 'play', on: false, floor: 1, lives: 3, level: 1, xp: 0, kills: 0, coins: 0, relics: [], mobs: [], tele: [], bolts: [], boss: null, portal: null, exit: [0, 0], biome: null, cine: 0, choosing: false, over: false, time: 0, combo: 0, comboT: 0, final: null, seq: 0, order: [] };
+  const run = { allies: [], events: [], freed: [], pickups: [], area: 0, shards: 0, layout: null, stats: { might: 0, vit: 0, swift: 0, arc: 0 }, points: 0, host: true, age: 0, hits: [], hseq: 0, done: new Map(), seen: new Set(), blasts: [], shotsSent: [], killed: [], eseq: 0, tag: 'x', seed: 1, picked: 0, phase: 'play', on: false, floor: 1, lives: 3, level: 1, xp: 0, kills: 0, coins: 0, relics: [], mobs: [], tele: [], bolts: [], boss: null, portal: null, exit: [0, 0], biome: null, cine: 0, choosing: false, over: false, time: 0, combo: 0, comboT: 0, final: null, seq: 0, order: [] };
   const RELICS = [
     ['vamp', 'Vampire Spoon', 'Heal 4 HP for every monster you beat'], ['boom', 'Volatile Remains', 'Monsters explode and hurt their friends'],
     ['chain', 'Static Socks', 'Hits sometimes arc lightning to a second foe'], ['armor', 'Pot Lid Armor', 'Take 18% less damage'],
@@ -329,7 +140,7 @@ export function createCrawl(api) {
     rig.root.scale.setScalar(scale); rig.root.position.set(x, y, z); scene.add(rig.root);
     const bar = document.createElement('div'); bar.className = 'hud tag mobbar';
     const fill = document.createElement('i'), track = document.createElement('div'); track.className = 'bar'; track.append(fill);
-    const label = document.createElement('div'); label.textContent = elite ? 'Elite ' + type : ''; bar.append(label, track); $('tags').append(bar);
+    const label = document.createElement('div'); label.textContent = type === 'brute' ? 'Champion' : type === 'nest' ? 'Nest' : type === 'cage' ? 'Cage' : elite ? 'Elite ' + type : ''; bar.append(label, track); $('tags').append(bar);
     const hp = Math.round(d.hp * (elite ? 3 : 1) * (1 + (run.floor - 1) * 0.24));
     const mob = { id: ++run.seq, type, d, rig, x, y, z, face: 0, hp, max: hp, elite, scale, color, gait: 0, moving: 0, wind: 0, strike: 0, rest: rand(.5, 1.5), stun: 0, kx: 0, kz: 0, path: [], think: 0, born: 0, dead: 0, charging: 0, bar, fill, awake: false };
     mob.target = { mob, bot: true, peer: 'm' + mob.id, x, y, z, r: d.r * scale, visible: true, flashT: 0, hurtX: 0, hurtZ: 0, color: 0, state: { flags: 0 }, height: 1.6 * scale };
@@ -429,6 +240,16 @@ export function createCrawl(api) {
       return m.dead < .6;
     }
     const prey = nearestPlayer(m.x, m.z), dx = prey.x - m.x, dz = prey.z - m.z, d = Math.hypot(dx, dz), seen = prey.alive;
+    if (m.d.still) {                                                // nests and cages just sit there
+      m.kx = m.kz = m.wind = 0; m.y = api.heightAt(m.x, m.z);
+      if (m.d.hatch && seen && d < 15 && (m.rest -= dt) <= 0) {
+        m.rest = 5.5; m.brood = (m.brood ?? []).filter(o => !o.dead);
+        const a = rand(0, 6.28), i = api.toCell(m.x + Math.sin(a) * 2), j = api.toCell(m.z + Math.cos(a) * 2);
+        if (m.brood.length < 2 && run.mobs.filter(o => !o.dead).length < 24 && !api.solid(i, j)) { const o = spawnMob(pick(['slime', 'spider', 'bat']), i, j, false); o.area = m.area; o.awake = true; o.born = 0; m.brood.push(o); m.pulse = 1; emit(m.x, m.y + 1.2, m.z, [m.color, '#fff'], { n: 24, speed: 4 }); tone(200, 90, .4, 'sawtooth', .1); }
+      }
+      m.pulse = Math.max(0, (m.pulse ?? 0) - dt * 2); m.wind = 0;
+      animateMob(m, dt, t); return true;
+    }
     if (!m.awake && d < 13 && seen) { m.awake = true; for (const o of run.mobs) if (!o.awake && Math.hypot(o.x - m.x, o.z - m.z) < 7) o.awake = true; emit(m.x, m.y + m.target.height, m.z, '#ffd23d', { n: 5, speed: 1, up: 2 }); }
     m.stun -= dt; m.strike = Math.max(0, m.strike - dt * 3.6); let moving = false;
     m.dodgeCd = (m.dodgeCd ?? 0) - dt; m.back = (m.back ?? 0) - dt; m.slot ??= (m.id * 2.39996) % 6.283;
@@ -460,6 +281,11 @@ export function createCrawl(api) {
             if (run.mobs.filter(o => !o.dead).length < 24) for (const side of [-1, 1]) { const x = m.x + side * 1.6, z = m.z + .8; if (api.solid(api.toCell(x), api.toCell(z))) continue; const o = spawnMob('skeleton', api.toCell(x), api.toCell(z), false); o.awake = true; o.born = 0; fx.pillar(o.x, o.y, o.z, '#5cff9a', .7, 5, .6); }
             tone(90, 500, .8, 'sawtooth', .12);
           }
+          else if (D.slam) {
+            const sx = m.x + Math.sin(m.face) * 1.8, sz = m.z + Math.cos(m.face) * 1.8;
+            blast({ x: sx, z: sz, r: 2.6, dmg: D.dmg, knock: 16 }); boom(sx, api.heightAt(sx, sz), sz); ring(sx, m.y, sz, '#ffd23d', 5, .5); shake(.45); tone(80, 30, .4, 'sawtooth', .2);
+            if (m.hp < m.max * .5) for (let k = 0; k < 10; k++) bolt(sx, m.y + .5, sz, k / 10 * 6.283, 5.5, m.color, 10, .3);
+          }
           else if (D.ranged) {
             const dir = Math.atan2(dx, dz);
             for (const off of m.elite ? [-.22, 0, .22] : [0]) bolt(m.x + Math.sin(dir) * .5, m.y + .9, m.z + Math.cos(dir) * .5, dir + off, D.blink ? 6.5 : 9.5, D.ranged, D.dmg, D.blink ? .36 : .18);
@@ -480,6 +306,7 @@ export function createCrawl(api) {
         else if (turns && m.rest <= 0 && d < D.reach * (D.charge || D.ranged || D.leaper || D.bomb ? 1 : m.scale) && clear && (!D.charge || d > 2)) {
           m.wind = .001; m.face = Math.atan2(dx, dz);
           if (D.charge) warn({ x: m.x, z: m.z, dir: m.face, len: 8, width: 1.2, time: D.wind });
+          if (D.slam) warn({ x: m.x + Math.sin(m.face) * 1.8, z: m.z + Math.cos(m.face) * 1.8, r: 2.7, time: D.wind });
           if (D.leaper) warn({ x: prey.x, z: prey.z, r: 1, time: D.wind + .45 });
           if (D.bomb) warn({ x: m.x, z: m.z, r: 2.4, time: D.wind, color: '#ffb02e', fx: 'boom', dmg: D.dmg, knock: 14 });
           if (D.blink && d < 4) { emit(m.x, m.y + .8, m.z, '#ff5ef0', { n: 20, speed: 3 }); for (let k = 0; k < 12; k++) { const a = Math.random() * 6.28, x = prey.x + Math.sin(a) * 7, z = prey.z + Math.cos(a) * 7; if (!api.solid(api.toCell(x), api.toCell(z)) && api.hazardAt(x, z) !== 1) { m.x = x; m.z = z; break; } } emit(m.x, m.y + .8, m.z, '#ff5ef0', { n: 20, speed: 3 }); }
@@ -518,6 +345,8 @@ export function createCrawl(api) {
     m.rig.root.rotation.x = -wind * .28 + (k > 0 ? Math.sin(k * Math.PI) * .42 : 0) + m.moving * .09 - flinch * .9;
     m.rig.root.rotation.z = flinch * 1.4 * (m.id % 2 ? 1 : -1) + (m.stun > .3 ? Math.sin(t * 18) * .08 : 0);
     m.rig.root.position.y += Math.sin(m.hop / .28 * Math.PI) * .8 + (k > 0 ? Math.sin(k * Math.PI) * .22 : 0);
+    m.rig.flash(tg.flashT > .05);
+    if (m.d.still) { m.rig.root.rotation.set(flinch * .4, m.face, flinch * .6 * (m.id % 2 ? 1 : -1)); }
     if (m.charging > 0 && Math.random() < dt * 30) fx.sparks(m.x, m.y + .2, m.z, '#c8b8a0', 2, 3, 2, .3);
     m.rig.pose(m, t);
     if (m.stun > 0 && Math.random() < dt * 12) emit(m.x, m.y + tg.height, m.z, ['#cdefff', '#fff'], { n: 1, speed: .8, up: .6 });
@@ -561,9 +390,10 @@ export function createCrawl(api) {
       dmg = Math.max(1, Math.round(dmg * .3)); knock *= .2; fx.sparks(m.x + Math.sin(m.face) * .5, m.y + 1, m.z + Math.cos(m.face) * .5, ['#fff', '#ffd23d'], 18, 10, 3); floatText(m.x, m.y + 2, m.z, 'BLOCK', '#c8ccd8'); tone(1800, 900, .08, 'square', .1);
     }
     m.hp -= dmg; m.target.flashT = .12; m.target.hurtX = dx; m.target.hurtZ = dz; m.awake = true;
-    const push = Math.sign(knock) * Math.abs(knock) * (m.elite ? .35 : .7);
+    const push = Math.sign(knock) * Math.abs(knock) * (m.d.still || m.type === 'brute' ? .08 : m.elite ? .35 : .7);
     m.kx += dx * push; m.kz += dz * push;
-    if (stun) m.stun = stun; else if (!m.elite && m.wind < .6) { m.wind = 0; m.stun = .16; }
+    if (m.d.still) { fx.sparks(m.x, m.y + 1, m.z, [m.color, '#fff'], 10, 6, 3); }
+    else if (stun) m.stun = m.type === 'brute' ? stun * .35 : stun; else if (!m.elite && m.type !== 'brute' && m.wind < .6) { m.wind = 0; m.stun = .16; }
     if (m.hp <= 0) killMob(m, by);
   }
   function gainXp(n) {
@@ -580,6 +410,8 @@ export function createCrawl(api) {
       const x = m.x + side * .7; if (api.solid(api.toCell(x), api.toCell(m.z))) continue;
       const o = spawnMob('slime', api.toCell(x), api.toCell(m.z), false); o.x = x; o.z = m.z; o.scale = .65; o.max = o.hp = Math.round(o.max * .45); o.awake = true; o.kx = side * 9; o.rest = .9; o.target.r = o.d.r * .65;
     }
+    if (m.type === 'cage') { api.drop(m.x, m.z, [43, 43, 43, Math.random() < .5 ? 40 : 43]); }
+    if (m.type === 'brute') api.drop(m.x, m.z, [api.lootWeapon(run.floor + 4), 40, 44, 43, 43, 43, 43]);
     const booms = api.boomsOf(by);
     if (booms) { ring(m.x, m.y, m.z, '#ff8c32', 2.6); emit(m.x, m.y + .5, m.z, ['#ff8c32', '#ffd23d'], { n: 24, speed: 7 }); for (const q of run.mobs) if (!q.dead && Math.hypot(q.x - m.x, q.z - m.z) < 2.6) applyHit(q.id, Math.round(14 * booms * (1 + run.floor * .1)), 0, 0, 0, 0, by); }
     const drop = Math.random();
@@ -591,7 +423,8 @@ export function createCrawl(api) {
   function killFx(m, by) {                  // what everyone sees, and shared experience
     m.dead = .001; m.bar.remove(); run.kills++;
     fx.shatter(m.rig.root, m.target.hurtX, m.target.hurtZ, m.elite ? 1.4 : 1); m.rig.root.visible = false; fx.shock(m.x, m.y + .8, m.z, m.color, m.elite ? 2.6 : 1.5, .28); fx.sparks(m.x, m.y + .8, m.z, [m.color, '#fff'], 24, 12, 6); fx.scorch(m.x, m.y, m.z, .8 * m.scale, m.color, 1.6);
-    if (by === api.myPeer()) raiseShadow(m);
+    if (by === api.myPeer() && !m.d.still && m.type !== 'brute') raiseShadow(m);
+    if (m.type === 'cage') { floatText(m.x, m.y + 2.2, m.z, 'Thank you!', '#8affea'); run.freed.push({ x: m.x, y: m.y, z: m.z, t: 0, rig: villager(m.x, m.y, m.z) }); }
     emit(m.x, m.y + .7, m.z, [m.color, '#fff', '#ffc83d'], { n: 26, speed: 5, up: 4, life: .8 }); ring(m.x, m.y, m.z, m.color, 1.8, .3); tone(320, 60, .22, 'square', .1);
     gainXp(m.d.xp * (m.elite ? 3 : 1));
     if (by !== api.myPeer()) return;
@@ -933,8 +766,131 @@ export function createCrawl(api) {
     run.tele.length = run.bolts.length = 0; timers.length = 0;
   }
 
+  /* ---------- the journey: each area has its own goal, then its gate opens ---------- */
+  const GOALS = { hunt: ['Clear the area', 'Defeat every monster here'], nests: ['Destroy the nests', 'They keep hatching until broken'], cages: ['Free the villagers', 'Break open all three cages'], seal: ['Claim the seal', 'Stand in the circle and hold it'], champion: ['Defeat the champion', 'The last thing between you and the portal'] };
+  function villager(x, y, z) {
+    const g = new THREE.Group(), b = kit.builder(3);
+    b.box(-.12, .2, 0, .16, .4, .18, '#5a4030', 'cloth').box(.12, .2, 0, .16, .4, .18, '#5a4030', 'cloth').box(0, .68, 0, .46, .58, .3, pick(['#c85a4a', '#4a7ac8', '#5a9a5a']), 'cloth').box(0, 1.16, 0, .38, .36, .36, '#f0c098', 'plain').box(0, 1.4, 0, .44, .14, .42, '#6a4228', 'fur').box(-.09, 1.18, .19, .06, .06, .02, '#2a1a20').box(.09, 1.18, .19, .06, .06, .02, '#2a1a20').box(-.32, .72, 0, .13, .46, .15, '#f0c098').box(.32, .72, 0, .13, .46, .15, '#f0c098');
+    b.mesh(g); g.position.set(x, y, z); scene.add(g); return g;
+  }
+  function stepFreed(dt) {
+    for (let k = run.freed.length - 1; k >= 0; k--) {
+      const v = run.freed[k]; v.t += dt;
+      const dz = v.t > 1 ? 3.6 * dt : 0; v.z += dz;
+      v.rig.position.set(v.x, api.heightAt(v.x, v.z) + Math.abs(Math.sin(v.t * (v.t > 1 ? 12 : 8))) * (v.t > 1 ? .14 : .4), v.z);
+      v.rig.rotation.y = v.t > 1 ? 0 : Math.atan2(me.x - v.x, me.z - v.z);
+      if (v.t > 4) { emit(v.x, v.rig.position.y + .6, v.z, ['#8affea', '#fff'], { n: 20, speed: 3 }); scene.remove(v.rig); kit.dispose(v.rig); run.freed.splice(k, 1); }
+    }
+  }
+  const areaMobs = k => run.mobs.filter(m => !m.dead && m.area === k);
+  function startArea(k) {                                          // host: fill the next area
+    const a = run.layout.areas[k], extra = party().length - 1, kinds = ROSTER[Math.min(ROSTER.length - 1, run.floor - 1 + (k > 1 ? 1 : 0))];
+    const place = (type, cell, elite) => { const m = spawnMob(type, cell[0], cell[1], elite); m.area = k; m.max = m.hp = Math.round(m.hp * (1 + .5 * extra)); return m; };
+    const spread = a.cells.filter(([i, j]) => Math.hypot(api.toWorld(i) - me.x, api.toWorld(j) - me.z) > 9);
+    const scatterFoes = (n, from = 0, elites = 0) => { for (let q = 0; q < n; q++) { const c = spread[(from + q * 3) % Math.max(1, spread.length)]; if (c) place(pick(kinds), c, q < elites); } };
+    run.prove = 0; run.waveT = 1; run.goalFrom = run.time;
+    if (a.kind === 'hunt') scatterFoes(Math.min(12, 6 + run.floor + extra * 2), 0, run.floor > 1 ? 1 + extra : 0);
+    else if (a.kind === 'nests') { for (const p of a.points) place('nest', p, false); scatterFoes(3 + extra * 2, 1); }
+    else if (a.kind === 'cages') { for (const p of a.points) { place('cage', p, false); for (const o of [[1, 1], [-1, 1]]) if (!api.solid(p[0] + o[0], p[1] + o[1])) place(pick(kinds), [p[0] + o[0], p[1] + o[1]], false); } }
+    else if (a.kind === 'seal') scatterFoes(4 + extra * 2);
+    else { place('brute', a.middle, false); scatterFoes(3 + extra * 2, 2, extra ? 1 : 0); }
+  }
+  function openWay(k, instant) {                                   // runs on every device
+    const gate = run.layout.gates[k];
+    if (!gate || !world.openGate(k, instant)) return;
+    for (const [i, j] of gate.cells) api.setSolid(i, j, false);
+    api.setSpawn([gate.i, gate.j - 2]);
+    if (!instant) { shake(.5); api.callout('THE WAY OPENS'); [262, 330, 392, 523].forEach((f, i) => tone(f, f, .5, 'triangle', .1, i * .14)); tone(70, 40, 1.6, 'sawtooth', .14); }
+  }
+  function enterArea(k, instant) {                                 // every device moves on together
+    while (run.area < k) { openWay(run.area, instant); run.area++; }
+    const a = run.layout.areas[run.area];
+    if (a && !instant) setTimeoutGame(1.4, () => api.banner(a.name, GOALS[a.kind][0] + ' · ' + GOALS[a.kind][1], '#ffc83d'));
+  }
+  function stepJourney(dt) {
+    stepFreed(dt);
+    const L = run.layout, a = L.areas[run.area];
+    // shards from the hidden paths
+    for (const s of run.pickups) {
+      if (run.shards & 1 << s.k) { if (s.g.visible) { s.g.visible = false; world.claim(s.k); } continue; }
+      s.g.position.y = s.y + 1.3 + Math.sin(run.time * 2.6 + s.k) * .18; s.g.rotation.y = run.time * 1.8;
+      if (Math.random() < dt * 10) emit(s.x + rand(-.4, .4), s.y + 1 + rand(-.4, .8), s.z + rand(-.4, .4), ['#8affea', '#fff'], { n: 1, speed: .2, up: .8, g: -.3, life: .9, size: .1 });
+      if (me.dead <= 0 && Math.hypot(me.x - s.x, me.z - s.z) < 1.5) { run.shards |= 1 << s.k; fx.pillar(s.x, s.y, s.z, '#8affea', 1.2, 12, 1); [659, 880, 1175].forEach((f, i) => tone(f, f, .18, 'triangle', .11, i * .09)); }
+    }
+    for (const q of api.mates()) run.shards |= (q.c?.sh ?? 0) & 7;
+    const have = [0, 1, 2].filter(k => run.shards & 1 << k).length;
+    if (have !== run.shardsSeen) {
+      run.shardsSeen = have; world.shards(have);
+      if (have === 3) { world.vaultOpen(); api.callout('THE VAULT OPENS'); run.points += 2; showPoints(); const v = world.vault(); if (run.host && v) api.drop(v.x, v.z, [api.lootWeapon(run.floor + 7), api.lootWeapon(run.floor + 5), 44, 40, 43, 43, 43, 43]); }
+      else if (have) toast(`Shard ${have} of 3 · the vault by the portal stirs`);
+    }
+    if (!a) return;
+    if (!run.introduced) { run.introduced = true; api.banner(a.name, GOALS[a.kind][0] + ' · ' + GOALS[a.kind][1], '#ffc83d'); }
+    const left = areaMobs(run.area);
+    // the seal
+    if (run.seal) {
+      const here = a.kind === 'seal';
+      run.seal.visible = here;
+      if (here) {
+        const x = api.toWorld(a.middle[0]), z = api.toWorld(a.middle[1]), y = api.heightAt(x, z), held = party().some(q => q.alive && Math.hypot(q.x - x, q.z - z) < 3.4);
+        run.seal.position.set(x, y + .12, z); run.seal.rotation.y += dt * (held ? 1.6 : .3); run.seal.children[1].scale.setScalar(Math.max(.01, run.prove / 14));
+        if (held && Math.random() < dt * 26) { const q = rand(0, 6.28); emit(x + Math.sin(q) * 3.2, y + .2, z + Math.cos(q) * 3.2, ['#ffe08a', '#fff'], { n: 1, speed: .1, up: 2.6, g: -1, life: 1, size: .14 }); }
+        if (run.host && held) { run.prove += dt; run.waveT -= dt; if (run.waveT <= 0 && left.length < 7) { run.waveT = 4.5; const kinds = ROSTER[Math.min(ROSTER.length - 1, run.floor)]; for (let q = 0; q < 2 + party().length; q++) { const c = a.cells[(Math.random() * a.cells.length) | 0]; const m = spawnMob(pick(kinds), c[0], c[1], false); m.area = run.area; m.awake = true; m.born = 0; fx.pillar(m.x, m.y, m.z, '#b06bff', .8, 8, .6); } } }
+      }
+    }
+    if (!run.host || run.time - run.goalFrom < 1.5) return;
+    const done = a.kind === 'seal' ? run.prove >= 14 : a.kind === 'nests' ? !left.some(m => m.type === 'nest') : a.kind === 'cages' ? !left.some(m => m.type === 'cage') : a.kind === 'champion' ? !left.some(m => m.type === 'brute') : left.length === 0;
+    if (!done) return;
+    api.drop(me.x, me.z, [43, 43, 40]); gainXp(30 + run.floor * 8);
+    if (a.kind === 'seal' || a.kind === 'nests') for (const m of left) { m.hp = 0; killMob(m, ''); }
+    if (run.area < 3) { enterArea(run.area + 1); startArea(run.area); }
+    else { run.area = 4; api.callout('THE ROAD IS CLEAR'); openPortal(); }
+  }
+  function goalText() {
+    const a = run.layout.areas[run.area];
+    if (!a) return 'Find the portal';
+    const left = areaMobs(run.area), of = type => left.filter(m => m.type === type).length;
+    const n = a.kind === 'nests' ? `${3 - of('nest')} of 3` : a.kind === 'cages' ? `${3 - of('cage')} of 3` : a.kind === 'seal' ? `${Math.min(100, Math.floor(run.prove / 14 * 100))}%` : a.kind === 'hunt' ? `${left.length} left` : '';
+    return `${run.area + 1}/4 · ${GOALS[a.kind][0]}${n ? ' · ' + n : ''}${run.shards ? '  ◆' + run.shardsSeen + '/3' : ''}`;
+  }
+  function goalTarget() {                                          // what the arrow points at
+    if (!run.layout) return null;
+    const a = run.layout.areas[run.area];
+    if (!a) return null;
+    if (a.kind === 'seal') return { x: api.toWorld(a.middle[0]), z: api.toWorld(a.middle[1]) };
+    let best = null, d = 1e9;
+    for (const m of areaMobs(run.area)) { if (a.kind === 'nests' && m.type !== 'nest' || a.kind === 'cages' && m.type !== 'cage' || a.kind === 'champion' && m.type !== 'brute') continue; const q = Math.hypot(m.x - me.x, m.z - me.z); if (q < d) { d = q; best = m; } }
+    return best;
+  }
+  function buildJourney(layout, R) {
+    run.layout = layout; run.area = 0; run.shards = 0; run.shardsSeen = 0; run.introduced = false; run.prove = 0;
+    for (const gate of layout.gates) for (const [i, j] of gate.cells) api.setSolid(i, j, true);
+    const kinds = shuffled(['statue', 'anvil', 'merchant', 'fountain', 'altar', 'cage'], R);
+    layout.nooks.forEach((n, k) => {
+      run.events.push(makeEvent(kinds[k], api.toWorld(n.i), api.toWorld(n.j)));
+      const x = api.toWorld(n.i + n.side * 2), z = api.toWorld(n.j + 2), y = api.heightAt(x, z), g = new THREE.Group(), b = kit.builder(2);
+      b.box(0, 0, 0, .46, .7, .46, '#8affea', 'plain', 0, .785).box(0, .46, 0, .3, .3, .3, '#ffffff', 'plain', .6, .785, .6).box(0, -.46, 0, .3, .3, .3, '#3ab8a8', 'plain', .6, .785, .6); b.mesh(g, kit.MATS.glow);
+      g.position.set(x, y + 1.3, z); scene.add(g); run.pickups.push({ k, x, y, z, g });
+    });
+    const two = layout.areas[1 + (R() * 2 | 0)].points[2];
+    run.events.push(makeEvent('obelisk', api.toWorld(two[0]) + 1.5, api.toWorld(two[1]) + 1.5));
+    const seal = new THREE.Group(), ringM = new THREE.Mesh(new THREE.RingGeometry(3, 3.5, 40), glow('#ffe08a', .7)), fill = new THREE.Mesh(new THREE.CircleGeometry(3, 40), glow('#ffd23d', .3));
+    ringM.rotation.x = fill.rotation.x = -Math.PI / 2; seal.add(ringM, fill);
+    for (let q = 0; q < 6; q++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(.3, 1.2), glow('#fff0b0', .8)); m.rotation.x = -Math.PI / 2; m.rotation.z = q * 1.047; m.position.set(Math.sin(q * 1.047) * 2, .02, Math.cos(q * 1.047) * 2); seal.add(m); }
+    seal.visible = false; scene.add(seal); run.seal = seal;
+    if (run.host) {
+      startArea(0);
+      const lair = ROSTER[Math.min(ROSTER.length - 1, run.floor)];
+      layout.nooks.forEach(n => { for (const [a, b] of [[0, 0], [1, 2]]) { const m = spawnMob(pick(lair), n.i - n.side * 1 + a, n.j - 2 + b, b === 0); m.area = -1; } });
+    }
+  }
+
   /* ---------- floors ---------- */
   function clearFloor() {
+    for (const v of run.freed) scene.remove(v.rig);
+    for (const s of run.pickups) scene.remove(s.g);
+    if (run.seal) scene.remove(run.seal);
+    run.freed.length = run.pickups.length = 0; run.seal = null; run.layout = null; run.area = 0;
     for (const a of run.allies) scene.remove(a.root);
     for (const e of run.events) scene.remove(e.root);
     run.events.length = 0;
@@ -949,8 +905,8 @@ export function createCrawl(api) {
   function setSeed(seed) {
     run.seed = seed;
     const R = seeded(seed);
-    const lands = shuffled(REALMS, R), rest = shuffled([BIOMES[0], ...BIOMES.slice(1)], R);
-    run.order = [lands[0], rest[0], rest[1], lands[1], rest[2], rest[3], lands[2], rest[4], rest[5]];       // floors 1, 4 and 7 open onto a realm
+    const lands = shuffled(REALMS, R), deep = shuffled(BIOMES, R);
+    run.order = [lands[0], deep[0], deep[1], lands[1], deep[2], deep[0], lands[2], lands[3], deep[1]];       // mostly open country, with descents between
     run.final = BOSS_KEYS[2 + (R() * 3 | 0)];
   }
   function loadFloor() {
@@ -960,33 +916,31 @@ export function createCrawl(api) {
     const temple = !bossFloor && run.floor > 1 && (seeded(run.seed * 31 + run.floor)() < .025 || run.forceTemple === run.floor);
     const biome = temple ? TEMPLE : run.order[(run.floor - 1) % run.order.length];
     N = biome.open && !bossFloor ? 61 : 41;
-    fx.clear(); clearScenery();
+    fx.clear(); clearScenery(); world.clear();
     const layout = generate(bossFloor ? 'arena' : biome.gen, biome, R);
 
-    run.layoutSets = layout.land.sets;
-    run.biome = biome; run.open = !!biome.open && !bossFloor; run.temple = temple; run.exit = layout.exit; run.loaded = run.floor; run.phase = 'play'; run.seen.clear();
+    const journey = !!layout.areas;
+    run.biome = biome; run.open = journey; run.temple = temple; run.exit = layout.exit; run.loaded = run.floor; run.phase = 'play'; run.seen.clear();
     api.loadLevel(floorDef(layout, biome), N);
-    const chests = bossFloor || temple ? 0 : 3 + (R() * 3 | 0) + (run.open ? 1 : 0);
+    const chests = bossFloor || temple ? 0 : journey ? 6 : 3 + (R() * 3 | 0);
     api.setChests(chests, run.floor);
     api.place(layout.start, layout.exit);
     api.horizon(run.open || temple);
-    if (run.open) buildVista(biome.vista, layout, R);
-    if (!temple) buildLandmarks(layout, biome, R);
-    const cells = [], water = [...layout.land.pits].map(k => [Math.floor(k / N), k % N]);
-    for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) if (!layout.g[i][j] && !layout.land.bridges.has(i * N + j)) cells.push([i, j]);
-    if (!temple && !bossFloor) life.populate({ sets: layout.land.sets, cells, water, open: run.open, kind: biome.vista, dress: biome.dress, height: api.heightAt, me, solidAt: (x, z) => api.solid(api.toCell(x), api.toCell(z)), seed: run.seed + run.floor * 131 });
-    else life.clear();
-    if (temple) buildTemple(layout); else if (!bossFloor) buildEvents(layout, R);
+    if (journey) { world.build(layout, biome, R); buildJourney(layout, R); }
+    else if (temple) buildTemple(layout);
+    else if (!bossFloor) buildEvents(layout, R);
     if (bossFloor) startBoss(run.floor >= 9 ? run.final : run.floor === 3 ? 'slimeking' : 'colossus');
     else if (temple) { run.tt = 0; run.stageAt = 0; api.banner(biome.name, 'Three commandments', '#8ac8ff'); api.music('boss'); }
+    else if (run.layout) { api.banner(biome.name, 'Floor ' + run.floor + ' · the road leads north', '#ffc83d'); api.music('crawl'); }
     else {
       if (run.host) {
-        const extra = party().length - 1, kinds = ROSTER[Math.min(ROSTER.length - 1, run.floor - 1)], count = Math.min(24, 9 + run.floor * 2 + extra * 3 + (run.open ? 5 : 0)), elites = Math.min(4, Math.floor(run.floor / 2) + (extra ? 1 : 0));
+        const extra = party().length - 1, kinds = ROSTER[Math.min(ROSTER.length - 1, run.floor - 1)], count = Math.min(24, 9 + run.floor * 2 + extra * 3), elites = Math.min(4, Math.floor(run.floor / 2) + (extra ? 1 : 0));
         layout.spots.slice(8, 8 + count).forEach(([i, j], k) => { const m = spawnMob(pick(kinds), i, j, k < elites); m.max = m.hp = Math.round(m.hp * (1 + .5 * extra)); });
       }
       api.banner(biome.name, 'Floor ' + run.floor, '#ffc83d'); api.music('crawl');
     }
     run.cine = bossFloor ? 3.4 : temple ? 3 : 1.6;
+    if (run.layout) run.introduced = false;
   }
   function openPortal() {
     if (run.portal) return;
@@ -1029,145 +983,16 @@ export function createCrawl(api) {
   function clearScenery() {
     bobbing.length = 0;
     if (!scenery) return;
-    scene.remove(scenery); scenery.traverse(o => { if (o.userData.own) { o.geometry.dispose(); o.material.dispose(); } }); scenery = null;
+    scene.remove(scenery); scenery.traverse(o => { o.geometry?.dispose(); if (o.userData.own) o.material.dispose(); }); scenery = null;
   }
   const flat = (color, o = {}) => new THREE.MeshBasicMaterial({ color, fog: false, ...o });
   function own(geo, mat, x, y, z, parent = scenery) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.userData.own = true; parent.add(m); return m; }
-  const SKIES = { sky: { top: '#3a7fe0', low: '#d8f4ff', sun: '#fff6c8', far: ['#7fa8d8', '#5c86bd'], rock: '#6b5a4a', turf: '#6ac850', glow: '#fff6c8' },
-    aurora: { top: '#090520', low: '#3a2a7a', sun: '#cfe8ff', far: ['#2c2466', '#1d1848'], rock: '#3a3068', turf: '#3dffd0', glow: '#8a6aff' },
-    dusk: { top: '#4a2a6a', low: '#ffb066', sun: '#ffe08a', far: ['#a0567a', '#6a3a62'], rock: '#8a4a3a', turf: '#e8a060', glow: '#ff8a5a' } };
-  function buildVista(kind, layout, R) {
-    const K = SKIES[kind] ?? SKIES.sky; scenery = new THREE.Group(); scene.add(scenery);
-    const dome = new THREE.SphereGeometry(150, 24, 16), top = new THREE.Color(K.top), low = new THREE.Color(K.low), c = new THREE.Color(), col = [];
-    const pos = dome.attributes.position;
-    for (let i = 0; i < pos.count; i++) { c.copy(low).lerp(top, clamp(pos.getY(i) / 70, 0, 1)); col.push(c.r, c.g, c.b); }
-    dome.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    own(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }), 0, 0, 0).renderOrder = -10;
-    const sun = own(new THREE.CircleGeometry(11, 32), flat(K.sun), -40, 34, -125); sun.lookAt(0, 0, 0);
-    const halo = own(new THREE.CircleGeometry(20, 32), flat(K.glow, { transparent: true, opacity: .25, depthWrite: false, blending: THREE.AdditiveBlending }), -40, 34, -124); halo.lookAt(0, 0, 0);
-    for (let k = 0; k < 30; k++) {                                   // two rings of mountains
-      const near = k < 16, a = (near ? k / 16 : (k - 16) / 14 + .03) * 6.283, d = (near ? 72 : 100) + R() * 8, h = (near ? 14 : 26) + R() * 16;
-      own(new THREE.ConeGeometry(h * .75, h, 5), flat(K.far[near ? 1 : 0]), Math.sin(a) * d, h / 2 - 4, Math.cos(a) * d).rotation.y = R() * 6;
-      if (kind === 'sky' && h > 30) own(new THREE.ConeGeometry(h * .2, h * .27, 5), flat('#ffffff'), Math.sin(a) * d, h - 4 - h * .13, Math.cos(a) * d);
-    }
-    for (let k = 0; k < 11; k++) {                                   // floating islands
-      const a = R() * 6.283, d = 52 + R() * 20, g = new THREE.Group(); g.position.set(Math.sin(a) * d, 8 + R() * 22, Math.cos(a) * d); scenery.add(g);
-      const w = 3 + R() * 6;
-      own(new THREE.ConeGeometry(w * .7, w, 6), flat(K.rock), 0, -w / 2, 0, g).rotation.x = Math.PI;
-      own(new THREE.CylinderGeometry(w * .72, w * .7, .7, 6), flat(K.turf), 0, .3, 0, g);
-      for (let t = 0; t < 3; t++) own(new THREE.ConeGeometry(.6, 1.8 + R() * 2, 5), flat(t ? K.turf : K.glow), (R() - .5) * w, 1.5, (R() - .5) * w, g);
-      if (R() < .5) own(new THREE.PlaneGeometry(.9, 12), flat('#bfe8ff', { transparent: true, opacity: .55, side: THREE.DoubleSide, depthWrite: false }), w * .55, -6, 0, g);
-      bobbing.push({ g, y: g.position.y, p: R() * 6 });
-    }
-    for (let k = 0; k < 26; k++) { const a = R() * 6.283, d = 40 + R() * 70, y = 30 + R() * 30, puff = own(new THREE.BoxGeometry(8 + R() * 12, 1.6, 4 + R() * 6), flat(kind === 'aurora' ? '#6a5ab8' : '#ffffff', { transparent: true, opacity: kind === 'aurora' ? .25 : .6, depthWrite: false }), Math.sin(a) * d, y, Math.cos(a) * d); bobbing.push({ g: puff, y, p: R() * 6, drift: .6 + R() }); }
-    if (kind === 'aurora') for (let k = 0; k < 6; k++) { const ribbon = own(new THREE.PlaneGeometry(70, 12), flat(['#3dffd0', '#ff6adf', '#6a8aff'][k % 3], { transparent: true, opacity: .16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }), Math.sin(k) * 60, 44 + k * 3, -90 + Math.cos(k * 2) * 20); bobbing.push({ g: ribbon, y: ribbon.position.y, p: k, sway: 1 }); }
-    // one great landmark standing in the land itself, on rock you cannot walk through
-    for (let n = 0; n < 4; n++) {
-      const side = n % 2 ? 1 : -1, along = (R() - .5) * N, out = api.toWorld(N - 1) + 5 + R() * 6;
-      const g = new THREE.Group(); g.position.set(n < 2 ? along : side * out, 0, n < 2 ? side * out : along); g.scale.setScalar(1.3 + R() * .8); scenery.add(g);
-      if (kind === 'sky') { part(g, [['#6b4a2a', 1.6, 9, 1.6, 0, 4.5, 0], ['#6b4a2a', .6, 3, .6, 1.3, 6, 0], ['#6b4a2a', .6, 3, .6, -1.2, 7, .5]]); for (let k = 0; k < 14; k++) part(g, [[['#4fbf40', '#66d84a', '#8ae85a', '#ffb0d8'][k % 4], 2.6, 1.6, 2.6, 0, 0, 0]], Math.sin(k * 2.4) * (1 + k % 3), 8.5 + (k % 5) * .8, Math.cos(k * 2.4) * (1 + k % 3)); }
-      else { const hue = kind === 'aurora' ? ['#3dffd0', '#8fe4ff', '#ff6adf'] : ['#ffb02e', '#ffd23d', '#ff8c32']; part(g, [[hue[0], 1.4, 9, 1.4, 0, 4.5, 0, 1], [hue[1], .8, 6, .8, 1.3, 3, .4, 1], [hue[2], .8, 5, .8, -1.2, 2.5, -.6, 1], ['#ffffff', .7, .7, .7, 0, 10, 0, 1]]); }
-    }
-  }
-  function stepScenery(dt) {
-    for (const b of bobbing) {
-      b.p += dt;
-      if (b.drift) { b.g.position.x += b.drift * dt; if (b.g.position.x > 110) b.g.position.x = -110; }
-      else if (b.sway) { b.g.position.y = b.y + Math.sin(b.p * .5) * 3; b.g.rotation.z = Math.sin(b.p * .3) * .12; }
-      else b.g.position.y = b.y + Math.sin(b.p * .6) * .9;
-    }
-    for (const e of run.events) e.anim(run.time, dt);
-  }
-
-  function mason() {
-    const pos = [], col = [], nor = [], unit = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), P = unit.attributes.position, Q = unit.attributes.normal, c = new THREE.Color();
-    return {
-      box(x, y, z, w, h, d, color, yaw = 0) {
-        c.set(color); const cs = Math.cos(yaw), sn = Math.sin(yaw);
-        for (let k = 0; k < P.count; k++) {
-          const lx = P.getX(k) * w, lz = P.getZ(k) * d, nx = Q.getX(k), nz = Q.getZ(k);
-          pos.push(x + lx * cs + lz * sn, y + P.getY(k) * h, z - lx * sn + lz * cs); nor.push(nx * cs + nz * sn, Q.getY(k), -nx * sn + nz * cs); col.push(c.r, c.g, c.b);
-        }
-      },
-      mesh(parent) {
-        if (!pos.length) return;
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-        const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.userData.own = true; parent.add(m);
-      }
-    };
-  }
-  function buildLandmarks(layout, biome, R) {
-    const L = layout.land, pieces = new Set();
-    for (const [name, i, j] of L.sets) for (const [a, b] of life.places[name]) pieces.add((i + a) * N + j + b);
-    if (!L.pits.size && !L.props.size) return;
-    scenery ??= new THREE.Group(); scene.add(scenery);
-    const B = life.mason(), G = life.mason(false), W = i => api.toWorld(i), ground = (x, z) => layout.terrain ? layout.terrain(x, z) : 0;
-    const rock = biome.feature === 'bones' ? ['#c8926a', '#b07a54', '#d8a47a'] : biome.feature === 'chasm' ? ['#4a3f78', '#3a3064', '#5a4c90'] : ['#8a8a92', '#74747e', '#9c9ca4'];
-    for (const [i, j] of L.rocks) {
-      if (pieces.has(i * N + j)) continue;
-      const x = W(i), z = W(j), y = ground(x, z), h = .9 + R() * 1.8;
-      B.box(x, y + h / 2 - .2, z, 1.4, h, 1.4, pick(rock), R()); B.box(x + (R() - .5) * .5, y + h, z + (R() - .5) * .5, .9, .7, .9, pick(rock), R() * 2);
-      if (biome.feature !== 'bones' && R() < .6) B.box(x, y + h + .34, z, 1, .12, 1, '#5a9a48', R());
-    }
-    for (const [i, j] of L.trees) {                                     // trees as tall as towers
-      const x = W(i + .5), z = W(j + .5), y = ground(x, z), h = 15 + R() * 6, bark = pick(['#6a4a30', '#5c3f2a', '#74533a']);
-      B.box(x, y + h / 2, z, 2.4, h + 1, 2.4, bark, R() * .5);
-      for (let k = 0; k < 6; k++) { const a = k * 1.05 + R(); B.box(x + Math.sin(a) * 1.7, y + .5, z + Math.cos(a) * 1.7, .8, 1.4, 2.2, bark, a); B.box(x + Math.sin(a) * 1.25, y + 2.2, z + Math.cos(a) * 1.25, .5, 3, .5, bark, a); }
-      for (let k = 0; k < 4; k++) { const a = k * 1.6 + R(); B.box(x + Math.sin(a) * 2.8, y + h - 4 + k, z + Math.cos(a) * 2.8, .7, .7, 4.6, bark, a); }
-      for (let k = 0; k < 11; k++) { const a = R() * 6.283, d = R() * 5.5, w = 3.5 + R() * 4; B.box(x + Math.sin(a) * d, y + h - 1.5 + R() * 6, z + Math.cos(a) * d, w, 1.6 + R() * 1.6, w, pick(['#2f7a3a', '#3f9448', '#56a84a', '#2a6a44']), R()); }
-      for (let k = 0; k < 5; k++) { const a = R() * 6.283, d = 2 + R() * 3, len = 2 + R() * 5; B.box(x + Math.sin(a) * d, y + h - 2 - len / 2, z + Math.cos(a) * d, .12, len, .12, '#4a8a3a'); G.box(x + Math.sin(a) * d, y + h - 2 - len, z + Math.cos(a) * d, .3, .3, .3, '#ffe88a'); }
-    }
-    for (const [i, j] of L.spires) {
-      const x = W(i), z = W(j), y = ground(x, z), h = 7 + R() * 10, hue = pick(['#3dffd0', '#8a6aff', '#ff6adf', '#5ac8ff']);
-      G.box(x, y + h / 2, z, .8, h, .8, hue, .78); G.box(x, y + h + .5, z, .45, 1, .45, '#ffffff', .78);
-      for (let k = 0; k < 3; k++) { const a = k * 2.1 + R(); G.box(x + Math.sin(a) * .7, y + h * .18, z + Math.cos(a) * .7, .35, h * .36, .35, hue, a); }
-      B.box(x, y + .4, z, 1.7, .9, 1.7, '#2a2250', R());
-    }
-    for (const [i, j, toward, k] of L.ribs) {                          // the ribcage of something enormous
-      const x = W(i), z = W(j), y = ground(x, z), bone = k % 2 ? '#e8dcc0' : '#d8c8a8';
-      B.box(x, y + 3.5, z, 1.3, 7.5, 1.2, bone);
-      for (let t = 1; t <= 6; t++) { const u = t / 6; B.box(x + toward * u * u * 7.8, y + 7 + Math.sin(u * 1.57) * 4.2, z, 2.2 - u, 1.1 - u * .5, 1.1 - u * .4, bone); }
-      if (k === 0) B.box(W(30), ground(W(30), z) + 11.4, z + 15, 1.4, 1.2, 32, bone);
-      if (k === 0) { const sx = W(30), sz = z - 6; B.box(sx, 12, sz, 7, 4.5, 5, bone); B.box(sx, 9.4, sz + 1, 5, 1.2, 4, bone); for (const e of [-1.8, 1.8]) { B.box(sx + e, 12.6, sz + 2.55, 1.6, 1.4, .2, '#1a0f14'); G.box(sx + e, 12.6, sz + 2.7, .5, .5, .1, '#ff8a3a'); B.box(sx + e * 2.2, 15, sz - 1, .9, 3, .9, bone, e); } }
-    }
-    const c = L.castle;
-    if (c) {
-      const stone = ['#9a94a0', '#8a8490', '#a6a0ac'];
-      for (const [k, h] of L.props) {
-        const i = Math.floor(k / N), j = k % N, x = W(i), z = W(j);
-        if (h !== 7) continue;
-        B.box(x, 3, z, 1.5, 6.4, 1.5, pick(stone)); if ((i + j) % 2) B.box(x, 6.6, z, 1.1, 1, 1.1, pick(stone));
-        if ((i + j) % 6 === 0) { const alongX = j === c.j0 || j === c.j1, out = j === c.j0 || i === c.i0 ? -.82 : .82; G.box(x + (alongX ? 0 : out), 3.6, z + (alongX ? out : 0), alongX ? .8 : .1, 2.2, alongX ? .1 : .8, pick(['#b3263f', '#2f5fc0'])); }
-      }
-      const tower = (x, z, w, h, roof) => {
-        B.box(x, h / 2, z, w, h, w, '#908a98'); B.box(x, h + .4, z, w + .8, .8, w + .8, '#a6a0ac');
-        for (let t = 0; t < 5; t++) B.box(x, h + 1.2 + t * 1.1, z, (w + .6) * (1 - t / 5.4), 1.1, (w + .6) * (1 - t / 5.4), roof);
-        B.box(x, h + 8, z, .16, 3, .16, '#4a3a2a'); G.box(x + .8, h + 8.8, z, 1.5, .9, .08, '#ffd23d');
-        for (const [ox, oz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) for (const y of [h * .45, h * .75]) G.box(x + ox * w / 2, y, z + oz * w / 2, ox ? .1 : .7, 1.3, oz ? .1 : .7, '#ffcf6a');
-      };
-      for (const [ti, tj] of [[c.i0, c.j0], [c.i1, c.j0], [c.i0, c.j1], [c.i1, c.j1]]) tower(W(ti), W(tj), 4.6, 12, '#a8323a');
-      tower(W(30), W(c.j0 + 2.5), 6.4, 17, '#3a4a9a'); tower(W(26.6), W(c.j0 + 2.5), 3.4, 12, '#3a4a9a'); tower(W(33.4), W(c.j0 + 2.5), 3.4, 12, '#3a4a9a');
-      B.box(W(30), 4.5, W(c.j0 + 2.5), 13.5, 9, 6, '#8a8490');
-      B.box(W(30), 2.2, W(c.j0 + 4.6), 2.8, 4.4, .5, '#4a2a1a'); for (const e of [-4, 4]) G.box(W(30) + e, 6, W(c.j0 + 4.55), 1, 1.8, .1, '#ffcf6a');
-      for (const [x, z, ry] of [[W(30), W(c.j0), 0], [W(30), W(c.j1), 0], [W(c.i0), W(29), 1.571], [W(c.i1), W(29), 1.571]]) { B.box(x, 6.2, z, 8.4, 1.6, 1.7, '#8a8490', ry); for (let t = -3; t <= 3; t++) B.box(x + Math.cos(ry) * t * 1.1, 5, z - Math.sin(ry) * t * 1.1, .18, 1.2, .18, '#3a3644'); }
-    }
-    for (const k of L.bridges) {                                       // rails and lanterns along every bridge
-      const i = Math.floor(k / N), j = k % N, x = W(i), z = W(j), y = ground(x, z);
-      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (L.pits.has((i + a) * N + j + b)) {
-        B.box(x + a * .72, y + .55, z + b * .72, a ? .14 : 1.5, .14, b ? .14 : 1.5, '#8a5a2b'); B.box(x + a * .72, y + .28, z + b * .72, .18, .66, .18, '#6b4320');
-        if ((i + j) % 4 === 0) { B.box(x + a * .72, y + .9, z + b * .72, .16, .8, .16, '#4a3a2a'); G.box(x + a * .72, y + 1.45, z + b * .72, .32, .36, .32, '#ffd23d'); }
-      }
-      if ((i + j) % 3 === 0) B.box(x, -2.4, z, .9, 4.4, .9, '#6a6674');
-    }
-    B.mesh(scenery); G.mesh(scenery);
-  }
-
+  function stepScenery() {}
   /* ---------- the Hollow Temple: a seated stone god and its statues ---------- */
   function buildTemple(layout) {
     scenery ??= new THREE.Group(); scene.add(scenery);
     const stone = '#8f8a9c', dark = '#5a556c', deep = '#3a3650', gold = '#c8a85a', W = i => api.toWorld(i);
-    const B = life.mason(), G = life.mason(false);
+    const B = kit.builder(1), G = kit.builder(1);
     // two colonnades and the far wall, rising into the dark
     for (const side of [-1, 1]) for (let j = 8; j <= 35; j += 4.5) {
       const x = W(20) + side * 17.2, z = W(j);
@@ -1177,7 +1002,7 @@ export function createCrawl(api) {
     for (const side of [-1, 1]) B.box(W(20) + side * 20, 11, W(21), 1.5, 23, 46, deep);
     B.box(W(20), 14, W(3), 44, 30, 2, deep);
     for (let k = -4; k <= 4; k++) { B.box(W(20) + k * 4.4, 15, W(3) + 1.2, 1.4, 26, .8, dark); G.box(W(20) + k * 4.4 + 2.2, 17, W(3) + 1.05, .3, 9, .2, '#1f3f9a'); }
-    B.mesh(scenery); G.mesh(scenery);
+    B.mesh(scenery, kit.MATS.world); G.mesh(scenery, kit.MATS.worldGlow);
     // the god: seated, enormous, smiling
     const god = new THREE.Group(); god.position.set(W(20), 2.2, W(8)); god.scale.setScalar(.72); scenery.add(god);
     part(god, [[deep, 14, 1.8, 7, 0, .9, -1], [dark, 13, 12, 1.6, 0, 8, -4], [gold, 13.4, .7, 1.8, 0, 14.2, -4], [dark, 2, 15, 2.4, -6.8, 9, -3.4], [dark, 2, 15, 2.4, 6.8, 9, -3.4],
@@ -1335,7 +1160,7 @@ export function createCrawl(api) {
     return e;
   }
   function buildEvents(layout, R) {
-    const n = run.open ? 5 : 2 + (R() < .5 ? 1 : 0), kinds = shuffled(EVENT_KINDS, R);
+    const n = 2 + (R() < .5 ? 1 : 0), kinds = shuffled(EVENT_KINDS, R);
     layout.spots.slice(34, 34 + n).forEach(([i, j], k) => run.events.push(makeEvent(kinds[k % kinds.length], api.toWorld(i), api.toWorld(j))));
   }
   const near = () => run.events.find(e => !e.used && Math.abs(e.y - me.y) < 1 && Math.hypot(e.x - me.x, e.z - me.z) < 2.6);
@@ -1387,7 +1212,7 @@ export function createCrawl(api) {
   function raiseShadow(m) {
     if (me.slots[me.cur]?.w !== 30 || run.allies.filter(a => a.shadow).length >= 7) return;
     const rig = RIGS[m.type](m.color); let n = 0;
-    rig.root.traverse(o => { if (o.isMesh) o.material = o.scale.x * o.scale.y * o.scale.z < .002 ? eyeGlow : (n++ % 3 ? shadowSkin : shadowEdge); });
+    for (const o of rig.meshes) o.material = o.userData.base = o.userData.glow ? eyeGlow : (n++ % 3 ? shadowSkin : shadowEdge);
     const root = rig.root; root.position.set(m.x, api.heightAt(m.x, m.z), m.z); scene.add(root);
     run.allies.push({ shadow: true, rig, root, type: m.type, x: m.x, z: m.z, face: 0, born: 0, life: 40, wind: 0, strike: 0, moving: 0, gait: 0, id: ++run.seq, rest: 1, scale: m.scale * 1.08, stun: 0, charging: 0, leap: 0 });
     fx.pillar(m.x, root.position.y, m.z, '#5a3cd0', 1, 7, .9); fx.sparks(m.x, .3, m.z, ['#7a5cff', '#4ad8ff'], 26, 6, 8, .8); tone(60, 320, .9, 'sawtooth', .16);
@@ -1443,13 +1268,13 @@ export function createCrawl(api) {
   const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
   const TYPE_KEYS = Object.keys(TYPES);
   function pack() {
-    const c = { st: 'run', a: Math.round(run.age), seed: run.seed, floor: run.floor, lv: run.lives, pk: run.picked, boom: has('boom'), ob: run.asked ?? 0, fv: run.forever ? 1 : 0 };
+    const c = { st: 'run', a: Math.round(run.age), seed: run.seed, floor: run.floor, lv: run.lives, pk: run.picked, boom: has('boom'), ob: run.asked ?? 0, fv: run.forever ? 1 : 0, sh: run.shards };
     if (!run.host) { c.hit = run.hits.filter(h => run.time - h.born < 1.5).map(h => [h.n, h.id, h.dmg, h.dx, h.dz, r1(h.knock), h.stun]); return c; }
     c.ph = run.phase;
     c.m = run.mobs.filter(m => !m.dead).slice(0, 26).map(m => [m.id, TYPE_KEYS.indexOf(m.type), r1(m.x), r1(m.z), r2(m.face), Math.max(0, Math.round(m.hp)), m.max, r2(m.wind), r1(m.strike), m.charging > 0 ? 1 : 0, m.stun > 0 ? 1 : 0, m.elite ? 1 : 0, m.d.colors.indexOf(m.color), r1(m.moving), r2(m.scale)]);
     const b = run.boss;
     c.b = b ? [BOSS_KEYS.indexOf(b.key), r1(b.x), r1(b.y), r1(b.z), r2(b.face), Math.max(0, Math.round(b.hp)), b.max, b.rage ? 1 : 0, b.def.moves.indexOf(b.move), r2(b.wind), r1(b.strike), r1(b.casting), r1(b.breathing), r1(b.charging), r1(b.air), r1(b.invuln), r2(b.squash), r1(b.moving), b.dead ? 1 : 0, b.fist ? [b.fist.side, r1(b.fist.x), r1(b.fist.y), r1(b.fist.z)] : 0] : 0;
-    c.po = run.portal ? 1 : 0;
+    c.po = run.portal ? 1 : 0; c.ar = run.area;
     c.tt = r2(run.tt ?? 0); c.wv = run.stage ?? 1; c.pv = r1(run.prove ?? 0);
     c.k = run.killed.filter(k => run.time - k.born < 1.5).slice(-10).map(k => [k.id, k.by]);
     c.w = run.tele.slice(-8).map(w => [w.id, r1(w.x), r1(w.z), r1(w.r ?? 0), r2(w.dir ?? 0), r1(w.len ?? 0), r1(w.width ?? 0), r2(w.time), r2(w.t), w.color ?? '', w.fx ?? '', w.dmg ?? 0, w.knock ?? 0]);
@@ -1490,6 +1315,7 @@ export function createCrawl(api) {
     if (num(c.tt)) run.tt = c.tt;
     if (num(c.wv)) run.stage = c.wv;
     if (num(c.pv)) run.prove = c.pv;
+    if (run.layout && num(c.ar) && c.ar > run.area && c.ar <= 4) enterArea(c.ar, run.time < 2);
     if (c.po === 1 && !run.portal && !run.over) openPortal();
     for (const r of rows(c.w, 13, 8)) {
       const [id, x, z, rad, dir, len, width, time, t, color, fx, dmg, knock] = r;
@@ -1530,7 +1356,7 @@ export function createCrawl(api) {
     me.swift = 0;
     loadFloor();
   }
-  function stop() { clearFloor(); clearScenery(); life.clear(); fx.clear(); api.horizon(false); run.on = false; $('points').hidden = true; }
+  function stop() { clearFloor(); clearScenery(); world.clear(); fx.clear(); api.horizon(false); run.on = false; $('points').hidden = true; }
   function onDeath() {
     run.lives--;
     if (run.lives <= 0) { me.dead = 9999; if (party().length > 1) toast('Out of lives. Watching your party until the next floor.'); }
@@ -1579,12 +1405,12 @@ export function createCrawl(api) {
     }
     if (run.phase !== 'play') clearDangers();
     stepBoss(dt, run.time); stepWarnings(dt); stepBolts(dt);
-    stepAllies(dt); stepScenery(dt); life.update(dt); if (run.temple) stepTemple(dt);
+    stepAllies(dt); if (run.layout) { world.update(dt, me, (x, z) => api.solid(api.toCell(x), api.toCell(z))); stepJourney(dt); } if (run.temple) stepTemple(dt);
     for (const list of [run.blasts, run.shotsSent, run.killed]) while (list.length && run.time - list[0].born > 2) list.shift();
     if (run.lives <= 0 && me.dead > 0) { const friend = all.find(q => q.alive); if (friend) { me.x = friend.x; me.z = friend.z; me.y = friend.y ?? 0; } }
     if (!run.over && all.every(q => q.lives <= 0)) { run.over = true; api.ending(false, summary()); }
     const left = run.mobs.filter(m => !m.dead).length;
-    if (run.host && !run.over && !run.boss && !run.portal && run.cine <= 0 && (run.floor % 3 === 0 || (run.temple ? run.stage >= 4 && left === 0 : left <= 2))) openPortal();
+    if (run.host && !run.over && !run.boss && !run.portal && !run.layout && run.cine <= 0 && (run.floor % 3 === 0 || (run.temple ? run.stage >= 4 && left === 0 : left <= 2))) openPortal();
     if (run.wantsPrize === run.floor && run.mobs.some(m => m.elite && !m.dead)) run.fighting = true;
     if (run.wantsPrize === run.floor && run.fighting && !run.mobs.some(m => m.elite && !m.dead)) { run.wantsPrize = run.fighting = 0; run.points += 2; showPoints(); api.callout('CHALLENGE WON'); const e = run.events.find(e => e.kind === 'obelisk'); if (e) api.drop(e.x, e.z + 1.6, [api.lootWeapon(run.floor + 5), 44, 43, 43, 43]); }
     const p = run.portal;
@@ -1595,7 +1421,7 @@ export function createCrawl(api) {
       if (Math.random() < dt * 25) emit(p.x + rand(-1, 1), 0, p.z + rand(-1, 1), ['#7ef9ff', '#b06bff', '#fff'], { n: 1, speed: .2, up: 3, g: -1, life: 1 });
     }
     // HUD
-    const goal = run.boss ? 'Defeat the boss' : p ? 'Find the portal' : run.temple ? (run.stage >= 4 ? 'Claim your reward' : run.gaze ? 'DO NOT MOVE' : run.stage === 3 ? `Hold the altar · ${Math.min(10, Math.floor(run.prove))} of 10` : run.stage === 2 ? 'Praise him when called' : 'Worship: be still when watched') : `Monsters left: ${Math.max(0, left - 2)}`;
+    const goal = run.boss ? 'Defeat the boss' : p ? 'Find the portal' : run.layout ? goalText() : run.temple ? (run.stage >= 4 ? 'Claim your reward' : run.gaze ? 'DO NOT MOVE' : run.stage === 3 ? `Hold the altar · ${Math.min(10, Math.floor(run.prove))} of 10` : run.stage === 2 ? 'Praise him when called' : 'Worship: be still when watched') : `Monsters left: ${Math.max(0, left - 2)}`;
     const text = `Floor ${run.floor} · ${run.biome.name}|${'♥'.repeat(Math.max(0, run.lives))}  Lv ${run.level}  ★+${tier()}|${goal}`;
     if (text !== run.hudText) { run.hudText = text; const [a, b, c] = text.split('|'); $('crawlFloor').textContent = a; $('crawlStats').textContent = b; $('crawlGoal').textContent = c; }
     $('xpFill').style.width = run.xp / (run.level * 40) * 100 + '%';
@@ -1609,10 +1435,10 @@ export function createCrawl(api) {
       m.bar.hidden = !show;
       if (show) { m.bar.style.left = (v.x + 1) / 2 * W + 'px'; m.bar.style.top = (1 - v.y) / 2 * H + 'px'; m.fill.style.width = m.hp / m.max * 100 + '%'; }
     }
-    const goal = run.portal ?? (run.mobs.filter(m => !m.dead).length <= 6 ? run.mobs.find(m => !m.dead) : null), arrow = $('arrow');
+    const goal = run.portal ?? (run.layout ? goalTarget() : run.mobs.filter(m => !m.dead).length <= 6 ? run.mobs.find(m => !m.dead) : null), arrow = $('arrow');
     if (!goal) { arrow.hidden = true; return; }
-    v.set(goal.x, 1, goal.z).applyMatrix4(camera.matrixWorldInverse);
-    const behind = v.z > 0; v.set(goal.x, 1, goal.z).project(camera);
+    const gy = api.heightAt(goal.x, goal.z) + 1; v.set(goal.x, gy, goal.z).applyMatrix4(camera.matrixWorldInverse);
+    const behind = v.z > 0; v.set(goal.x, gy, goal.z).project(camera);
     const off = behind || Math.abs(v.x) > .85 || Math.abs(v.y) > .8;
     arrow.hidden = !off;
     if (off) { const a = Math.atan2(behind ? -v.x : v.x, behind ? -Math.abs(v.y) - .2 : v.y); arrow.style.left = (50 + Math.sin(a) * 36) + '%'; arrow.style.top = (50 - Math.cos(a) * 30) + '%'; arrow.style.rotate = a + 'rad'; arrow.style.color = run.portal ? '#7ef9ff' : '#ff5d5d'; }
