@@ -105,12 +105,6 @@ const LANE = (() => {                       // cheese chase: a switchback road, 
   return { pts, w, path: along(pts) };
 })();
 
-const KNIT = (() => {                       // the knitted bridge: an S over the gorge, sagging in the middle
-  const n = 30, pts = [];
-  for (let i = 0; i <= n; i++) { const u = i / n; pts.push([+(10 * Math.sin(u * TAU)).toFixed(3), +(-3.2 * Math.sin(u * Math.PI) + 2 * u).toFixed(3), +(31 - 66 * u).toFixed(3)]); }
-  return { n, pts, per: 5, w: 4.6 };
-})();
-
 const PI = Math.PI;
 const HELIX = [{ a0: 0, sweep: PI * 1.6, y0: 0, y1: 7 }, { a0: PI, sweep: PI * 1.6, y0: 10.5, y1: 17.5 }];
 const helixY = (h, th) => h.y0 + (h.y1 - h.y0) * clamp((th - h.a0 - .25) / (h.sweep - .5), 0, 1);
@@ -149,7 +143,7 @@ export function createEventsC(ctx) {
   /* ---------- the frame every event shares ---------- */
   function mission(info, size, build) {
     const S = new Array(size).fill(0);
-    const root = new THREE.Group(), seen = new Map(), own = [], vis = [];
+    const root = new THREE.Group(), seen = new Map(), own = [];
     const M = { S, root, own, info, hud: () => '', target: () => null, camera: () => null };
     M.solo = () => ctx.party().length < 2;
     M.easy = () => S[2] >= 2;
@@ -161,17 +155,6 @@ export function createEventsC(ctx) {
     const edges = new Map();
     // rising edge of a roll, per goblin
     M.rolled = p => { const was = edges.get(p.peer), is = !!p.dodge; edges.set(p.peer, is); return is && !was; };
-    // one falling marker dressing, shared by every device
-    M.warnFx = (name, draw, height = 9) => ctx.warningFx?.(name, w => {
-      const g = model(root, draw), y = Number.isFinite(w.y) ? w.y : ctx.heightAt(w.x, w.z);
-      g.position.set(w.x, y + height, w.z);
-      const v = { step(f, dt) { g.position.y = y + .3 + height * (1 - f * f); g.rotation.y += (dt || 0) * 5; }, end() { emit(w.x, y + .3, w.z, [w.color ?? '#ffffff', '#ffffff'], { n: 14, speed: 3.5, up: 3, life: .6 }); gone(g); } };
-      vis.push(g);
-      return v;
-    });
-    function gone(g) { root.remove(g); g.traverse(o => o.geometry?.dispose()); }
-    M.gone = gone;
-
     build(M);
 
     M.setup = () => { ctx.stage.add(root); M.built?.(); };
@@ -315,9 +298,10 @@ export function createEventsC(ctx) {
     const info = { name: 'The Great Cheese Chase', hint: 'Run! Bonk barrels back into the cheese', color: '#ffd23d', speaker: 'Dairy Farmer Mo', intro: 4, finale: 4.5,
       line: 'My prize wheel is loose! Run down the hill and bowl barrels back at it!', easier: 'The cheese is getting soft. It rolls slower now!', cheer: 'INTO THE FONDUE!' };
     const RAD = 2.35, LEN = LANE.path.len;
-    return mission(info, 17, M => {
-      const S = M.S;            // 4 cheese s, 5 stalled until, 6..14 barrels, 15 last squash, 16 first goblin down
+    return mission(info, 18, M => {
+      const S = M.S;            // 4 cheese s, 5 stalled until, 6..14 barrels, 15 last squash, 16 first goblin down, 17 shoves at the rim
       let cs = 1.5, spin = 0, camYaw = null, invuln = 0, seenSquash = 0, jokerOn = false, splashed = false;
+      const shoved = new Map(), shoves = () => (M.solo() ? 8 : 12) - (M.easy() ? 3 : 0);
       /* the wheel: a fat rind drum, two waxed faces and a face that stays upright */
       const wheel = new THREE.Group(); M.root.add(wheel);
       const roll = new THREE.Group(); wheel.add(roll);
@@ -394,7 +378,10 @@ export function createEventsC(ctx) {
         });
         const landed = alive.filter(down).length;
         if (landed && !S[16]) S[16] = t;
-        if (S[16] && (landed === alive.length || t - S[16] > 9)) M.win();
+        // the wheel balks at the rim: shove it in, all together
+        const rim = lanePos(S[4]);
+        if (S[4] > LEN - 3) for (const w of swings) if (hyp(w.x - rim.x, w.z - rim.z) < RAD + 2.6 && t - (shoved.get(w.peer) ?? -9) > .4) { shoved.set(w.peer, t); S[17]++; }
+        if (S[17] >= shoves() || (S[16] && t - S[16] > 45)) M.win();
       };
 
       M.view = (dt, t, P) => {
@@ -413,7 +400,9 @@ export function createEventsC(ctx) {
         wheel.position.set(p.x, p.y + RAD, p.z);
         wheel.rotation.y = turnTo(wheel.rotation.y, Math.atan2(p.dx, p.dz), dt * 7);
         roll.rotation.x = spin;
-        const stalled = t < S[5];
+        const stalled = t < S[5] || (S[4] > LEN - 3 && !S[3]);
+        M.watch('rim', S[4] > LEN - 3 && !S[3] ? 1 : 0, v => { if (v) ctx.say?.(info.speaker, 'It stuck at the rim! Whack it till it tips into the pot!', info.color); });
+        M.watch('shove', S[17], (v, o) => { if (v > o) { thud(); float(p.x, p.y + 5.4, p.z, `HEAVE ${v}/${shoves()}`, '#ffd23d'); wheel.position.y += .3; } });
         face.rotation.z = stalled ? Math.sin(t * 22) * .2 : Math.sin(t * 3) * .03;
         face.position.y = -.1 + (stalled ? 0 : Math.abs(Math.sin(spin * 2)) * .08);
         if (S[3]) {                                       // the great leap into the pot
@@ -476,19 +465,23 @@ export function createEventsC(ctx) {
       };
       M.target = () => {
         const me = M.me(), s = prog(me);
+        if (S[4] > LEN - 3) { const c = lanePos(S[4]); return { x: c.x, y: c.y, z: c.z }; }
         const b = barrels.find((q, i) => S[6 + i] === 0 && q.d.s > s - 1 && q.d.s < s + 14 && q.d.s > S[4] + 4);
         if (b) return { x: b.at.x, y: b.at.y, z: b.at.z };
         if (s > LEN - 8) return { x: 0, y: 2, z: 37 };
         const p = LANE.path.at(s + 8); return { x: p.x, y: p.y, z: p.z };
       };
-      M.hud = () => S[3] ? 'Splash!' : `Get to the bottom: ${clamp(Math.round(prog(M.me()) / (LEN - 4) * 100), 0, 100)}%`;
+      M.hud = () => S[3] ? 'Splash!' : S[4] > LEN - 3 ? `Shove the cheese in! ${S[17]}/${shoves()}` : `Get to the bottom: ${clamp(Math.round(prog(M.me()) / (LEN - 4) * 100), 0, 100)}%`;
     });
   }
 
   /* =====================================================================================
      2. CATCH THAT COTTAGE: a hut on chicken legs; bonk its ankles until it sits down
      ===================================================================================== */
-  const MUD = [[-9, 6], [8, -7], [10, 9], [-7, -10]], MUDR = 2.6, YARD = 19;
+  const MUD = [[-11.7, 11.7, 2.3], [11.7, -11.7, 2.3], [8.8, 8.9, 1.4], [-8.8, -8.9, 1.4]], YARD = 19;
+  // the yard is a hill of five terraces: [inner radius, outer radius, height]
+  const TERRACES = [[0, 5, 1.6], [5, 8, 1.2], [8, 11, .8], [11, 14, .4], [14, YARD, 0]];
+  const hillY = (x, z) => (TERRACES.find(q => hyp(x, z) < q[1]) ?? TERRACES[4])[2];
 
   function houseStage() {
     const map = {
@@ -496,16 +489,21 @@ export function createEventsC(ctx) {
       theme: { sky: ['#241a48', '#ff9472'], fog: [34, 105], sun: '#ffd0a0', light: [.7, .58, .6], air: ['#fff0a8', '#ffb070'], abyss: { type: 'dark', colors: ['#2a2440', '#3a3050', '#ffd27a'] } },
       floorY: -6,
       palette: { top: '#9a9450', side: '#7a5a3a', under: '#4a3628', trim: '#d8c078', pattern: 'leaf' },
-      pieces: [{ k: 'disc', x: 0, y: 0, z: 0, r: YARD, thick: 1 }],
-      start: [0, 0, 14], checkpoints: [[0, 0, 14]], marks: { boss: [0, 0, -6] }
+      pieces: [
+        ...TERRACES.map(([r0, r, y]) => ({ k: 'disc', x: 0, y, z: 0, r0, r, thick: y + 1 })),
+        // two sprung haystacks that throw you to the summit, to head the house off
+        ...[-1, 1].map(e => ({ k: 'pad', x: e * 15.8, y: 0, z: 5, to: [e * 2.5, 1.6, 1], h: 2.5 }))
+      ],
+      start: [0, 0, 16], checkpoints: [[0, 0, 16]], marks: { boss: [0, 1.6, 0] }
     };
     map.art = a => {
       a.far(0, -2, -5, 120, 2, 120, '#5a7040', 'leaf');
       // worn earth and a few painted paths, all flush with the floor
-      for (const [r, c] of [[6.5, '#b09458'], [13, '#a89050']]) paintRing(a, 0, 0, 0, r, c, Math.round(r * 5), .9);
-      for (const [x, z] of MUD) {
-        for (let k = 0; k < 4; k++) a.box(x, .006 + k * .002, z, MUDR * 1.72, .012, MUDR * .9, k % 2 ? '#5a3c28' : '#664630', 'sand', 0, k * PI / 4);
-        for (let k = 0; k < 7; k++) { const t = k * 2.4, r = a.rr(.3, 1.9); a.glow(x + Math.sin(t) * r, .022, z + Math.cos(t) * r, .34, .006, .2, '#8a6a58', 0, t); }
+      for (const [r, c] of [[4.4, '#b09458'], [6.5, '#a89050'], [9.5, '#b09458'], [12.5, '#a89050']]) paintRing(a, 0, hillY(r, 0), 0, r, c, Math.round(r * 5), .9);
+      for (const [x, z, m] of MUD) {
+        const y = hillY(x, z);
+        for (let k = 0; k < 4; k++) a.box(x, y + .006 + k * .002, z, m * 1.72, .012, m * .9, k % 2 ? '#5a3c28' : '#664630', 'sand', 0, k * PI / 4);
+        for (let k = 0; k < 7; k++) { const t = k * 2.4, r = a.rr(.2, m * .7); a.glow(x + Math.sin(t) * r, y + .022, z + Math.cos(t) * r, .34, .006, .2, '#8a6a58', 0, t); }
       }
       for (let i = 0; i < 64; i++) {                       // a rail fence round the yard
         const t = i / 64 * TAU, r = YARD + .7, x = Math.sin(t) * r, z = Math.cos(t) * r;
@@ -539,10 +537,10 @@ export function createEventsC(ctx) {
   function houseEvent() {
     const info = { name: 'Catch That Cottage', hint: 'Bonk its ankles! Then board by the door', color: '#ffb070', speaker: 'Granny Brindle', intro: 4, finale: 5,
       line: 'My house has run off again! Smack its ankles till it sits down.', easier: 'The house is puffing. Its old legs are tiring!', cheer: 'ALL ABOARD!' };
-    return mission(info, 16, M => {
-      const S = M.S;            // 4,5 position, 6 facing, 7 mode, 8 mode until, 9 hits, 10 trips, 11 next egg, 12 boarding, 13 next rest, 14 hits needed, 15 trips needed
-      const view = { x: 0, z: -4, yaw: 0 };
-      const eggs = [], lastHit = new Map();
+    return mission(info, 19, M => {
+      const S = M.S;            // 4,5 position, 6 facing, 7 mode, 8 mode until, 9 hits, 10 trips, 11 next egg, 12 boarding, 13 next rest, 14 hits needed, 15 trips needed, 16,17 golden egg, 18 egg: 0 none, 1 whole, else cracked at
+      const view = { x: 0, y: 1.6, z: -4, yaw: 0 };
+      const lastHit = new Map();
       let sprint = -9;
       let gait = 0, boots = [], last = null;
       const house = new THREE.Group(); M.root.add(house);
@@ -593,11 +591,12 @@ export function createEventsC(ctx) {
       const stars = model(house, (b, l) => { for (let i = 0; i < 5; i++) { const t = i / 5 * TAU; for (const r of [0, PI / 4]) l.box(Math.sin(t) * 1.8, 0, Math.cos(t) * 1.8, .42, .42, .1, '#ffe86a', 0, t, r); } });
       const ladder = model(house, b => { for (const x of [-.6, .6]) b.box(x, .5, 3.55, .14, .14, 2.1, '#6a4428', 'wood', .5); for (let i = 0; i < 4; i++) b.box(0, .12 + i * .25, 4.34 - i * .45, 1.4, .1, .2, '#c89858', 'wood'); });
       const door = marker(M.root, 1.3, '#ffd23d', 18), doorArrow = arrow(M.root);
-      M.warnFx('ec-egg', (b, l) => { b.box(0, .4, 0, .62, .72, .62, '#fff4dc', 'bone'); b.box(0, .42, 0, .46, .92, .46, '#fffaf0'); l.box(.14, .55, .33, .14, .22, .03, '#ffffff'); }, 8);
+      const egg = model(M.root, (b, l) => { l.box(0, .5, 0, .7, .8, .7, '#ffd23d'); l.box(0, .52, 0, .5, 1.04, .5, '#ffe070'); l.box(.16, .66, .37, .14, .24, .03, '#ffffff'); });
+      const slick = model(M.root, (b, l) => { for (let k = 0; k < 4; k++) l.box(0, .03 + k * .003, 0, 4, .012, 1.7, '#ffc83a', 0, k * PI / 4); l.box(0, .06, 0, 1.3, .1, 1.3, '#ff9a2a', 0, PI / 4); });
 
       const spot = (x, z, yaw, lx, lz) => [x + Math.cos(yaw) * lx + Math.sin(yaw) * lz, z - Math.sin(yaw) * lx + Math.cos(yaw) * lz];
-      const inMud = (x, z) => MUD.some(([a, b]) => hyp(x - a, z - b) < MUDR);
-      M.begin = (t, P) => { S[4] = 0; S[5] = -4; S[13] = t + 10; S[14] = P.length > 1 ? 6 : 4; S[15] = P.length > 1 ? 4 : 3; S[11] = t + 6; };
+      const inMud = (x, z) => MUD.some(([a, b, m]) => hyp(x - a, z - b) < m);
+      M.begin = (t, P) => { S[4] = 0; S[5] = -4; S[13] = t + 10; S[14] = P.length > 1 ? 6 : 4; S[15] = P.length > 1 ? 5 : 4; S[11] = t + 6; };
       M.host = (dt, t, P, swings) => {
         const alive = M.alive();
         if (S[7] === 1 && t >= S[8]) { S[7] = 0; S[13] = t + 7; }
@@ -623,14 +622,17 @@ export function createEventsC(ctx) {
             if (out > 1) { S[4] /= out; S[5] /= out; }
             S[6] = turnTo(S[6], Math.atan2(vx, vz), dt * 6);
           }
-          if (S[10] > 0 && t >= S[11]) {                   // it lays eggs behind it as it flees
-            S[11] = t + (M.easy() ? 3.6 : 3.6 - S[10] * .4);
-            const p = alive[Math.floor(t * 7) % Math.max(1, alive.length)];
-            if (p) { ctx.warn?.({ x: p.x, y: p.y, z: p.z, r: 1.5, time: 1.15, color: '#fff0c0', dmg: 7, knock: 6, fx: 'ec-egg' }); eggs.push({ x: p.x, z: p.z, at: t + 1.15 }); }
+          // flustered, it drops golden eggs: crack one and the house skids on the yolk
+          if (S[10] > 0 && S[18] === 0 && t >= S[11]) { S[18] = 1; S[16] = S[4] - Math.sin(S[6]) * 2.5; S[17] = S[5] - Math.cos(S[6]) * 2.5; S[11] = t + 9; }
+          if (S[18] === 1 && swings.some(w => hyp(w.x - S[16], w.z - S[17]) < 2.2)) S[18] = t;
+          if (S[18] > 1 && t - S[18] > 8) { S[18] = 0; S[11] = t + 5; }
+          if (S[18] > 1 && hyp(S[4] - S[16], S[5] - S[17]) < 2.4) {
+            S[18] = 0; S[11] = t + 8; S[9] = 0; S[10]++;
+            if (S[10] >= S[15]) { S[7] = 2; S[12] = 0; } else { S[7] = 1; S[8] = t + 3.4; }
           }
           for (const w of swings) {
             if (t - (lastHit.get(w.peer) ?? -9) < .35) continue;
-            const near = [-1.15, 1.15].some(x => { const [a, b] = spot(S[4], S[5], S[6], x, .3); return hyp(w.x - a, w.z - b) < 2.5 && w.y < 1.6; });
+            const near = [-1.15, 1.15].some(x => { const [a, b] = spot(S[4], S[5], S[6], x, .3); return hyp(w.x - a, w.z - b) < 2.5 && w.y < hillY(S[4], S[5]) + 2; });
             if (!near && hyp(w.x - S[4], w.z - S[5]) > 2.4) continue;
             lastHit.set(w.peer, t);
             S[9]++; sprint = t; S[13] = Math.max(S[13], t + 3);
@@ -646,8 +648,7 @@ export function createEventsC(ctx) {
           S[12] = clamp(S[12] + (there ? dt : -dt), 0, 1);
           if (S[12] >= .8) { S[7] = 3; M.win(); }
         }
-        // eggs that land on someone count as trouble
-        for (const e of eggs.splice(0)) if (t < e.at) eggs.push(e); else if (alive.some(p => hyp(p.x - e.x, p.z - e.z) < 1.5)) M.fail();
+        if (t - S[1] > 70 * (S[2] + 1)) M.fail();                    // a long chase tires it out
       };
       M.view = (dt, t, P) => {
         const me = P[0];
@@ -662,7 +663,14 @@ export function createEventsC(ctx) {
           view.yaw = turnTo(view.yaw, S[6], dt * 9);
         }
         const moved = hyp(view.x - house.position.x, view.z - house.position.z), running = moved > dt * .7 && S[0] > 0;
-        house.position.set(view.x, 0, view.z); house.rotation.y = view.yaw;
+        view.y = lerp(view.y, hillY(view.x, view.z), Math.min(1, dt * 7));
+        house.position.set(view.x, view.y, view.z); house.rotation.y = view.yaw;
+        egg.visible = S[18] === 1 && !S[3]; slick.visible = S[18] > 1 && !S[3];
+        if (S[18]) { const y = hillY(S[16], S[17]); egg.position.set(S[16], y, S[17]); slick.position.set(S[16], y, S[17]); egg.rotation.y = t * 2; }
+        M.watch('egg', S[18] === 1 ? 1 : S[18] > 1 ? 2 : 0, v => {
+          if (v === 1) { boing(); float(S[16], hillY(S[16], S[17]) + 2.2, S[17], 'GOLDEN EGG!', '#ffd23d'); if (S[10] === 1) ctx.say?.(info.speaker, 'Crack that golden egg in its path and watch it skid!', info.color); }
+          else if (v === 2) { pop(); emit(S[16], hillY(S[16], S[17]) + .5, S[17], ['#ffd23d', '#ffffff'], { n: 30, speed: 5, up: 4 }); float(S[16], hillY(S[16], S[17]) + 2, S[17], 'SPLAT!', '#ffd23d'); }
+        });
         gait += moved * 1.5;
         const mode = S[3] ? 0 : S[7], sit = mode >= 2 ? 1 : 0, trip = mode === 1 ? 1 : 0, resting = mode === 0 && !S[3] && t >= S[13] && t > S[1];
         const k = Math.min(1, dt * 7);
@@ -685,51 +693,51 @@ export function createEventsC(ctx) {
           e.scale.y = sit && !S[3] ? .3 : trip ? Math.abs(Math.sin(t * 20)) : (Math.sin(t * 1.3) > .97 ? .1 : 1);
         });
         stars.visible = trip > 0; stars.position.set(0, 6.3, .5); stars.rotation.y = t * 4;
-        const [dx, dz] = spot(view.x, view.z, view.yaw, 0, 4.2);
+        const [dx, dz] = spot(view.x, view.z, view.yaw, 0, 4.2), dy = hillY(dx, dz);
         ladder.visible = sit > 0 && !S[3];
         door.visible = doorArrow.visible = mode === 2;
-        door.position.set(dx, 0, dz); door.rotation.y = -t; door.scale.setScalar(1 - S[12] * .4);
-        doorArrow.position.set(dx, 2.6 + Math.sin(t * 5) * .2, dz);
-        M.watch('hits', S[9] + S[10] * 10, (v, o) => { if (v > o) { pop(); tone(900, 300, .14, 'sawtooth', .1); float(view.x, 4.6, view.z, v % 10 ? 'BAWK!' : 'TIMBER!', '#ffe86a'); emit(view.x, .7, view.z, ['#d89a44', '#fff0c0', '#ffffff'], { n: 22, speed: 5, up: 3, life: 1, size: .18 }); } });
+        door.position.set(dx, dy, dz); door.rotation.y = -t; door.scale.setScalar(1 - S[12] * .4);
+        doorArrow.position.set(dx, dy + 2.6 + Math.sin(t * 5) * .2, dz);
+        M.watch('hits', S[9] + S[10] * 10, (v, o) => { if (v > o) { pop(); tone(900, 300, .14, 'sawtooth', .1); float(view.x, view.y + 4.6, view.z, v % 10 ? 'BAWK!' : 'TIMBER!', '#ffe86a'); emit(view.x, view.y + .7, view.z, ['#d89a44', '#fff0c0', '#ffffff'], { n: 22, speed: 5, up: 3, life: 1, size: .18 }); } });
         M.watch('trips', S[10], (v, o) => {
           if (v <= o) return;
           shake(.5); thud(); tune([300, 240, 180], 'square', .1);
           if (v >= S[15]) { ctx.say?.(info.speaker, 'It gave up! Quick, climb aboard by the door.', info.color); ctx.callout?.('BOARD BY THE DOOR'); }
-          else if (v === 1) ctx.say?.(info.speaker, 'Ha! Watch for eggs, she throws them when she is cross.', info.color);
+          
         });
         // mud: slow going, unless somebody brought galoshes
         const shod = !!ctx.has?.('galoshes');
         if (last && me.alive && !S[3]) {
           const vx = (me.x - last.x) / Math.max(dt, .001), vz = (me.z - last.z) / Math.max(dt, .001), v = hyp(vx, vz);
-          if (inMud(me.x, me.z) && v > .5 && v < 9) {
+          if (inMud(me.x, me.z) && Math.abs(me.y - hillY(me.x, me.z)) < .5 && v > .5 && v < 9) {
             if (!shod) ctx.push?.(-vx * .45, -vz * .45);
-            if (Math.random() < dt * 14) emit(me.x, .1, me.z, shod ? ['#ffd23d', '#8a6a48'] : ['#6a4a30', '#8a6a48'], { n: 3, speed: 2, up: 2.6, life: .5 });
+            if (Math.random() < dt * 14) emit(me.x, me.y + .1, me.z, shod ? ['#ffd23d', '#8a6a48'] : ['#6a4a30', '#8a6a48'], { n: 3, speed: 2, up: 2.6, life: .5 });
           }
         }
         last = { x: me.x, z: me.z };
-        if (inMud(view.x, view.z) && running && Math.random() < dt * 20) emit(view.x, .1, view.z, ['#6a4a30', '#8a6a48'], { n: 5, speed: 4, up: 4, life: .6, size: .22 });
+        if (inMud(view.x, view.z) && running && Math.random() < dt * 20) emit(view.x, view.y + .1, view.z, ['#6a4a30', '#8a6a48'], { n: 5, speed: 4, up: 4, life: .6, size: .22 });
         if (shod) {                                      // yellow boots on every goblin
           while (boots.length < P.length) boots.push(model(M.root, b => { for (const x of [-.16, .16]) { b.box(x, .16, .02, .26, .32, .3, '#ffd23d', 'cloth'); b.box(x, .07, .13, .28, .15, .4, '#f0b82a'); b.box(x, .33, .02, .3, .07, .34, '#fff0a0'); } }));
           boots.forEach((g, i) => { const p = P[i]; g.visible = !!p && p.alive; if (p) { g.position.set(p.x, p.y, p.z); g.rotation.y = p.face ?? 0; } });
         }
         if (running && !S[3]) {
-          M.watch('step', Math.floor(gait / PI), () => { const d = hyp(me.x - view.x, me.z - view.z); if (d < 14) { tone(95, 55, .1, 'triangle', .12 * (1 - d / 16)); shake(Math.max(0, .07 - d * .006)); } emit(view.x, .1, view.z, ['#c8b078', '#e8d8a8'], { n: 6, speed: 2.5, up: 1, life: .5 }); });
+          M.watch('step', Math.floor(gait / PI), () => { const d = hyp(me.x - view.x, me.z - view.z); if (d < 14) { tone(95, 55, .1, 'triangle', .12 * (1 - d / 16)); shake(Math.max(0, .07 - d * .006)); } emit(view.x, view.y + .1, view.z, ['#c8b078', '#e8d8a8'], { n: 6, speed: 2.5, up: 1, life: .5 }); });
         }
         if (S[3] && me.alive) {
           const i = P.map(p => p.peer).sort().indexOf(me.peer), [px, pz] = spot(view.x, view.z, view.yaw, -1.35 + i * .9, 2.45);
-          ctx.pin?.({ x: px, y: body.position.y + .08, z: pz, face: view.yaw });
+          ctx.pin?.({ x: px, y: view.y + body.position.y + .08, z: pz, face: view.yaw });
         }
       };
       M.camera = () => {
         const me = M.me();
-        if (S[3]) return view3(19, .55, 0, view.x, 3, view.z);
-        if (ctx.time() < S[1] - .8) return view3(14, .48, 0, view.x, 1.6, view.z);
+        if (S[3]) return view3(19, .55, 0, view.x, view.y + 3, view.z);
+        if (ctx.time() < S[1] - .8) return view3(17, .52, 0, view.x, view.y + 1.6, view.z);
         const [fx, fz] = lean(me, view.x, view.z, .45);
         return view3(16, .84, 0, fx, me.y + .8, fz - .6);
       };
       M.target = () => {
-        if (S[7] === 2) { const [x, z] = spot(S[4], S[5], S[6], 0, 4.2); return { x, y: 0, z }; }
-        return { x: num(S[4]), y: 0, z: num(S[5]) };
+        if (S[7] === 2) { const [x, z] = spot(S[4], S[5], S[6], 0, 4.2); return { x, y: hillY(x, z), z }; }
+        return { x: num(S[4]), y: hillY(num(S[4]), num(S[5])), z: num(S[5]) };
       };
       M.hud = () => S[3] ? 'Riding home!' : S[7] === 2 ? 'Board by the door!' : `Ankle bonks ${S[9]}/${Math.max(1, S[14] - (M.easy() ? 1 : 0))} · Trips ${S[10]}/${S[15]}`;
     });
@@ -740,24 +748,25 @@ export function createEventsC(ctx) {
      ===================================================================================== */
   const PEN = { x: 0, z: -8.5 }, HOLES = [[-15.4, 2], [15.4, 2]], JACK = { x: -17, z: -6 };
 
+  const townY = z => (z < -6 ? .8 : z < -3 ? .4 : 0);
   function tinyStage() {
     const map = {
       name: 'Giants for a Day', line: 'In Thimbleton, you are the monster.',
       theme: { sky: ['#4a9ae0', '#eaf6ff'], fog: [40, 130], sun: '#fff8d8', light: [.85, .82, .72], air: ['#ffffff', '#ffd0e0'], abyss: { type: 'water', colors: ['#3a8ac8', '#5ab0e0', '#e8fbff'] } },
       floorY: -8,
       palette: { top: '#dccaa4', side: '#b0946e', under: '#7a624a', trim: '#f4e4bc', pattern: 'stone' },
-      pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 32, d: 30, thick: 1.2 }],
-      start: [0, 0, 11], checkpoints: [[0, 0, 11]], marks: { boss: [0, 0, -8.5] }
+      pieces: [{ k: 'deck', x: 0, y: 0, z: 6, w: 32, d: 18, thick: 1.2 }, { k: 'deck', x: 0, y: .4, z: -4.5, w: 32, d: 3, thick: 1.6 }, { k: 'deck', x: 0, y: .8, z: -10.5, w: 32, d: 9, thick: 2 }],
+      start: [0, 0, 11], checkpoints: [[0, 0, 11]], marks: { boss: [0, .8, -8.5] }
     };
     map.art = a => {
       // streets painted flat on the square, a whole town's plaza under your boots
-      for (const z of [-3, 7]) a.box(0, .006, z, 31, .012, 1.6, '#b89c78', 'stone');
-      for (const x of [-8, 8]) a.box(x, .012, 0, 1.6, .012, 29, '#b89c78', 'stone');
-      for (let x = -15; x <= 15; x += 2.4) for (const z of [-3, 7]) a.box(x, .016, z, .8, .012, .14, '#fff4d8');
-      paintRing(a, PEN.x, 0, PEN.z, 3, '#c8506a', 26, .55);
+      for (const z of [-11.8, 7]) a.box(0, townY(z) + .006, z, 31, .012, 1.6, '#b89c78', 'stone');
+      for (const x of [-8, 8]) for (const [z, d] of [[6, 17.6], [-4.5, 2.6], [-10.5, 8.6]]) a.box(x, townY(z) + .012, z, 1.6, .012, d, '#b89c78', 'stone');
+      for (let x = -15; x <= 15; x += 2.4) for (const z of [-11.8, 7]) a.box(x, townY(z) + .016, z, .8, .012, .14, '#fff4d8');
+      paintRing(a, PEN.x, .8, PEN.z, 2.3, '#c8506a', 22, .55);
       for (let i = 0; i < 16; i++) { const t = i / 16 * TAU, long = i % 2 ? 1.5 : 2.3; a.box(Math.sin(t) * long / 2, .02 + i % 2 * .002, 2 + Math.cos(t) * long / 2, .34, .012, long, i % 2 ? '#c8506a' : '#4a80b8', 'plain', 0, t); }
       paintRing(a, 0, .004, 2, 2.7, '#e8b84a', 30, .4);
-      for (const [x, z] of [[-12, 11], [12, 11], [-12, -12], [12, -12]]) { paintRing(a, x, 0, z, 1.3, '#6aa05a', 14, .5); for (let k = 0; k < 8; k++) a.box(x + Math.sin(k * .8) * .6, .024 + k * .001, z + Math.cos(k * .8) * .6, .24, .012, .24, k % 2 ? '#ff7a9a' : '#ffd23d', 'plain', 0, k); }
+      for (const [x, z] of [[-12, 11], [12, 11], [-12, -9], [12, -9]]) { paintRing(a, x, townY(z), z, 1.3, '#6aa05a', 14, .5); for (let k = 0; k < 8; k++) a.box(x + Math.sin(k * .8) * .6, townY(z) + .024 + k * .001, z + Math.cos(k * .8) * .6, .24, .012, .24, k % 2 ? '#ff7a9a' : '#ffd23d', 'plain', 0, k); }
       for (const [hx, hz] of HOLES) paintRing(a, hx + (hx < 0 ? .9 : -.9), 0, hz, .9, '#6a4a5a', 12, .34);
       // the toy town below: rows of roofs no taller than your knee
       a.far(0, -3.4, 0, 90, 3, 90, '#7ac05a', 'leaf');
@@ -773,7 +782,7 @@ export function createEventsC(ctx) {
       for (const e of [-1, 1]) {
         for (let z = -14.5; z <= 14.5; z += 1.45) {
           if (Math.abs(z - 2) < 1.2) continue;
-          a.box(e * 16.6, .2, z, .9, 1.4, 1.43, '#c8b090', 'brick'); a.box(e * 16.6, 1.0, z, 1.0, .22, .6, '#e8d8b0', 'stone');
+          a.box(e * 16.6, townY(z) + .2, z, .9, 1.4, 1.43, '#c8b090', 'brick'); a.box(e * 16.6, townY(z) + 1.0, z, 1.0, .22, .6, '#e8d8b0', 'stone');
         }
         a.box(e * 16.6, 1.2, 2, 1.1, .6, 2.8, '#a88c6c', 'brick'); a.box(e * 17.1, .1, 2, .2, 1.7, 2.3, '#241420');
       }
@@ -795,8 +804,8 @@ export function createEventsC(ctx) {
     const info = { name: 'Giants for a Day', hint: 'Herd the tiny thieves into the basket', color: '#7ad8ff', speaker: 'Mayor Pip', intro: 4, finale: 4,
       line: 'Tiny crooks took our stew pot! Chase them into the basket, big ones!', easier: 'We corked their mouse holes. And their little legs are tired!', cheer: 'THE POT IS SAVED!' };
     const spots = Array.from({ length: 24 }, () => [(R() - .5) * 24, (R() - .5) * 20]);
-    return mission(info, 22, M => {
-      const S = M.S;            // 4 caught mask, 5 how many thieves, 6 last escape, 7..16 positions, 17..21 stunned until
+    return mission(info, 23, M => {
+      const S = M.S;            // 4 caught mask, 5 how many thieves, 6 last escape, 7..16 positions, 17..21 stunned until, 22 the cousins are out
       const view = [];
       let jackOn = false, jackPunch = 0;
       const clothes = ['#c83a4a', '#3a6ac8', '#4a9a4a', '#8a4ab8', '#d88a2a'];
@@ -822,7 +831,7 @@ export function createEventsC(ctx) {
         return { g, body, legs, pot, stars, spotlight, gait: i };
       });
       // the trap: a great wicker basket propped on a stick
-      const trap = new THREE.Group(); trap.position.set(PEN.x, 0, PEN.z); M.root.add(trap);
+      const trap = new THREE.Group(); trap.position.set(PEN.x, .8, PEN.z); M.root.add(trap);
       const basket = new THREE.Group(); trap.add(basket); basket.position.set(0, 0, -2.3);
       model(basket, b => {
         for (let k = 0; k < 4; k++) { const r = 2.3 - k * .36, y = k * .36; for (let i = 0; i < 14; i++) { const t = i / 14 * TAU; b.box(Math.sin(t) * r, y, Math.cos(t) * r + 2.3, r * .5, .3, .2, (i + k) % 2 ? '#c89848' : '#a87830', 'wood', 0, t); } }
@@ -831,8 +840,8 @@ export function createEventsC(ctx) {
       }, true);
       const stick = model(trap, b => { b.box(0, .85, 2.0, .18, 1.9, .18, '#7a5028', 'bark', .12); });
       const goal = marker(trap, 2.1, '#7aff9a', 24);
-      const jar = model(M.root, b => { b.box(0, .1, 0, 2.4, .2, 1.4, '#a87830', 'wood'); for (let x = -1.1; x <= 1.1; x += .44) b.box(x, .65, .65, .08, 1.1, .08, '#6a6a7a', 'metal'); b.box(0, 1.22, .65, 2.4, .1, .14, '#8a8a9a', 'metal'); }, false, 5.4, 0, -13.6);
-      const jack = new THREE.Group(); jack.position.set(JACK.x, 0, JACK.z); M.root.add(jack); jack.visible = false;
+      const jar = model(M.root, b => { b.box(0, .1, 0, 2.4, .2, 1.4, '#a87830', 'wood'); for (let x = -1.1; x <= 1.1; x += .44) b.box(x, .65, .65, .08, 1.1, .08, '#6a6a7a', 'metal'); b.box(0, 1.22, .65, 2.4, .1, .14, '#8a8a9a', 'metal'); }, false, 5.4, .8, -13.6);
+      const jack = new THREE.Group(); jack.position.set(JACK.x, .8, JACK.z); M.root.add(jack); jack.visible = false;
       model(jack, b => { b.box(0, .2, 0, 2.2, 2.2, 2.2, '#c83a8a', 'cloth'); for (const e of [-1, 1]) { b.box(e * 1.12, .2, 0, .06, .7, .7, '#ffd23d', 'plain', PI / 4); b.box(0, .2, e * 1.12, .7, .7, .06, '#ffd23d', 'plain', 0, 0, PI / 4); } });
       const clown = new THREE.Group(); jack.add(clown);
       model(clown, (b, l) => {
@@ -891,7 +900,13 @@ export function createEventsC(ctx) {
             const other = x < 0 ? HOLES[1] : HOLES[0]; S[7 + i * 2] = other[0] * .9; S[8 + i * 2] = other[1];
           }
         }
-        if (count() >= n()) M.win();
+        if (count() >= n()) {
+          if (S[22]) M.win();
+          else {                                             // their cousins burst out of the mouse holes
+            S[22] = 1; S[4] = 0;
+            for (let i = 0; i < 5; i++) { const h = HOLES[i % 2]; S[7 + i * 2] = h[0] * .85; S[8 + i * 2] = h[1] + (i - 2) * 1.6; S[17 + i] = t + 1.5 + i * .4; }
+          }
+        }
       };
       M.view = (dt, t, P) => {
         const me = P[0], c = S[0] ? count() : 0, lead = carrier();
@@ -905,7 +920,7 @@ export function createEventsC(ctx) {
           const speed = far < 5 && dt > 0 ? far * Math.min(1, dt * 11) / dt : 0;
           if (speed > .4) v.yaw = Math.atan2(dx, dz);
           q.gait += speed * dt * 5.5;
-          q.g.position.set(v.x, got ? .2 : 0, v.z); q.g.rotation.y = got ? 0 : v.yaw;
+          q.g.position.set(v.x, townY(v.z) + (got ? .2 : 0), v.z); q.g.rotation.y = got ? 0 : v.yaw;
           q.g.scale.setScalar(got ? .75 : 1.12);
           q.legs.forEach((leg, k) => leg.rotation.x = speed > .4 ? Math.sin(q.gait + k * PI) * .9 : 0);
           q.body.position.y = speed > .4 ? Math.abs(Math.sin(q.gait)) * .12 : got ? Math.abs(Math.sin(t * 3 + i)) * .04 : 0;
@@ -914,19 +929,20 @@ export function createEventsC(ctx) {
           q.pot.rotation.z = Math.sin(q.gait) * .12;
           q.stars.visible = !got && t < S[17 + i]; q.stars.rotation.y = t * 6;
           q.spotlight.visible = !got;
-          if (speed > 2.4 && Math.random() < dt * .8) float(v.x, 1.9, v.z, i % 2 ? 'eek!' : 'help!', '#ffffff');
-          if (speed > 1.5 && Math.random() < dt * 9) emit(v.x, .1, v.z, ['#ffffff', '#e8d8b0'], { n: 2, speed: 1, up: .8, life: .4, size: .1 });
+          if (speed > 2.4 && Math.random() < dt * .8) float(v.x, townY(v.z) + 1.9, v.z, i % 2 ? 'eek!' : 'help!', '#ffffff');
+          if (speed > 1.5 && Math.random() < dt * 9) emit(v.x, townY(v.z) + .1, v.z, ['#ffffff', '#e8d8b0'], { n: 2, speed: 1, up: .8, life: .4, size: .1 });
         });
         M.watch('got', S[4], (v, o) => {
           if (v <= o) return;
           shake(.3); thud(); tune([659, 880, 1175], 'square', .08);
-          float(PEN.x, 3.2, PEN.z, `GOTCHA ${c}/${n()}`, '#7aff9a'); confetti(PEN.x, 1.4, PEN.z, 40); ring(PEN.x, 0, PEN.z, '#7aff9a', 3, .5);
+          float(PEN.x, 4.1, PEN.z, `GOTCHA ${c}/${n()}`, '#7aff9a'); confetti(PEN.x, 2.3, PEN.z, 40); ring(PEN.x, .8, PEN.z, '#7aff9a', 3, .5);
           jar.userData.clank = t;
         });
         const slam = jar.userData.clank !== undefined && t - jar.userData.clank < .9;
         basket.rotation.x = lerp(basket.rotation.x, slam || S[3] ? 0 : -.62, Math.min(1, dt * 16));
         stick.visible = !slam && !S[3];
         goal.rotation.y = t * .6; goal.visible = !S[3];
+        M.watch('cousins', S[22], v => { if (v) { ctx.callout?.('THEIR COUSINS!'); ctx.say?.(info.speaker, 'Their cousins! Out of the mouse holes! Once more, big ones!', info.color); tune([400, 500, 400, 600], 'square', .1); } });
         M.watch('tired', S[0] === 1 && !S[3] && t > S[1] + 60 ? 1 : 0, v => { if (v) ctx.toast?.('The little thieves are getting tired!'); });
         M.watch('tip', S[0] === 1 && t > S[1] + 7 ? 1 : 0, v => { if (v) ctx.say?.(info.speaker, 'Scared crooks dive for cover. Chase them toward my basket!', info.color); });
         M.watch('escape', S[6], v => { if (!v) return; ctx.say?.(info.speaker, 'One slipped through a mouse hole and out the other side!', info.color); tune([400, 300, 200], 'sawtooth', .1); shake(.3); hurt(4); });
@@ -944,75 +960,83 @@ export function createEventsC(ctx) {
       };
       M.camera = () => {
         const me = M.me();
-        if (S[3]) return view3(14, .7, 0, 0, 2, -7);
+        if (S[3]) return view3(14, .7, 0, 0, 3, -7);
         const [fx, fz] = lean(me, 0, -3.5, .4);
-        return view3(14, .8, 0, fx, 0, fz);
+        return view3(14, .8, 0, fx, me.y, fz);
       };
       M.target = () => {
         const me = M.me();
         let best = null, d = 1e9;
-        for (let i = 0; i < n(); i++) if (!caught(i)) { const p = posOf(i), k = hyp(p.x - me.x, p.z - me.z); if (k < d) { d = k; best = { x: p.x, y: 0, z: p.z }; } }
-        return best ?? { x: PEN.x, y: 0, z: PEN.z };
+        for (let i = 0; i < n(); i++) if (!caught(i)) { const p = posOf(i), k = hyp(p.x - me.x, p.z - me.z); if (k < d) { d = k; best = { x: p.x, y: townY(p.z), z: p.z }; } }
+        return best ?? { x: PEN.x, y: .8, z: PEN.z };
       };
-      M.hud = () => `Thieves in the basket ${count()}/${n()}`;
+      M.hud = () => `${S[22] ? 'Cousins' : 'Thieves'} in the basket ${count()}/${n()}`;
     });
   }
 
   /* =====================================================================================
-     4. SHADOW SPRINT: your shadow walks your path 3 s late; lead it under the open lantern
+     4. SHADOW ECHO: your shadow repeats your walk 3 s late. It must fill the moon circle
+        at the same moment a goblin stands at the bell. Nothing chases you: plan two steps.
      ===================================================================================== */
-  const LAG = 3, PERIOD = 6, CAGES = [[0, 0], [0, -10], [9.5, 0], [-9.5, 0], [0, 10], [10.5, -10], [-10.5, 10], [10.5, 10], [-10.5, -10]];
-  const PILLARS = [[-5.5, -5], [5.5, -5], [-5.5, 5], [5.5, 5]];
+  const LAG = 3;
+  // moon circle then bell, [x, y, z] each: close enough to walk (or spring) from one to the other in 3 s
+  const ECHOES = [
+    [[-5, 0, 4], [-13.25, 2.2, 0]], [[5, 0, -3], [13.25, 3, 1]], [[0, 0, -6], [0, 1.2, -13.8]], [[-6, 0, -7], [-2, 1.2, -13.8]],
+    [[7, 0, 1], [13.25, 3, 2]], [[3.5, 1.2, -13.8], [5, 0, -6]], [[-6, 0, 7], [-13.25, 2.2, -1]], [[-3, 1.2, -13.8], [-7, 0, -8]]
+  ];
+  const SPRINGS = [[[-9.5, 0, 4], [-13.25, 2.2, 1.5]], [[9.5, 0, -4], [13.25, 3, -1.5]]];
 
   function shadowStage() {
     const map = {
-      name: 'Shadow Sprint', line: 'It does everything you did. A moment later.',
+      name: 'Shadow Echo', line: 'It does everything you did. A moment later.',
       theme: { sky: ['#080c26', '#3c4a86'], fog: [32, 100], sun: '#dce6ff', light: [.55, .6, .8], air: ['#c8d8ff', '#ffe8a0'], abyss: { type: 'stars', colors: ['#0c1030', '#26306a', '#e8f0ff'] } },
       floorY: -10,
       palette: { top: '#c4cade', side: '#6a6c94', under: '#40406a', trim: '#eef0ff', pattern: 'stone' },
-      skins: { pillar: { top: '#d8dcf0', side: '#8a8cb4', under: '#55557a', trim: '#ffffff', pattern: 'brick' } },
-      pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 30, d: 30, thick: 1.4 }, ...PILLARS.map(([x, z]) => ({ k: 'block', x, z, w: 2, d: 2, y0: -.2, y1: 2.4, skin: 'pillar' }))],
+      pieces: [
+        { k: 'deck', x: 0, y: 0, z: 0, w: 22, d: 22, thick: 1.4 },
+        // west and east galleries, each with its own stair; a three-step dais to the north
+        { k: 'deck', x: -13.25, y: 2.2, z: -4, w: 4.5, d: 14 },
+        { k: 'ramp', a: [-13.25, 0, 11], b: [-13.25, 2.2, 3], w: 4.5, look: 'stairs', flatA: 1.6, flatB: 1.6 },
+        { k: 'deck', x: 13.25, y: 3, z: 3, w: 4.5, d: 12 },
+        { k: 'ramp', a: [13.25, 0, -11], b: [13.25, 3, -3], w: 4.5, look: 'stairs', flatA: 1.6 },
+        { k: 'deck', x: 0, y: .4, z: -11.5, w: 10, d: 1 }, { k: 'deck', x: 0, y: .8, z: -12.5, w: 10, d: 1 }, { k: 'deck', x: 0, y: 1.2, z: -14.25, w: 10, d: 2.5 },
+        ...SPRINGS.map(([a, b]) => ({ k: 'pad', x: a[0], y: a[1], z: a[2], to: b, h: 2 }))
+      ],
       start: [0, 0, 6], checkpoints: [[0, 0, 6]], marks: { boss: [0, 0, 0] }
     };
     map.art = a => {
-      a.far(0, -8, 0, 27, 14, 27, '#2a2a4a', 'brick'); a.far(0, -17, 0, 18, 6, 18, '#222240', 'stone');
-      for (const [x, z] of PILLARS) { a.box(x, 2.62, z, 2.4, .44, 2.4, '#eef0ff', 'stone'); a.glow(x, 3.12, z, .5, .56, .5, '#9ae0ff', 0, PI / 4); a.box(x, 3.5, z, .8, .2, .8, '#6a6c94', 'metal'); }
+      a.far(0, -8, 0, 19, 14, 19, '#2a2a4a', 'brick'); a.far(0, -17, 0, 14, 6, 14, '#222240', 'stone');
+      // piers under the galleries and the dais
+      for (const [x, z, h] of [[-13.25, -9, 2.2], [-13.25, -2, 2.2], [13.25, 1, 3], [13.25, 7.5, 3]]) { a.box(x, h - 6.2, z, 1.6, 10.6, 1.6, '#55557a', 'brick'); a.box(x, h - .95, z, 2.4, .5, 2.4, '#8a8cb4', 'stone'); }
+      a.box(0, -4, -14.3, 8, 7, 2, '#55557a', 'brick');
       // a great moon dial set into the paving
-      for (const [r, n, c] of [[12.6, 60, '#8890c0'], [7.4, 40, '#98a0cc'], [2.6, 20, '#8890c0']]) paintRing(a, 0, 0, 0, r, c, n, .8);
-      for (let i = 0; i < 12; i++) { const t = i / 12 * TAU; a.box(Math.sin(t) * 10, .01, Math.cos(t) * 10, .3, .012, 1.6, '#a8aed4', 'plain', 0, t); }
-      // a moon-and-star mosaic, warm lamplight on the flags and violet banners
+      for (const [r, n, c] of [[10, 48, '#8890c0'], [6.4, 34, '#98a0cc'], [2.6, 20, '#8890c0']]) paintRing(a, 0, 0, 0, r, c, n, .8);
+      for (let i = 0; i < 12; i++) { const t = i / 12 * TAU; a.box(Math.sin(t) * 8.2, .01, Math.cos(t) * 8.2, .3, .012, 1.4, '#a8aed4', 'plain', 0, t); }
       for (let k = 0; k < 4; k++) a.box(0, .016 + k * .002, 0, 4.2, .012, 1.74, '#4a4e96', 'plain', 0, k * PI / 4);
       for (let k = 0; k < 4; k++) a.box(0, .03 + k * .001, 0, .5, .012, 3.4 - (k % 2) * 1.2, '#ffd86a', 'plain', 0, k * PI / 4);
-      for (let i = 0; i < 24; i++) { const t = i / 24 * TAU; a.box(Math.sin(t) * 13.9, .014, Math.cos(t) * 13.9, 1.5, .012, 1.0, i % 2 ? '#6a5aa8' : '#8a7ac0', 'plain', 0, t); }
-      for (const x of [-14, 14]) for (const z of [-10, -5, 0, 5, 10]) for (let k = 0; k < 2; k++) a.box(x, .02 + k * .002, z, 1.5, .012, .62, '#e8c890', 'plain', 0, k * PI / 2);
-      for (const [x, z] of PILLARS) for (const [dx, dz, w, d] of [[0, 1.04, 1.1, .06], [-1.04, 0, .06, 1.1], [1.04, 0, .06, 1.1]]) { a.box(x + dx, 1.5, z + dz, w, 1.5, d, '#7a3aa8', 'cloth'); a.glow(x + dx * 1.04, 1.7, z + dz * 1.04, w > .5 ? .34 : .03, .34, d > .5 ? .34 : .03, '#ffd86a'); }
-      for (let x = -12; x <= 12; x += 6) { a.box(x, 4.2, -15.7, 1.6, 3.8, .1, '#7a3aa8', 'cloth'); a.glow(x, 4.8, -15.62, .6, .6, .04, '#ffe8a0', 0, 0, PI / 4); a.box(x, 6.2, -15.7, 2, .2, .2, '#c8a85a', 'metal'); }
-      // the courtyard walls: low to the south, tall arcades to the north
-      for (const e of [-1, 1]) for (let z = -15; z <= 15; z += 5) { a.box(e * 16, .6, z, 1.6, 3.2, 1.6, '#6a6c94', 'brick'); a.box(e * 16, 2.4, z, 2, .4, 2, '#c8ccec', 'stone'); if (z < 15) a.box(e * 16, -.1, z + 2.5, .7, 1.4, 3.4, '#55557a', 'brick'); lantern(a, e * 16, 2.6, z, '#ffd27a', .4); }
-      for (let x = -15; x <= 15; x += 6) { a.box(x, 2.6, -16.6, 1.8, 7.4, 1.8, '#6a6c94', 'brick'); a.box(x, 6.5, -16.6, 2.3, .5, 2.3, '#c8ccec', 'stone'); if (x < 15) { a.box(x + 3, 7.2, -16.6, 6, 1, 1.4, '#7a7ca8', 'brick'); for (const [o, y] of [[1.5, 6.3], [4.5, 6.3]]) a.box(x + o, y, -16.6, 1.4, .7, 1.2, '#7a7ca8', 'brick'); a.box(x + 3, -.3, -16.8, 4.4, 1.6, .9, '#55557a', 'brick'); } }
+      for (let x = -12; x <= 12; x += 6) { a.box(x, 4.2, -15.9, 1.6, 3.8, .1, '#7a3aa8', 'cloth'); a.glow(x, 4.8, -15.82, .6, .6, .04, '#ffe8a0', 0, 0, PI / 4); a.box(x, 6.2, -15.9, 2, .2, .2, '#c8a85a', 'metal'); }
+      for (const e of [-1, 1]) for (let z = -15; z <= 15; z += 5) { a.box(e * 17.4, 1.2, z, 1.6, 4.6, 1.6, '#6a6c94', 'brick'); a.box(e * 17.4, 3.7, z, 2, .4, 2, '#c8ccec', 'stone'); lantern(a, e * 17.4, 3.9, z, '#ffd27a', .4); }
+      for (let x = -15; x <= 15; x += 6) { a.box(x, 2.6, -16.8, 1.8, 7.4, 1.8, '#6a6c94', 'brick'); a.box(x, 6.5, -16.8, 2.3, .5, 2.3, '#c8ccec', 'stone'); if (x < 15) a.box(x + 3, 7.2, -16.8, 6, 1, 1.4, '#7a7ca8', 'brick'); }
       for (let x = -12; x <= 12; x += 12) { a.box(x, 10, -19, 4.4, 5, 3, '#4c4c78', 'brick'); a.box(x, 13, -19, 5, 1, 3.6, '#34345c', 'roof'); a.box(x, 14, -19, 3.4, 1, 2.6, '#34345c', 'roof'); a.box(x, 15, -19, 1.8, 1, 1.8, '#34345c', 'roof'); a.glow(x, 10, -17.45, 1, 1.8, .06, '#ffd27a'); }
       for (let k = 0; k < 4; k++) a.glow(-20, 26 + k * .001, -55 - k * .01, 15, 6.3, .4, '#e8eeff', 0, 0, k * PI / 4);
-      for (const [x, y, s] of [[-23, 29, 2.6], [-18, 23, 1.8], [-16, 28.5, 1.2]]) a.glow(x, y, -54.6, s, s, .2, '#b8c4e8', 0, 0, PI / 4);
       mountains(a, 0, -26, 82, ['#1c2250', '#242a5c', '#181c44']);
-      for (const [x, z] of [[-18, -10], [18, 4], [-19, 12], [20, -14]]) { a.box(x, -5, z, 2.4, 10, 2.4, '#40406a', 'stone'); tree(a, x, 0, z, 1.5, '#3a5a8a', '#2a2440'); }
+      for (const [x, z] of [[-21, -10], [21, 4], [-22, 12], [22, -14]]) { a.box(x, -5, z, 2.4, 10, 2.4, '#40406a', 'stone'); tree(a, x, 0, z, 1.5, '#3a5a8a', '#2a2440'); }
       a.sparkle(0, 3, 0, 13, ['#c8d8ff', '#fff0a8'], 7, -.15);
     };
     return map;
   }
 
   function shadowEvent(params, stage, R) {
-    const info = { name: 'Shadow Sprint', hint: 'Lead your shadow under the OPEN lantern', color: '#c8a8ff', speaker: 'Lamplighter Ode', intro: 4, finale: 4,
-      line: 'Your shadow copies you, three seconds late. Keep moving or it grabs you!', easier: 'I turned up the wick: the lantern stays open longer now.', cheer: 'EVERY SHADOW CAUGHT!' };
-    const order = [...CAGES.keys()];
+    const info = { name: 'Shadow Echo', hint: 'Shadow in the circle + a goblin at the bell', color: '#c8a8ff', speaker: 'Lamplighter Ode', intro: 4.5, finale: 4,
+      line: 'Your shadow repeats you, three seconds late. Stand in the moon, then ring the bell!', easier: 'I turned up the wick: circles and bells are wider now.', cheer: 'EVERY SHADOW CAUGHT!' };
+    const order = [...ECHOES.keys()];
     for (let i = order.length - 1; i > 0; i--) { const j = Math.min(i, R() * (i + 1) | 0); [order[i], order[j]] = [order[j], order[i]]; }
-    return mission(info, 16, M => {
-      const S = M.S;            // 4 caught, 5 lantern clock, 6 how many needed, 7 last catch, 8..15 (goblin, shadow reset) x4
+    return mission(info, 8, M => {
+      const S = M.S;            // 4 caught, 5 both held since, 6 how many needed, 7 last catch
       const hist = new Map(), ghosts = new Map();
-      const cageAt = k => { const [x, z] = CAGES[order[k % order.length]]; return { x, z }; };
-      const openFor = () => (M.easy() ? 4.3 : 3.1) + (ctx.has?.('thimble_notes') ? .7 : 0);
-      const openNow = t => ((t - S[5]) % PERIOD + PERIOD) % PERIOD < openFor();
-      const resetOf = peer => { const h = hash(peer); for (let i = 8; i < 16; i += 2) if (S[i] === h) return S[i + 1]; return 0; };
-      const setReset = (peer, t) => { const h = hash(peer); for (let i = 8; i < 16; i += 2) if (S[i] === h || !S[i]) { S[i] = h; S[i + 1] = t; return; } S[8] = h; S[9] = t; };
+      const pair = k => ECHOES[order[k % order.length]];
+      const wide = () => (M.easy() ? 2.3 : 1.6);
+      const near = (p, q, r) => hyp(p.x - q[0], p.z - q[2]) < r && Math.abs(p.y - q[1]) < 1.1;
       const past = (peer, t) => {                          // where that goblin was at time t
         const list = hist.get(peer);
         if (!list?.length || t < list[0].t) return null;
@@ -1021,9 +1045,9 @@ export function createEventsC(ctx) {
         const a = list[i], b = list[Math.min(list.length - 1, i + 1)], u = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 0;
         return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), z: lerp(a.z, b.z, u) };
       };
-      // the shadow exists once there is a path older than its last reset to replay
-      const shadow = (peer, t) => { const s = t - LAG; return S[0] === 1 && s >= Math.max(S[1], resetOf(peer)) ? past(peer, s) : null; };
-      const age = (peer, t) => t - LAG - Math.max(S[1], resetOf(peer));
+      const shadow = (peer, t) => (S[0] === 1 && t - LAG >= S[1] ? past(peer, t - LAG) : null);
+      const shadowIn = (t, P, A) => P.some(p => { const s = p.alive && shadow(p.peer, t); return s && near(s, A, wide()); });
+      const belled = (P, B) => P.some(p => p.alive && near(p, B, wide()));
       function shadowModel() {
         const g = new THREE.Group(); M.root.add(g);
         const body = new THREE.Group(); g.add(body);
@@ -1039,35 +1063,31 @@ export function createEventsC(ctx) {
         const trail = [dots, ...Array.from({ length: 8 }, () => { const d = dots.clone(); M.root.add(d); return d; })];
         return { g, body, legs, pool, trail, gait: 0, x: 0, z: 0, yaw: 0 };
       }
-      // the hanging lantern cage and the circle of light under it
-      const spot = new THREE.Group(); M.root.add(spot);
-      const lit = model(spot, (b, l) => {
-        for (let i = 0; i < 24; i++) { const t = i / 24 * TAU; l.box(Math.sin(t) * 1.55, .045, Math.cos(t) * 1.55, .42, .03, .2, '#ffd23d', 0, t); }
-        for (let k = 0; k < 4; k++) l.box(0, .022 + k * .003, 0, 2.5, .012, 1.0, '#ffe9a0', 0, k * PI / 4);
+      // the moon circle on the floor
+      const circle = new THREE.Group(); M.root.add(circle);
+      const lit = model(circle, (b, l) => {
+        for (let i = 0; i < 24; i++) { const t = i / 24 * TAU; l.box(Math.sin(t) * 1.45, .05, Math.cos(t) * 1.45, .4, .03, .2, '#ffd23d', 0, t); }
+        for (let k = 0; k < 4; k++) l.box(0, .024 + k * .003, 0, 2.2, .012, .9, '#ffe9a0', 0, k * PI / 4);
       });
-      const dim = model(spot, (b, l) => { for (let i = 0; i < 24; i++) { const t = i / 24 * TAU; l.box(Math.sin(t) * 1.55, .04, Math.cos(t) * 1.55, .36, .03, .2, i % 2 ? '#8a5ae0' : '#4a2a8a', 0, t); } for (let k = 0; k < 4; k++) b.box(0, .022 + k * .003, 0, 2.5, .012, 1.0, '#4a3a78', 'plain', 0, k * PI / 4); });
-      const pips = Array.from({ length: 6 }, (_, i) => model(spot, (b, l) => { const t = i / 6 * TAU; l.box(Math.sin(t) * 2.05, .05, Math.cos(t) * 2.05, .3, .04, .3, '#ffffff', 0, t); }));
-      const cage = new THREE.Group(); spot.add(cage);
-      model(cage, b => {
-        for (let i = 0; i < 10; i++) { const t = i / 10 * TAU; b.box(Math.sin(t) * 1.15, .9, Math.cos(t) * 1.15, .1, 1.9, .1, '#e8b83a', 'metal', 0, t); b.box(Math.sin(t) * .62, 2.02, Math.cos(t) * .62, .08, .1, 1.1, '#e8b83a', 'metal', .3, t); b.box(Math.sin(t) * 1.15, 0, Math.cos(t) * 1.15, .74, .12, .14, '#c8942a', 'metal', 0, t); b.box(Math.sin(t) * 1.15, 1.82, Math.cos(t) * 1.15, .74, .12, .14, '#c8942a', 'metal', 0, t); }
-        b.box(0, 2.25, 0, .5, .24, .5, '#c8942a', 'metal'); for (let i = 0; i < 5; i++) b.box(0, 2.55 + i * .34, 0, i % 2 ? .08 : .22, .36, i % 2 ? .22 : .08, '#8a8ab0', 'metal');
-      }, true);
-      const flame = model(cage, (b, l) => { l.box(0, 2.0, 0, .34, .4, .34, '#fff2a8', 0, PI / 4); l.box(0, 2.24, 0, .2, .2, .2, '#ffb347', 0, 0, PI / 4); });
+      const dim = model(circle, (b, l) => { for (let i = 0; i < 24; i++) { const t = i / 24 * TAU; l.box(Math.sin(t) * 1.45, .045, Math.cos(t) * 1.45, .34, .03, .2, i % 2 ? '#8a5ae0' : '#4a2a8a', 0, t); } for (let k = 0; k < 4; k++) b.box(0, .024 + k * .003, 0, 2.2, .012, .9, '#4a3a78', 'plain', 0, k * PI / 4); });
+      // the bell: a ring to stand in under a golden bell on a bent post
+      const bell = new THREE.Group(); M.root.add(bell);
+      const ringOn = model(bell, (b, l) => { for (let i = 0; i < 18; i++) { const t = i / 18 * TAU; l.box(Math.sin(t) * 1.1, .05, Math.cos(t) * 1.1, .4, .04, .18, '#7aff9a', 0, t); } });
+      const ringOff = model(bell, (b, l) => { for (let i = 0; i < 18; i += 2) { const t = i / 18 * TAU; l.box(Math.sin(t) * 1.1, .048, Math.cos(t) * 1.1, .4, .04, .18, '#e8b83a', 0, t); } });
+      const swing = new THREE.Group(); swing.position.set(0, 3.2, 0); bell.add(swing);
+      model(swing, (b, l) => { b.box(0, -.15, 0, .12, .3, .12, '#8a8ab0', 'metal'); b.box(0, -.6, 0, .7, .6, .7, '#e8b83a', 'metal'); b.box(0, -.95, 0, .95, .16, .95, '#c8942a', 'metal'); l.box(0, -1.12, 0, .2, .2, .2, '#fff2a8'); });
+      const pointer = arrow(M.root, '#ffd23d');
       const prisoner = shadowModel(); prisoner.pool.visible = false; prisoner.trail.forEach(d => d.visible = false);
-      let shownAt = 0, slamT = -9, slamAt = null;
+      let shownAt = 0, caughtT = -9, caughtAt = null;
 
-      M.begin = (t, P) => { S[6] = P.length > 1 ? Math.min(7, 3 + P.length) : 4; S[5] = t + info.intro + 1.5; };
+      M.begin = (t, P) => { S[6] = P.length > 1 ? 8 : 6; };
       M.host = (dt, t, P) => {
-        for (const p of M.alive()) {
-          if (t - S[7] < 1) break;
-          const s = shadow(p.peer, t);
-          if (!s) continue;
-          const c = cageAt(S[4]);
-          if (openNow(t) && hyp(s.x - c.x, s.z - c.z) < 1.55) {
-            S[4]++; S[7] = t; setReset(p.peer, t); S[5] = t + 1.8;
-            if (S[4] >= S[6]) M.win();
-          } else if (age(p.peer, t) > 1.1 && hyp(s.x - p.x, s.z - p.z) < .75) { setReset(p.peer, t); M.fail(); }
-        }
+        if (t - Math.max(S[7], S[1]) > 40 * (S[2] + 1)) M.fail();       // stuck: everything gets wider
+        if (t - S[7] < 1.2) return;
+        const [A, B] = pair(S[4]);
+        if (!(shadowIn(t, P, A) && belled(P, B))) { S[5] = 0; return; }
+        if (!S[5]) S[5] = t;
+        else if (t - S[5] >= .3) { S[4]++; S[7] = t; S[5] = 0; if (S[4] >= S[6]) M.win(); }
       };
       M.view = (dt, t, P) => {
         const me = P[0];
@@ -1088,9 +1108,7 @@ export function createEventsC(ctx) {
             const moved = hyp(s.x - q.x, s.z - q.z), v = dt > 0 ? moved / dt : 0;
             if (v > .5 && moved < 2) { q.yaw = Math.atan2(s.x - q.x, s.z - q.z); q.gait += moved * 3.4; }
             q.x = s.x; q.z = s.z;
-            q.g.position.set(s.x, s.y, s.z); q.body.rotation.y = q.yaw;
-            const rise = clamp(age(p.peer, t) / 1.1, 0, 1);
-            q.body.scale.set(1.08, .15 + rise * .93, 1.08); q.body.position.y = Math.sin(t * 6) * .04;
+            q.g.position.set(s.x, s.y, s.z); q.body.rotation.y = q.yaw; q.body.position.y = Math.sin(t * 6) * .04;
             q.legs.forEach((leg, k) => leg.rotation.x = v > .5 ? Math.sin(q.gait + k * PI) * .8 : 0);
             q.pool.rotation.y = t * 1.5;
             if (Math.random() < dt * 8) emit(s.x, s.y + .3, s.z, ['#7a3aca', '#2a1450'], { n: 2, speed: .6, up: 1, g: -1, life: .7, size: .12 });
@@ -1103,36 +1121,37 @@ export function createEventsC(ctx) {
           });
         }
         M.watch('noted', notes ? 1 : 0, v => { if (v) { ctx.toast?.('Thimble Notes: you can read where your shadow goes next!'); tune([784, 1046], 'triangle'); } });
-        const c = cageAt(S[4] || 0), open = openNow(t) && S[0] === 1;
+        const [A, B] = pair(S[4] || 0), inA = shadowIn(t, P, A), atB = belled(P, B);
         if (S[4] !== shownAt) {
-          if (S[4] > shownAt) { slamT = t; slamAt = cageAt(shownAt); float(slamAt.x, 3.6, slamAt.z, `GOT ONE ${S[4]}/${S[6]}`, '#ffd23d'); shake(.35); thud(); tune([1046, 784, 1318], 'triangle'); ring(slamAt.x, 0, slamAt.z, '#ffd23d', 3.4, .5); confetti(slamAt.x, 2, slamAt.z, 36); }
+          if (S[4] > shownAt) { caughtT = t; caughtAt = pair(shownAt)[0]; const [x, y, z] = caughtAt; float(x, y + 3.6, z, `GOT ONE ${S[4]}/${S[6]}`, '#ffd23d'); shake(.35); thud(); tune([1046, 784, 1318], 'triangle'); ring(x, y, z, '#ffd23d', 3.4, .5); confetti(x, y + 2, z, 36); }
           shownAt = S[4];
         }
-        const slam = t - slamT < 1.3 && slamAt;
-        const at = slam ? slamAt : c;
-        const k = Math.min(1, dt * (slam ? 18 : 5));
-        spot.position.x = slam ? at.x : lerp(spot.position.x, at.x, k); spot.position.z = slam ? at.z : lerp(spot.position.z, at.z, k);
-        cage.position.y = lerp(cage.position.y, slam ? .1 : open ? 2.9 + Math.sin(t * 3) * .12 : 3.9, Math.min(1, dt * (slam ? 20 : 6)));
-        lit.visible = open && !slam && !S[3]; dim.visible = !lit.visible;
-        if (lit.visible && Math.random() < dt * 18) { const a = Math.random() * TAU; emit(spot.position.x + Math.sin(a) * 1.5, .1, spot.position.z + Math.cos(a) * 1.5, ['#ffd23d', '#fff4c0'], { n: 1, speed: .1, up: 2.6, g: -1, life: 1, size: .13 }); } flame.scale.setScalar(open ? 1.15 + Math.sin(t * 17) * .12 : .55);
-        // countdown pips: how long the light stays on, or how soon it returns
-        const q = ((t - S[5]) % PERIOD + PERIOD) % PERIOD, frac = q < openFor() ? 1 - q / openFor() : (q - openFor()) / (PERIOD - openFor());
-        pips.forEach((pip, i) => pip.visible = !S[3] && S[0] === 1 && i < Math.ceil(frac * 6));
-        M.watch('open', open ? 1 : 0, v => { if (v && t > S[1]) tune([988, 1318], 'sine', .08, .07); else if (!v) tone(300, 200, .12, 'sine', .07); });
-        prisoner.g.visible = !!slam && t - slamT < 1.2;
-        if (prisoner.g.visible) { prisoner.g.position.set(slamAt.x, 0, slamAt.z); prisoner.body.rotation.y = t * 14; prisoner.body.scale.setScalar(Math.max(.1, 1 - (t - slamT) * .6)); }
-        M.watch('boo', S[2], (v, o) => { if (v > o) tune([200, 150], 'sawtooth', .1); });
-        M.watch('mine', resetOf(me.peer), v => { if (v && t - v < 1.5 && Math.abs(v - S[7]) > .05 && me.alive) { hurt(S[2] > 4 ? 2 : 6); shake(.45); float(me.x, me.y + 2.6, me.z, 'BOO!', '#c88aff'); emit(me.x, me.y + .8, me.z, ['#7a3aca', '#ffffff'], { n: 24, speed: 4 }); } });
-        if (S[3]) { lit.visible = false; if (Math.random() < dt * 14) confetti(Math.random() * 20 - 10, 7, Math.random() * 16 - 8, 8); }
+        const show = !S[3] && S[0] === 1;
+        circle.position.set(A[0], A[1], A[2]); circle.scale.setScalar(wide() / 1.6);
+        bell.position.set(B[0], B[1], B[2]);
+        circle.visible = bell.visible = !S[3];
+        lit.visible = inA; dim.visible = !inA; ringOn.visible = atB; ringOff.visible = !atB;
+        swing.rotation.z = inA && atB ? Math.sin(t * 22) * .5 : atB ? Math.sin(t * 6) * .12 : 0;
+        M.watch('ina', show && inA ? 1 : 0, v => { if (v) tune([660, 880], 'sine', .06, .07); });
+        M.watch('atb', show && atB ? 1 : 0, v => { if (v) tone(1318, 1318, .3, 'triangle', .08); });
+        const want = atB ? A : near(me, A, 2) || inA ? B : A;
+        pointer.visible = show; pointer.position.set(want[0], want[1] + (want === B ? 4.2 : 2.4) + Math.sin(t * 5) * .2, want[2]);
+        M.watch('tip', S[0] === 1 && t > S[1] + 9 && !S[4] ? 1 : 0, v => { if (v) ctx.say?.(info.speaker, 'Linger in the moon, then run to the bell. Your shadow lingers too!', info.color); });
+        prisoner.g.visible = !!caughtAt && t - caughtT < 1.2;
+        if (prisoner.g.visible) { prisoner.g.position.set(caughtAt[0], caughtAt[1] + (t - caughtT) * 2.4, caughtAt[2]); prisoner.body.rotation.y = t * 14; prisoner.body.scale.setScalar(Math.max(.1, 1 - (t - caughtT) * .7)); }
+        if (S[3] && Math.random() < dt * 14) confetti(Math.random() * 20 - 10, 7, Math.random() * 16 - 8, 8);
       };
       M.camera = () => {
-        const me = M.me(), c = cageAt(S[4] || 0);
-        if (S[3]) return view3(18, .85, 0, 0, 1, 0);
-        const [fx, fz] = lean(me, c.x, c.z, .35);
-        return view3(14, 1.02, 0, fx, me.y, fz - .5);
+        const me = M.me(), [A, B] = pair(S[4] || 0);
+        if (S[3]) return view3(20, .85, 0, 0, 1, -1);
+        const [fx, fz] = lean(me, (A[0] + B[0]) / 2, (A[2] + B[2]) / 2, .35);
+        return view3(14.5, 1, 0, fx, me.y, fz - .5);
       };
-      M.target = () => { const c = cageAt(S[4] || 0); return { x: c.x, y: 0, z: c.z }; };
-      M.hud = () => `Shadows caged ${S[4]}/${S[6] || 3} · lantern ${openNow(ctx.time()) ? 'OPEN' : 'shut'}`;
+      M.target = () => { const me = M.me(), [A, B] = pair(S[4] || 0), q = hyp(me.x - A[0], me.z - A[2]) < 2 ? B : A; return { x: q[0], y: q[1], z: q[2] }; };
+      M.hud = () => {
+        const [A, B] = pair(S[4] || 0), P = ctx.party(), t = ctx.time();
+        return `Shadows ${S[4]}/${S[6] || 6} · ${shadowIn(t, P, A) ? 'shadow IN' : 'shadow → moon'} · ${belled(P, B) ? 'bell HELD' : 'goblin → bell'}`;
+      };
     });
   }
 
@@ -1140,6 +1159,8 @@ export function createEventsC(ctx) {
      5. THE LAUNDRY UPDRAFT: chase the Duke's flying bloomers up the rooftops
      ===================================================================================== */
   const SNAGS = [[18, 4, 6], [5.5, 5.5, 5], [-21, 12, 0], [-20, 15, -19], [7.07, 19, -12.93], [0, 23, -39]];
+  // a chimney bellows near each later snag: tread it and its puff blows the bloomers down into reach
+  const BELLOWS = [null, [13, 4, 11], [-16, 12, 5], [-15, 15, -15], [1.99, 17.9, -10.2], [-3.5, 23, -35.5]];
   const ROOFS = [[0, 0, 26, 14, 10], [16, 4, 8, 10, 10], [-4, 7, 1, 8, 8], [-19, 12, 2, 10, 10], [-18, 15, -18, 10, 10], [0, 23, -38, 10, 8]];
 
   function laundryStage() {
@@ -1212,11 +1233,12 @@ export function createEventsC(ctx) {
 
   function laundryEvent() {
     const info = { name: 'The Laundry Updraft', hint: 'Climb after the bloomers and bonk them', color: '#ff8aa8', speaker: 'Washer Wenda', intro: 4, finale: 4,
-      line: 'The Duke’s bloomers blew away! Climb up and whack them where they snag.', easier: 'My best pegs are on it now. They will not tear free again.', cheer: 'BLOOMERS RECOVERED!' };
-    return mission(info, 10, M => {
-      const S = M.S;            // 4 which snag, 5 bonks there, 6 bonks needed, 7 when it took off, 8 tears free at, 9 next peg shower
+      line: 'The Duke’s bloomers blew away! Climb up and whack them where they snag.', easier: 'I greased the bellows. One puff lasts much longer now.', cheer: 'BLOOMERS RECOVERED!' };
+    return mission(info, 11, M => {
+      const S = M.S;            // 4 which snag, 5 bonks there, 6 bonks needed, 7 when it took off, 9 blown down until, 10 when this snag began
       const at = { x: 18, y: 6, z: 6 }, lastHit = new Map();
-      let cloudOn = false, wob = 0;
+      let cloudOn = false, wob = 0, lift = 0;
+      const low = t => !BELLOWS[S[4]] || t < S[9];
       const pants = new THREE.Group(); M.root.add(pants); pants.scale.setScalar(1.35);
       const inner = new THREE.Group(); pants.add(inner);
       model(inner, (b, l) => {
@@ -1234,35 +1256,40 @@ export function createEventsC(ctx) {
       const halo = marker(M.root, 1.5, '#ff8aa8', 18), pointer = arrow(M.root, '#ff8aa8');
       const peg = model(M.root, b => { for (const e of [-1, 1]) b.box(e * .12, 0, 0, .16, 1.1, .24, '#c89858', 'wood', 0, 0, e * .06); b.box(0, .1, 0, .46, .14, .3, '#8a8a9a', 'metal'); }); peg.scale.setScalar(.8);
       const puff = model(M.root, b => { for (const [x, y, z, s] of [[0, 0, 0, 1.3], [-.8, .1, .1, .8], [.8, .05, -.1, .9], [.1, .3, -.2, .8]]) b.box(x, y, z, s, s * .6, s * .8, '#ffffff', 'snow'); });
-      M.warnFx('ec-peg', b => { for (const e of [-1, 1]) b.box(e * .12, .5, 0, .16, 1, .2, '#c89858', 'wood', 0, 0, e * .06); b.box(0, .6, 0, .44, .14, .26, '#8a8a9a', 'metal'); }, 9);
+      // the bellows: a fat accordion with a brass nozzle
+      const bellows = BELLOWS.map(q => {
+        if (!q) return null;
+        const g = new THREE.Group(); g.position.set(...q); M.root.add(g);
+        const bag = new THREE.Group(); g.add(bag);
+        model(bag, b => { for (let i = 0; i < 4; i++) b.box(0, .16 + i * .2, 0, 1.3 - (i % 2) * .34, .2, 1.3 - (i % 2) * .34, i % 2 ? '#6a3a2a' : '#a85a3a', 'cloth'); b.box(0, .98, 0, 1.44, .14, 1.44, '#c89858', 'wood'); });
+        model(g, b => { b.box(0, .14, .95, .3, .26, .7, '#e8b83a', 'metal'); b.box(0, .06, 0, 1.5, .1, 1.5, '#8a5c34', 'wood'); });
+        const mk = marker(g, 1.15, '#ffd23d');
+        return { g, bag, mk, q };
+      });
       const snag = k => ({ x: SNAGS[k][0], y: SNAGS[k][1], z: SNAGS[k][2] });
       const flying = t => t - S[7] < 2.2;
-      M.begin = (t, P) => { S[4] = 0; S[6] = P.length > 1 ? 4 : 3; S[7] = -9; S[8] = t + info.intro + 34; S[9] = t + 12; };
+      M.begin = (t, P) => { S[4] = 0; S[6] = P.length > 1 ? 5 : 4; S[7] = -9; S[9] = -9; S[10] = t; };
       M.host = (dt, t, P, swings) => {
-        const k = S[4];
+        const k = S[4], b = BELLOWS[k];
         if (flying(t)) return;
         const s = snag(k);
+        if (t - S[10] > 50 * (S[2] + 1)) M.fail();
+        if (b && M.alive().some(p => hyp(p.x - b[0], p.z - b[2]) < 1.5 && Math.abs(p.y - b[1]) < 1.3)) S[9] = t + (M.easy() ? 11 : 6) * (ctx.has?.('pocket_cloud') ? 1.6 : 1);
         for (const w of swings) {
-          if (t - (lastHit.get(w.peer) ?? -9) < .35 || hyp(w.x - s.x, w.z - s.z) > 3 || Math.abs(w.y - s.y) > 2) continue;
+          if (!low(t) || t - (lastHit.get(w.peer) ?? -9) < .35 || hyp(w.x - s.x, w.z - s.z) > 3 || Math.abs(w.y - s.y) > 2) continue;
           lastHit.set(w.peer, t); S[5]++;
           if (S[5] >= S[6] - (M.easy() ? 1 : 0)) {
             S[5] = 0;
             if (k >= SNAGS.length - 1) { M.win(); return; }
-            S[4] = k + 1; S[7] = t; S[8] = t + 34;
+            S[4] = k + 1; S[7] = t; S[9] = -9; S[10] = t;
             return;
           }
-        }
-        if (!M.easy() && !ctx.has?.('pocket_cloud') && t > S[8]) { M.fail(); S[5] = 0; S[7] = t; S[8] = t + 40; }
-        if (S[4] > 0 && t > S[9]) {
-          S[9] = t + (M.easy() ? 6 : 3.8);
-          const alive = M.alive(), p = alive[Math.floor(t) % Math.max(1, alive.length)];
-          if (p) ctx.warn?.({ x: p.x, y: p.y, z: p.z, r: 1.3, time: 1.3, color: '#ffd27a', dmg: 5, knock: 5, fx: 'ec-peg' });
         }
       };
       M.view = (dt, t, P) => {
         const k = S[4], s = snag(k), me = P[0];
         if (!cloudOn && ctx.has?.('pocket_cloud')) {
-          cloudOn = true; ctx.layers.set('cloud', { on: true }); ctx.toast?.('The Pocket Cloud holds the bloomers, and lifts you from the start!'); tune([659, 880, 1318], 'sine');
+          cloudOn = true; ctx.layers.set('cloud', { on: true }); ctx.toast?.('The Pocket Cloud: longer puffs, and a lift from the start!'); tune([659, 880, 1318], 'sine');
           emit(-5, .4, 23.5, ['#ffffff', '#c8e8ff'], { n: 40, speed: 4, up: 3 });
         }
         const u = clamp((t - S[7]) / 2.2, 0, 1), from = k > 0 ? snag(k - 1) : s;
@@ -1270,7 +1297,8 @@ export function createEventsC(ctx) {
         const same = from.x === s.x && from.z === s.z;
         at.x = lerp(from.x, s.x, smooth(u)) + (same && u < 1 ? Math.sin(u * TAU) * 4 : 0);
         at.z = lerp(from.z, s.z, smooth(u)) + (same && u < 1 ? (1 - Math.cos(u * TAU)) * 2 : 0);
-        at.y = lerp(from.y, s.y, smooth(u)) + 2 + Math.sin(u * PI) * 4;
+        lift = lerp(lift, u >= 1 && !low(t) ? 3.6 : 0, Math.min(1, dt * 4));
+        at.y = lerp(from.y, s.y, smooth(u)) + 2 + lift + Math.sin(u * PI) * 4;
         wob = Math.max(0, wob - dt * 3);
         if (S[3]) {
           const v = clamp((t - S[3]) / 1.4, 0, 1);
@@ -1285,11 +1313,20 @@ export function createEventsC(ctx) {
         halo.visible = pointer.visible = !S[3] && u >= 1 && S[0] === 1;
         halo.position.set(s.x, s.y + .02, s.z); halo.rotation.y = t * 2;
         pointer.position.set(s.x, s.y + 4.4 + Math.sin(t * 5) * .2, s.z);
+        bellows.forEach((q, i) => {
+          if (!q) return;
+          const mine = i === k && !S[3], pressed = mine && t < S[9];
+          q.g.visible = i >= k;
+          q.bag.scale.y = lerp(q.bag.scale.y, pressed ? .35 : 1 + (mine ? Math.sin(t * 5) * .08 : 0), Math.min(1, dt * 9));
+          q.mk.visible = mine && !pressed; q.mk.rotation.y = t * 2;
+          if (mine && !low(t) && u >= 1) pointer.position.set(q.q[0], q.q[1] + 3 + Math.sin(t * 5) * .2, q.q[2]);
+        });
+        M.watch('puff', !S[3] && BELLOWS[k] && t < S[9] ? 1 : 0, v => { if (v) { const b = BELLOWS[k]; tone(90, 500, .5, 'sine', .14); emit(b[0], b[1] + 1.4, b[2], ['#ffffff', '#c8e8ff'], { n: 30, speed: 3, up: 8, g: -1 }); float(at.x, at.y + 1.6, at.z, 'FWOOMP!', '#c8e8ff'); } });
+        M.watch('high', !S[3] && u >= 1 && BELLOWS[k] ? k : 0, v => { if (v === 1) ctx.say?.(info.speaker, 'Too high to reach! Tread that bellows to puff them down.', info.color); });
         peg.visible = !S[3] && u >= 1 && k < SNAGS.length - 1; peg.position.set(at.x, at.y + 1.1 + Math.sin(t * 3.4) * .2, at.z);
         puff.visible = cloudOn && !S[3]; puff.position.set(at.x, at.y - 1.35 + Math.sin(t * 2) * .1, at.z);
         M.watch('bonk', S[5] + S[4] * 20, (v, o) => { if (v <= o) return; wob = 1; pop(); tone(500, 900, .12, 'triangle', .1); emit(at.x, at.y, at.z, ['#ff8aa8', '#ffffff'], { n: 16, speed: 4 }); float(at.x, at.y + 1.6, at.z, v % 20 ? 'THWAP!' : 'AWAY!', '#ffffff'); });
         M.watch('flew', S[7], v => { if (v > 0) { tune([523, 659, 880, 1175], 'sine', .07); emit(at.x, at.y, at.z, ['#ffffff', '#c8e8ff'], { n: 24, speed: 4, up: 2 }); } });
-        M.watch('tear', S[2], (n, o) => { if (n > o) { ctx.say?.(info.speaker, 'They tore free! Quick, before they loop again.', info.color); hurt(4); } });
         if (S[0] === 1 && !S[3] && Math.random() < dt * 10) emit(at.x, at.y - .6, at.z, ['#ffffff', '#ffe0ec'], { n: 1, speed: .5, up: .2, g: .6, life: 1.2, size: .1 });
       };
       M.camera = () => {
@@ -1300,19 +1337,21 @@ export function createEventsC(ctx) {
         const [fx, fz] = lean(me, at.x, at.z, k);
         return view3(helix ? 11.5 : 12, helix ? .62 : .68, undefined, fx, me.y + clamp((at.y - me.y) * .18, -1.5, 1.5) + .8, fz);
       };
-      M.target = () => snag(S[4] || 0);
-      M.hud = () => S[3] ? 'Got them!' : `Snag ${S[4] + 1}/${SNAGS.length} · bonks ${S[5]}/${Math.max(1, (S[6] || 3) - (M.easy() ? 1 : 0))}`;
+      M.target = () => { const k = S[4] || 0, b = BELLOWS[k]; return b && !low(ctx.time()) ? { x: b[0], y: b[1], z: b[2] } : snag(k); };
+      M.hud = () => S[3] ? 'Got them!' : !low(ctx.time()) ? `Snag ${S[4] + 1}/${SNAGS.length} · tread the bellows!` : `Snag ${S[4] + 1}/${SNAGS.length} · bonks ${S[5]}/${Math.max(1, (S[6] || 3) - (M.easy() ? 1 : 0))}`;
     });
   }
 
   /* =====================================================================================
      6. BATH TIME ESCAPE: climb the great drain before the bathwater reaches you
      ===================================================================================== */
-  const PERCHES = [[0, 0, 14], [-1.99, 10.5, -9.8], [0, 22, 4]];
+  // two soap rafts, each rides the water you pump: [from angle, to angle, from radius, to radius, from y, to y]
+  const SOAP = [{ a0: PI * 1.55, a1: PI * 1.1, r0: 14, r1: 14, y0: 7, y1: 10.5 }, { a0: PI * .55, a1: PI * .55, r0: 14, r1: 8.2, y0: 17.5, y1: 22 }];
+  const soapAt = (i, y) => { const q = SOAP[i], u = clamp((y - q.y0) / (q.y1 - q.y0), 0, 1); return around(lerp(q.r0, q.r1, u), lerp(q.a0, q.a1, u), lerp(q.y0, q.y1, u)); };
 
   function drainStage() {
     const map = {
-      name: 'Bath Time Escape', line: 'Somebody left the tap running.',
+      name: 'Bath Time Escape', line: 'The only way out is up, and the stairs stop halfway.',
       theme: { sky: ['#1c4a70', '#a8ece4'], fog: [36, 110], sun: '#f0ffff', light: [.72, .82, .85], air: ['#ffffff', '#a8f0ff'], abyss: { type: 'water', colors: ['#1a5a80', '#2a8aa8', '#c8ffff'] } },
       floorY: -9,
       palette: { top: '#d88a4e', side: '#a85c34', under: '#6e3c2a', trim: '#ffd8a0', pattern: 'metal' },
@@ -1323,11 +1362,9 @@ export function createEventsC(ctx) {
         { k: 'disc', x: 0, y: 22, z: 0, r: 6, skin: 'china' },
         { k: 'column', x: 0, z: 0, r: 3.2, y0: -9, y1: 21.4 },
         ...GRATES.map((g, i) => ({ id: 'grate' + i, k: 'block', x: around(10, g.th)[0], z: around(10, g.th)[2], w: 5, d: .5, y0: g.y - .25, y1: g.y + 3, yaw: g.th - PI / 2, hide: true })),
-        { k: 'pad', x: around(10, 1.55 * PI)[0], y: 7, z: around(10, 1.55 * PI)[2], to: [-1.99, 10.5, -9.8], h: 3 },
-        { k: 'pad', x: around(10, .55 * PI)[0], y: 17.5, z: around(10, .55 * PI)[2], to: [3.5, 22, 0], h: 3 },
-        { id: 'cloud', k: 'pad', x: -3.2, y: 0, z: 14, to: [-1.99, 10.5, -9.8], h: 3.5, kind: 'gust', on: false }
+        ...SOAP.map((q, i) => { const [x, y, z] = soapAt(i, q.y0); return { id: 'soap' + i, k: 'deck', x, y, z, w: 5, d: 5, skin: 'soap', thick: .8 }; })
       ],
-      start: [0, 0, 16], checkpoints: PERCHES, marks: { boss: [0, 22, 0] }
+      start: [0, 0, 16], checkpoints: [[0, 0, 14], around(10, PI * 1.02, 10.5), [0, 22, 4]], marks: { boss: [0, 22, 0] }
     };
     map.art = a => {
       // the tiled walls of an enormous bathtub
@@ -1356,11 +1393,14 @@ export function createEventsC(ctx) {
   }
 
   function drainEvent() {
-    const info = { name: 'Bath Time Escape', hint: 'Climb! Bonk the valves. Pull the plug', color: '#6ae8ff', speaker: 'Drip the Plumber', intro: 4, finale: 4.5,
-      line: 'The bath is filling! Whack the valves to open the grates and climb up!', easier: 'I kinked the hose. The water rises slower now.', cheer: 'PLUG PULLED!' };
-    return mission(info, 12, M => {
-      const S = M.S;            // 4 water height, 5,6 valve bonks, 7 plug bonks, 8 needed, 9 last soaking, 10 wait until, 11 which station waited
-      let water = -3.5, cloudOn = false, washed = -9, lastSoakHere = -9, nextDrip = 20;
+    const info = { name: 'Bath Time Escape', hint: 'Open grates, pump water, ride the soap', color: '#6ae8ff', speaker: 'Drip the Plumber', intro: 4, finale: 4.5,
+      line: 'The stairs stop halfway! Hop on the soap and whack its tap to float up.', easier: 'I fitted a bigger tap. Every whack pumps more water now.', cheer: 'PLUG PULLED!' };
+    return mission(info, 13, M => {
+      const S = M.S;            // 4 water height, 5,6 valve bonks, 7 plug bonks, 8 needed, 9,10 soap pumps, 11 straggler waiting since, 12 last progress
+      let water = -3.5, washed = -9;
+      const soapY = [7, 17.5], soapSet = [7, 17.5];
+      const pumps = () => Math.max(2, (M.solo() ? 6 : 7) - (M.easy() ? 1 : 0) - (ctx.has?.('pocket_cloud') ? 2 : 0));
+      const aboard = (p, i) => { const [x, y, z] = soapAt(i, soapY[i]); return Math.abs(p.x - x) < 2.8 && Math.abs(p.z - z) < 2.8 && Math.abs(p.y - y) < 1.4; };
       const open = [false, false], lastHit = new Map();
       const sea = new THREE.Group(); M.root.add(sea);
       model(sea, (b, l) => {
@@ -1402,31 +1442,53 @@ export function createEventsC(ctx) {
       const pointer = arrow(M.root);
       const whirl = model(M.root, (b, l) => { for (let i = 0; i < 46; i++) { const t = i * .55, r = 3.6 + i * .28; l.box(Math.sin(t) * r, 0, Math.cos(t) * r, .5 + i * .03, .1, .26, i % 2 ? '#ffffff' : '#a8f0ff', 0, t + PI / 2); } });
 
-      M.warnFx('ec-drip', (b, l) => { b.box(0, .45, 0, .6, .6, .6, '#8ae8ff', 'plain', 0, PI / 4, PI / 4); b.box(0, .95, 0, .26, .5, .26, '#b8f4ff'); l.box(.14, .55, .34, .14, .18, .03, '#ffffff'); }, 11);
-      M.begin = (t, P) => { S[4] = -3.5; S[8] = P.length > 1 ? 4 : 3; S[9] = -9; S[11] = 0; nextDrip = t + 9; };
+      // a tap rides on each soap raft, on its far side
+      const taps = SOAP.map((q, i) => {
+        const g = new THREE.Group(); M.root.add(g);
+        const disc = new THREE.Group(); disc.position.set(0, 1.25, 0); g.add(disc);
+        model(disc, b => { for (let k = 0; k < 10; k++) { const t = k / 10 * TAU; b.box(Math.cos(t) * .55, 0, Math.sin(t) * .55, .24, .16, .34, '#ffd23d', 'metal', 0, -t); } b.box(0, 0, 0, 1.1, .1, .14, '#e8b83a', 'metal'); b.box(0, 0, 0, .14, .1, 1.1, '#e8b83a', 'metal'); });
+        model(g, b => { b.box(0, .6, 0, .26, 1.2, .26, '#c8d0d8', 'metal'); b.box(0, .12, 0, .7, .24, .7, '#8a98a8', 'metal'); });
+        const mk = marker(g, .85, '#7aff9a');
+        return { g, disc, mk };
+      });
+      const tapAt = (i, y) => { const q = SOAP[i], u = clamp((y - q.y0) / (q.y1 - q.y0), 0, 1), th = lerp(q.a0, q.a1, u), [x, , z] = soapAt(i, y); return [x + Math.sin(th) * 1.7, y, z + Math.cos(th) * 1.7]; };
+
+      M.begin = (t, P) => { S[4] = -3.5; S[8] = P.length > 1 ? 4 : 3; S[11] = 0; S[12] = t; };
       M.host = (dt, t, P, swings) => {
-        const alive = M.alive();
-        const stations = [9.7, 21];
-        if (M.solo() && S[11] < stations.length && S[4] >= stations[S[11]]) { S[10] = t + 5; S[11]++; }
-        const soaking = t - S[9] < 1.6;
-        if (t >= S[10] && !soaking) S[4] = Math.min(23.2, S[4] + (M.easy() ? .24 : M.solo() ? .36 : .42) * dt);
-        if (!soaking && t - S[9] > 4 && alive.some(p => p.y < S[4] - .55)) { S[9] = t; M.fail(); }
-        if (S[9] > 0 && t - S[9] >= 1.6 && t - S[9] - dt < 1.6) S[4] = Math.max(-3.5, S[4] - 6);
-        if (t > nextDrip && alive.length) {             // fat drips from the tap: step aside
-          nextDrip = t + (M.easy() ? 6 : 3.6);
-          const p = alive[Math.floor(t * 5) % alive.length], r = hyp(p.x, p.z);
-          if (r > 6) { const th = Math.atan2(p.x, p.z) + .16; ctx.warn?.({ x: Math.sin(th) * r, y: p.y, z: Math.cos(th) * r, r: 1.25, time: 1.25, color: '#6ae8ff', dmg: 5, knock: 5, fx: 'ec-drip' }); }
-        }
+        const alive = M.alive(), need = pumps();
+        if (t - S[12] > 55 * (S[2] + 1)) M.fail();
         for (const w of swings) {
-          if (t - (lastHit.get(w.peer) ?? -9) < .35) continue;
-          gates.forEach((q, i) => { if (S[5 + i] < S[8] && hyp(w.x - q.wx, w.z - q.wz) < 2.5 && Math.abs(w.y - q.wy) < 1.6) { lastHit.set(w.peer, t); S[5 + i]++; } });
+          if (t - (lastHit.get(w.peer) ?? -9) < .5) continue;
+          gates.forEach((q, i) => { if (S[5 + i] < S[8] && hyp(w.x - q.wx, w.z - q.wz) < 2.5 && Math.abs(w.y - q.wy) < 1.6) { lastHit.set(w.peer, t); S[5 + i]++; S[12] = t; } });
+          SOAP.forEach((q, i) => {
+            const [x, y, z] = tapAt(i, soapY[i]);
+            if (S[9 + i] < need && hyp(w.x - x, w.z - z) < 2.3 && Math.abs(w.y - y) < 1.6) { lastHit.set(w.peer, t); S[9 + i]++; S[12] = t; }
+          });
           if (hyp(w.x, w.z + 1.5) < 2.8 && Math.abs(w.y - 22) < 1.6) { lastHit.set(w.peer, t); if (++S[7] >= S[8]) M.win(); }
         }
+        // the water stands where the pumps put it: never higher
+        S[4] = S[10] > 0 ? lerp(17.2, 21.7, Math.min(1, S[10] / need)) : S[9] > 0 ? lerp(6.7, 10.2, Math.min(1, S[9] / need)) : -3.5;
+        // a friend left at the foot of a raised raft: it drains back for them
+        const i = S[10] > 0 ? 1 : S[9] > 0 ? 0 : -1;
+        if (i < 0) { S[11] = 0; return; }
+        const [hx, hy, hz] = soapAt(i, SOAP[i].y0);
+        const left = alive.some(p => hyp(p.x - hx, p.z - hz) < 6 && Math.abs(p.y - hy) < 1) && !alive.some(p => aboard(p, i));
+        S[11] = left ? S[11] || t : 0;
+        if (S[11] && t - S[11] > 3) { S[9 + i] = 0; S[11] = 0; }
       };
       M.view = (dt, t, P) => {
         const me = P[0];
         const goal = S[0] ? num(S[4], -3.5) : -3.5;
-        water += (goal - water) * Math.min(1, dt * (Math.abs(goal - water) > 1 ? 4 : 10));
+        water += clamp(goal - water, -dt * 6, dt * (goal - water > 4 ? 7 : 1.6));
+        SOAP.forEach((q, i) => {
+          soapY[i] = clamp(water + .3, q.y0, q.y1);
+          const [x, y, z] = soapAt(i, soapY[i]), [tx, ty, tz] = tapAt(i, soapY[i]);
+          if (Math.abs(soapSet[i] - y) > .001) { soapSet[i] = y; ctx.layers.set('soap' + i, { x, y, z }); }
+          const tap = taps[i], done = S[9 + i] >= pumps();
+          tap.g.position.set(tx, ty, tz); tap.mk.visible = !done && !S[3]; tap.mk.rotation.y = t * 2;
+          tap.disc.rotation.y = lerp(tap.disc.rotation.y, S[9 + i] * 2.2, Math.min(1, dt * 8));
+          M.watch('pump' + i, S[9 + i], (v, o) => { if (v <= o) { if (v < o) float(x, y + 2.6, z, 'DRAINING...', '#6ae8ff'); return; } tone(120 + v * 60, 480, .3, 'sine', .14); float(x, y + 2.8, z, v >= pumps() ? 'FULL!' : 'GLUG!', '#6ae8ff'); emit(tx, ty + 1.4, tz, ['#ffffff', '#6ae8ff'], { n: 18, speed: 4, up: 3 }); });
+        });
         if (S[3]) {                                     // the great glug
           const u = t - S[3];
           water = Math.max(-8.5, num(S[4]) - u * u * 2.4);
@@ -1452,20 +1514,28 @@ export function createEventsC(ctx) {
         M.watch('plug', S[7], (v, o) => { if (v > o) { thud(); float(0, 26, -1.5, v >= S[8] ? 'PLOP!' : 'HEAVE!', '#ffd23d'); shake(.3); chain.position.y = .5; } });
         const top = me.y > 20;
         plugMark.visible = !S[3] && S[0] === 1; plugMark.rotation.y = t;
-        const next = !open[0] ? gates[0] : !open[1] ? gates[1] : null;
+        const next = goalNow(me);
         pointer.visible = !S[3] && S[0] === 1;
-        pointer.position.set(next ? next.wx : 0, (next ? next.wy + 3.2 : 27.4) + Math.sin(t * 5) * .2, next ? next.wz : -1.5);
-        if (!cloudOn && ctx.has?.('pocket_cloud')) { cloudOn = true; ctx.layers.set('cloud', { on: true }); ctx.toast?.('The Pocket Cloud: a lift past the first grate!'); tune([659, 880, 1318], 'sine'); }
-        // the water has you: up you bob to the next perch
-        if (S[0] === 1 && !S[3] && me.alive && t > S[1] && me.y < water - .5 && t - washed > 3) {
+        pointer.position.set(next.x, next.y + 3.2 + Math.sin(t * 5) * .2, next.z);
+        M.watch('cloud', ctx.has?.('pocket_cloud') ? 1 : 0, v => { if (v) { ctx.toast?.('The Pocket Cloud: each whack pumps more water!'); tune([659, 880, 1318], 'sine'); } });
+        // a friend pumped the bath over your head: you simply bob up beside the soap, no harm done
+        if (S[0] === 1 && !S[3] && me.alive && t > S[1] && me.y < water - .8 && t - washed > 3) {
           washed = t;
-          const p = PERCHES.find(q => q[1] > water + 1.5) ?? PERCHES[2];
-          ctx.place?.(p[0], p[1], p[2], PI); hurt(8);
-          float(p[0], p[1] + 2.6, p[2], 'SPLUTTER!', '#6ae8ff'); emit(p[0], p[1] + .4, p[2], ['#ffffff', '#6ae8ff'], { n: 30, speed: 4, up: 4 }); tone(600, 150, .4, 'sine', .14);
+          const i = S[10] > 0 ? 1 : 0, [x, y, z] = soapAt(i, soapY[i]);
+          ctx.place?.(x, y, z, PI);
+          float(x, y + 2.6, z, 'BOB!', '#6ae8ff'); emit(x, y + .4, z, ['#ffffff', '#6ae8ff'], { n: 30, speed: 4, up: 4 }); tone(600, 150, .4, 'sine', .14);
         }
-        M.watch('soak', S[9], v => { if (v > 0) ctx.say?.(info.speaker, 'Glug! The water washes you up. Keep climbing!', info.color); });
-        M.watch('close', !S[3] && water > me.y - 3 && me.y < 21 ? 1 : 0, v => { if (v && t - lastSoakHere > 8) { lastSoakHere = t; float(me.x, me.y + 2.8, me.z, 'Water below!', '#ff7a7a'); tune([330, 262], 'square', .12); } });
-        if (top) pointer.visible = !S[3] && !next;
+        if (top) pointer.visible = !S[3];
+      };
+      // what this goblin should do next, by how high it has got
+      const goalNow = me => {
+        const at = (x, y, z) => ({ x, y, z });
+        if (me.y > 21) return at(0, 22, -1.5);
+        const i = me.y > 10 ? 1 : 0;
+        if (S[5 + i] < S[8] && me.y < gates[i].g.y + .6) return at(gates[i].wx, gates[i].wy, gates[i].wz);
+        const need = pumps();
+        if (S[9 + i] < need) { const [x, y, z] = tapAt(i, soapY[i]); return at(x, y, z); }
+        const [x, y, z] = soapAt(i, soapY[i]); return at(x, y, z);
       };
       M.camera = () => {
         const me = M.me();
@@ -1474,11 +1544,14 @@ export function createEventsC(ctx) {
         if (me.y > 20.5 && r < 6.5) return view3(12, .75, 0, me.x, me.y + 1, me.z);
         return view3(11, .5, Math.atan2(me.x, me.z), me.x * .92, me.y + .9, me.z * .92);
       };
-      M.target = () => {
-        const i = !open[0] ? 0 : !open[1] ? 1 : -1;
-        return i >= 0 ? { x: gates[i].wx, y: gates[i].wy, z: gates[i].wz } : { x: 0, y: 22, z: -1.5 };
+      M.target = () => goalNow(M.me());
+      M.hud = () => {
+        if (S[3]) return 'Glug glug glug!';
+        const me = M.me();
+        if (me.y > 21) return `Heave the plug ${S[7]}/${S[8] || 3}`;
+        const i = me.y > 10 ? 1 : 0;
+        return S[5 + i] < (S[8] || 3) && me.y < GRATES[i].y + .6 ? `Whack the grate valve ${S[5 + i]}/${S[8] || 3}` : S[9 + i] < pumps() ? `Board the soap, whack its tap ${S[9 + i]}/${pumps()}` : 'Ride the soap up!';
       };
-      M.hud = () => S[3] ? 'Glug glug glug!' : `Climb! Water ${Math.max(0, Math.round(M.me().y - water))} below · plug ${S[7]}/${S[8] || 3}`;
     });
   }
 
@@ -1487,7 +1560,10 @@ export function createEventsC(ctx) {
      ===================================================================================== */
   const TRACK = { r0: 13, r1: 22, mid: 17.5 }, LAPS = 3;
   const LOGS = [[1.35, 17.5, 22], [2.9, 13, 17.5], [4.3, 17.5, 22], [5.5, 13, 17.5]];
-  const PUDDLES = [[2.1, 19.5], [4.9, 15]];
+  const PUDDLES = [[1.62, 19.5], [4.75, 15]];
+  // the boards climb two humpbacks: each quarter is [from height, to height]
+  const HUMPS = [[0, 2.5], [2.5, 0], [0, 4], [4, 0]];
+  const trackY = th => { const a = ((th % TAU) + TAU) % TAU, k = Math.min(3, a / (PI / 2) | 0), [y0, y1] = HUMPS[k]; return lerp(y0, y1, clamp((a - k * PI / 2 - .25) / (PI / 2 - .5), 0, 1)); };
   const PEGS = Array.from({ length: 8 }, (_, k) => ({ th: .5 + k * PI / 4, r: k % 2 ? 21.2 : 13.8 }));
   const RIVALS = [{ name: 'Sir Croak', w: .268, r: 14.8, skin: '#c86a3a', hat: '#5a3a8a' }, { name: 'Big Berta', w: .25, r: 19, skin: '#8a5aba', hat: '#e8b83a' }, { name: 'Little Pim', w: .234, r: 16.8, skin: '#d8c04a', hat: '#c83a4a' }];
 
@@ -1497,11 +1573,17 @@ export function createEventsC(ctx) {
       theme: { sky: ['#1e5460', '#ffdc9a'], fog: [34, 110], sun: '#ffe8b0', light: [.75, .76, .6], air: ['#c8ff8a', '#fff0a8'], abyss: { type: 'water', colors: ['#0e3a40', '#1c5a54', '#a8ffd8'] } },
       floorY: -6,
       palette: { top: '#b89a62', side: '#80603c', under: '#54402a', trim: '#e8d89a', pattern: 'wood' },
-      pieces: [{ k: 'disc', x: 0, y: 0, z: 0, r: TRACK.r1, r0: TRACK.r0, thick: 1 }],
-      start: [0, 0, TRACK.mid], checkpoints: [[0, 0, TRACK.mid], [0, 0, -TRACK.mid], [TRACK.mid, 0, 0]], marks: { boss: [0, 0, 0] }
+      pieces: HUMPS.map(([y0, y1], k) => ({ k: 'helix', x: 0, z: 0, r: TRACK.mid, w: TRACK.r1 - TRACK.r0, y0, y1, a0: k * PI / 2, sweep: PI / 2, thick: 1 })),
+      start: [0, 0, TRACK.mid], checkpoints: [[0, 0, TRACK.mid], [0, 0, -TRACK.mid], [TRACK.mid, 2.5, 0], [-TRACK.mid, 4, 0]], marks: { boss: [0, 0, 0] }
     };
     map.art = a => {
       a.far(0, -1.6, 0, 110, 1.6, 110, '#1e6058', 'sand');
+      // bamboo stilts carrying the humps
+      for (let i = 0; i < 48; i++) {
+        const t = (i + .5) / 48 * TAU, h = trackY(t);
+        if (h < 1) continue;
+        for (const r of [14.2, 20.8]) { a.box(Math.sin(t) * r, (h - 1.3 - 1) / 2, Math.cos(t) * r, .34, h - 1.3 + 1, .34, '#8a7a3a', 'wood'); a.box(Math.sin(t) * r, h - 1.2, Math.cos(t) * r, .6, .2, .6, '#6a5a2a', 'wood', 0, t); }
+      }
       for (let i = 0; i < 150; i++) { const t = a.rr(0, TAU), r = a.R() < .45 ? a.rr(4, 12.2) : a.rr(23, 46); a.glow(Math.sin(t) * r, -.77 + i % 5 * .002, Math.cos(t) * r, a.rr(.5, 1.6), .012, .09, a.pick(['#58b8a0', '#8ae0c0', '#3a9088']), 0, a.rr(-.2, .2)); }
       const pad = (x, z, s, bloom) => {
         for (let k = 0; k < 3; k++) a.box(x, -.73 + k * .004, z, s * 1.7, .1, s * .75, k % 2 ? '#4a9a3a' : '#54a842', 'leaf', 0, k * PI / 3);
@@ -1576,20 +1658,21 @@ export function createEventsC(ctx) {
       // logs, water patches and glowing tongue pegs, all merged: they never move
       model(M.root, (b, l) => {
         for (const [th, r0, r1] of LOGS) {
-          const L = r1 - r0 - .6, [x, , z] = around((r0 + r1) / 2, th), sx = Math.sin(th), sz = Math.cos(th);
-          b.box(x, .38, z, .76, .7, L, '#7a5030', 'bark', 0, th); b.box(x, .381, z, .76, .7, L - .02, '#6a4428', 'bark', 0, th, PI / 4);
-          for (const e of [-1, 1]) b.box(x + sx * e * L / 2, .38, z + sz * e * L / 2, .62, .56, .1, '#d8b078', 'wood', 0, th);
-          b.box(x + sx * L * .2, .82, z + sz * L * .2, .3, .34, .3, '#6a9a3a', 'leaf', 0, th);
+          const L = r1 - r0 - .6, [x, , z] = around((r0 + r1) / 2, th), sx = Math.sin(th), sz = Math.cos(th), ty = trackY(th);
+          b.box(x, ty + .38, z, .76, .7, L, '#7a5030', 'bark', 0, th); b.box(x, ty + .381, z, .76, .7, L - .02, '#6a4428', 'bark', 0, th, PI / 4);
+          for (const e of [-1, 1]) b.box(x + sx * e * L / 2, ty + .38, z + sz * e * L / 2, .62, .56, .1, '#d8b078', 'wood', 0, th);
+          b.box(x + sx * L * .2, ty + .82, z + sz * L * .2, .3, .34, .3, '#6a9a3a', 'leaf', 0, th);
         }
         for (const [th, r] of PUDDLES) {
-          const [x, , z] = around(r, th);
-          for (let k = 0; k < 4; k++) b.box(x, .012 + k * .003, z, 3.6, .012, 1.9, '#2a8a90', 'sand', 0, k * PI / 4);
-          for (let k = 0; k < 8; k++) l.box(x + Math.sin(k * 2.4) * (k % 3 * .5 + .3), .03, z + Math.cos(k * 2.4) * (k % 3 * .5 + .3), .5, .006, .1, '#a8f8f0', 0, k);
+          const [x, , z] = around(r, th), ty = trackY(th);
+          for (let k = 0; k < 4; k++) b.box(x, ty + .012 + k * .003, z, 3.6, .012, 1.9, '#2a8a90', 'sand', 0, k * PI / 4);
+          for (let k = 0; k < 8; k++) l.box(x + Math.sin(k * 2.4) * (k % 3 * .5 + .3), ty + .03, z + Math.cos(k * 2.4) * (k % 3 * .5 + .3), .5, .006, .1, '#a8f8f0', 0, k);
         }
         for (const q of PEGS) {
           const [x, , z] = around(q.r, q.th);
-          b.box(x, .5, z, .3, 1, .3, '#f0e8d0', 'cloth'); l.box(x, 1.12, z, .9, .26, .9, '#ff7ae0'); l.box(x, 1.34, z, .6, .22, .6, '#ffb0f0'); l.box(x + .2, 1.47, z + .1, .2, .05, .2, '#ffffff');
-          for (let i = 0; i < 10; i++) { const t = i / 10 * TAU; l.box(x + Math.sin(t) * .8, .05, z + Math.cos(t) * .8, .27, .05, .14, '#ff7ae0', 0, t); }
+          const y = trackY(q.th);
+          b.box(x, y + .5, z, .3, 1, .3, '#f0e8d0', 'cloth'); l.box(x, y + 1.12, z, .9, .26, .9, '#ff7ae0'); l.box(x, y + 1.34, z, .6, .22, .6, '#ffb0f0'); l.box(x + .2, y + 1.47, z + .1, .2, .05, .2, '#ffffff');
+          for (let i = 0; i < 10; i++) { const t = i / 10 * TAU; l.box(x + Math.sin(t) * .8, trackY(q.th) + .05, z + Math.cos(t) * .8, .27, .05, .14, '#ff7ae0', 0, t); }
         }
       });
       // one halo bobs over the peg your tongue can reach
@@ -1615,7 +1698,7 @@ export function createEventsC(ctx) {
         }
       };
       const poseFrog = (q, x, z, y, h, moving, air, t, dt) => {
-        q.g.position.set(x, 0, z); q.g.rotation.y = h;
+        q.g.position.set(x, trackY(thOf(x, z)), z); q.g.rotation.y = h;
         if (moving) q.gait += dt * 9;
         const hop = air > 0 ? y : moving ? Math.abs(Math.sin(q.gait * .5)) * .5 : 0;
         q.body.position.y = hop;
@@ -1648,14 +1731,14 @@ export function createEventsC(ctx) {
         const tan = th + PI / 2;
         const roll = M.rolled({ peer: 'me-hop', dodge: me.dodge });
         if (racing) {
-          if (roll && F.air <= 0 && F.stun <= 0) { F.air = .8; boing(); emit(F.x, .1, F.z, ['#ffffff', '#c8f0a0'], { n: 10, speed: 3, up: 1, life: .4 }); }
+          if (roll && F.air <= 0 && F.stun <= 0) { F.air = .8; boing(); emit(F.x, trackY(th) + .1, F.z, ['#ffffff', '#c8f0a0'], { n: 10, speed: 3, up: 1, life: .4 }); }
           F.cool -= dt;
           for (const w of M.swings) if (w.peer === me.peer && F.cool <= 0) {
             let best = null, bd = 9;
             PEGS.forEach((q, i) => { const d = wrap(q.th - th); if (d > .06 && d < .85 && d < bd) { bd = d; best = i; } });
-            tongueT = .28; tongueTo = best === null ? null : around(PEGS[best].r, PEGS[best].th, 1.1);
+            tongueT = .28; tongueTo = best === null ? null : around(PEGS[best].r, PEGS[best].th, trackY(PEGS[best].th) + 1.1);
             F.cool = .9;
-            if (best !== null) { F.boost = 1.5; tone(300, 1300, .2, 'sine', .14); float(F.x, 2.8, F.z, 'SLURP!', '#ff8ae0'); }
+            if (best !== null) { F.boost = 1.5; tone(300, 1300, .2, 'sine', .14); float(F.x, trackY(th) + 2.8, F.z, 'SLURP!', '#ff8ae0'); }
             else tone(300, 200, .1, 'sine', .08);
           }
           let aim = tan;
@@ -1664,16 +1747,17 @@ export function createEventsC(ctx) {
           if (r > TRACK.r1 - 1.6) aim = tan + Math.max(.25, wrap(aim - tan));
           if (r < TRACK.r0 + 1.6) aim = tan + Math.min(-.25, wrap(aim - tan));
           F.h = turnTo(F.h, aim, dt * 5);
-          let v = 5.1;
+          const climb = trackY(th + .08) - trackY(th);
+          let v = climb > .01 ? 4.3 : climb < -.01 ? 6 : 5.1;       // puff uphill, whoosh down
           if (F.boost > 0) v *= 1.7;
           if (F.air > 0) v *= 1.12;
-          if (!paddled && F.air <= 0 && PUDDLES.some(([a, b]) => { const p = around(b, a); return hyp(F.x - p[0], F.z - p[2]) < 1.8; })) { v *= .55; if (Math.random() < dt * 16) emit(F.x, .1, F.z, ['#a8f8f0', '#ffffff'], { n: 3, speed: 2.5, up: 2, life: .4 }); }
+          if (!paddled && F.air <= 0 && PUDDLES.some(([a, b]) => { const p = around(b, a); return hyp(F.x - p[0], F.z - p[2]) < 1.8; })) { v *= .55; if (Math.random() < dt * 16) emit(F.x, trackY(th) + .1, F.z, ['#a8f8f0', '#ffffff'], { n: 3, speed: 2.5, up: 2, life: .4 }); }
           if (F.stun > 0) v = 0;
           const nx = F.x + Math.sin(F.h) * v * dt, nz = F.z + Math.cos(F.h) * v * dt;
           let nr = clamp(hyp(nx, nz), TRACK.r0 + .8, TRACK.r1 - .8);
           const nth = thOf(nx, nz);
           const hit = F.air <= 0 && LOGS.some(([a, r0, r1]) => wrap(a - th) > 0 && wrap(a - nth) <= 0 && nr > r0 - .3 && nr < r1 + .3);
-          if (hit) { F.stun = .9; F.boost = 0; thud(); shake(.35); float(F.x, 2.6, F.z, 'BONK!', '#ffd23d'); F.air = 0; F.x -= Math.sin(th + PI / 2) * .2; F.z -= Math.cos(th + PI / 2) * .2; }
+          if (hit) { F.stun = .9; F.boost = 0; thud(); shake(.35); float(F.x, trackY(th) + 2.6, F.z, 'BONK!', '#ffd23d'); F.air = 0; F.x -= Math.sin(th + PI / 2) * .2; F.z -= Math.cos(th + PI / 2) * .2; }
           else { F.x = Math.sin(nth) * nr; F.z = Math.cos(nth) * nr; F.prog += wrap(nth - th); }
           // after a bonk you scramble over the log
           if (F.stun > 0) { F.stun -= dt; if (F.stun <= 0) { F.air = .8; boing(); } }
@@ -1690,12 +1774,12 @@ export function createEventsC(ctx) {
           const own = p.peer === me.peer;
           const x = own ? F.x : lerp(q.x, p.x, Math.min(1, dt * 14)), z = own ? F.z : lerp(q.z, p.z, Math.min(1, dt * 14));
           const moving = racing && hyp(x - q.x, z - q.z) > dt * 1.2;
-          const up = own ? arc : Math.max(0, p.y - .85);
+          const up = own ? arc : Math.max(0, p.y - trackY(thOf(x, z)) - .85);
           q.x = x; q.z = z;
           const hop = poseFrog(q, x, z, up, own ? F.h : p.face ?? q.h, moving, own ? F.air : up > .5 ? .4 : 0, t, dt);
           if (own && me.alive && S[0] >= 1) {
             const face = F.h;
-            const at = { x, y: .92 + hop, z, face };
+            const at = { x, y: trackY(thOf(x, z)) + .92 + hop, z, face };
             F.pinned = at; F.face = face; ctx.pin?.(at);
           }
         });
@@ -1710,28 +1794,28 @@ export function createEventsC(ctx) {
         tongueT -= dt;
         tongue.visible = tip.visible = tongueT > 0;
         if (tongue.visible) {
-          const from = [F.x + Math.sin(F.h) * 1.1, .6 + arc, F.z + Math.cos(F.h) * 1.1], to = tongueTo ?? [F.x + Math.sin(F.h) * 4, .7, F.z + Math.cos(F.h) * 4];
+          const fy = trackY(thOf(F.x, F.z)), from = [F.x + Math.sin(F.h) * 1.1, fy + .6 + arc, F.z + Math.cos(F.h) * 1.1], to = tongueTo ?? [F.x + Math.sin(F.h) * 4, fy + .7, F.z + Math.cos(F.h) * 4];
           const k = Math.sin(clamp(tongueT / .28, 0, 1) * PI), dx = (to[0] - from[0]) * k, dy = (to[1] - from[1]) * k, dz = (to[2] - from[2]) * k, len = Math.max(.05, hyp(dx, dy, dz));
           tongue.position.set(...from); tongue.rotation.set(-Math.asin(clamp(dy / len, -1, 1)), Math.atan2(dx, dz), 0, 'YXZ'); tongue.scale.set(1, 1, len);
           tip.position.set(from[0] + dx, from[1] + dy, from[2] + dz);
         }
-        if (F.boost > 0 && Math.random() < dt * 30) emit(F.x - Math.sin(F.h), .5 + arc, F.z - Math.cos(F.h), ['#ff8ae0', '#fff0a8'], { n: 2, speed: 1, up: 1, life: .5 });
+        if (F.boost > 0 && Math.random() < dt * 30) emit(F.x - Math.sin(F.h), trackY(thOf(F.x, F.z)) + .5 + arc, F.z - Math.cos(F.h), ['#ff8ae0', '#fff0a8'], { n: 2, speed: 1, up: 1, life: .5 });
         const thF = thOf(F.x, F.z), next = PEGS.find(q => { const d = wrap(q.th - thF); return d > .06 && d < .85; });
         reachHalo.visible = !!next && F.cool <= 0 && !S[3];
-        if (next) { const [x, , z] = around(next.r, next.th); reachHalo.position.set(x, 1.6 + Math.sin(t * 6) * .15, z); reachHalo.rotation.y = t * 3; }
-        M.watch('lap', Math.floor(Math.max(0, F.prog + .1) / TAU), v => { if (v === LAPS - 1 && !S[3]) { float(F.x, 3.2, F.z, 'LAST LAP!', '#ffd23d'); tune([784, 1046, 1318], 'square', .08); } });
+        if (next) { const [x, , z] = around(next.r, next.th); reachHalo.position.set(x, trackY(next.th) + 1.6 + Math.sin(t * 6) * .15, z); reachHalo.rotation.y = t * 3; }
+        M.watch('lap', Math.floor(Math.max(0, F.prog + .1) / TAU), v => { if (v === LAPS - 1 && !S[3]) { float(F.x, trackY(thOf(F.x, F.z)) + 3.2, F.z, 'LAST LAP!', '#ffd23d'); tune([784, 1046, 1318], 'square', .08); } });
         M.watch('rematch', S[2], (v, o) => { if (v > o) { ctx.say?.(info.speaker, 'The toads got there first. Back to the line!', info.color); tune([300, 220, 160], 'sawtooth', .12); hurt(5); } });
         if (S[3] && Math.random() < dt * 16) confetti(Math.random() * 10 - 5, 6, 14 + Math.random() * 7, 9);
       };
       M.camera = () => {
         const F = me3, th = thOf(F.x, F.z), tan = th + PI / 2;
-        if (S[3]) return view3(12, .55, th - PI / 2 + .9, F.x, 1.4, F.z);
-        return view3(10, .66, tan + PI, F.x + Math.sin(tan) * 3, .8, F.z + Math.cos(tan) * 3);
+        if (S[3]) return view3(12, .55, th - PI / 2 + .9, F.x, trackY(th) + 1.4, F.z);
+        return view3(11, .66, tan + PI, F.x + Math.sin(tan) * 3, lerp(trackY(th), trackY(th + .17), .6) + .8, F.z + Math.cos(tan) * 3);
       };
       M.target = () => {
         const th = thOf(me3.x, me3.z), ahead = PEGS.find(q => { const d = wrap(q.th - th); return d > .1 && d < .85; });
         const p = ahead ? around(ahead.r, ahead.th) : around(TRACK.mid, th + .6);
-        return { x: p[0], y: 0, z: p[2] };
+        return { x: p[0], y: trackY(thOf(p[0], p[2])), z: p[2] };
       };
       M.hud = () => {
         const me = M.me(), t = ctx.time(), mine = Math.max(me3.prog, progOf(me.peer));
@@ -1746,7 +1830,7 @@ export function createEventsC(ctx) {
      ===================================================================================== */
   function pelicanStage() {
     const map = {
-      name: 'Gulped!', line: 'It is roomier in here than you would expect.',
+      name: 'Gulped!', line: 'It is taller in here than you would expect.',
       theme: { sky: ['#2c0818', '#a84460'], fog: [32, 95], sun: '#ffc8c0', light: [.8, .6, .6], air: ['#ffd0e0', '#a8f8f0'], abyss: { type: 'water', colors: ['#1c4a50', '#2a6a68', '#ff9ab0'] } },
       floorY: -7,
       palette: { top: '#c89a5a', side: '#8a6036', under: '#5a3c24', trim: '#f4d89a', pattern: 'wood' },
@@ -1756,14 +1840,19 @@ export function createEventsC(ctx) {
       },
       pieces: [
         { k: 'deck', x: 0, y: 0, z: 21, w: 12, d: 8 },
+        // a crate raft she sucks toward the tin roof with every breath
         { k: 'deck', x: 0, y: 0, z: 14.5, w: 5, d: 5, skin: 'crate', move: { to: [0, 0, -6.5], period: 8, hold: 2.4 } },
         { k: 'deck', x: -4, y: 0, z: 1.5, w: 10, d: 8, skin: 'tin' },
-        { k: 'deck', x: -6, y: 0, z: -5, w: 5, d: 5, skin: 'box', move: { to: [12, 0, 0], period: 9, hold: 2.4 } },
-        { k: 'deck', x: 5, y: 0, z: -11.5, w: 10, d: 8 },
-        { k: 'deck', x: 5, y: 0, z: -17.75, w: 5, d: 4.5, skin: 'crate', move: { to: [-9, 0, 0], period: 8, hold: 2.4, phase: 2 } },
-        { k: 'deck', x: 0, y: 0, z: -24, w: 14, d: 8, skin: 'tongue' }
+        // oars up to the lid of a swallowed teapot, a box raft across, then her teeth up to the ledge
+        { k: 'ramp', a: [-7, 0, -2], b: [-10, 3, -10.5], w: 3.6, flatA: .8, flatB: .8, look: 'plank' },
+        { k: 'deck', x: -10, y: 3, z: -13, w: 8, d: 6, skin: 'tin' },
+        { k: 'deck', x: -3.5, y: 3, z: -13, w: 5, d: 5, skin: 'box', move: { to: [7, 0, 0], period: 8, hold: 2.4, phase: 4 } },
+        { k: 'deck', x: 10, y: 3, z: -13, w: 8, d: 6, skin: 'crate' },
+        { k: 'ramp', a: [10, 3, -16], b: [4.5, 6, -24], w: 3.6, flatA: .8, flatB: .8, look: 'stairs' },
+        { k: 'deck', x: -1.5, y: 6, z: -24, w: 10, d: 8, skin: 'tongue' },
+        { id: 'plank', k: 'deck', x: 0, y: 0, z: 11.25, w: 2.2, d: 11.5, skin: 'crate', on: false }
       ],
-      start: [0, 0, 22], checkpoints: [[0, 0, 22], [-4, 0, 1.5], [5, 0, -11.5], [0, 0, -23]], marks: { boss: [0, 0, -27] }
+      start: [0, 0, 22], checkpoints: [[0, 0, 22], [-4, 0, 1.5], [-10, 3, -13], [10, 3, -13], [-1.5, 6, -23]], marks: { boss: [0, 6, -27] }
     };
     map.art = a => {
       // the pouch: soft pink walls in overlapping folds, with a great ridge of bill above
@@ -1780,6 +1869,10 @@ export function createEventsC(ctx) {
       for (let i = 0; i < 18; i++) { const t = i / 18 * TAU; a.far(Math.sin(t) * 6.4, 2 + Math.cos(t) * 6.4, -34.4, 2.6, 2.2, 1.6, i % 2 ? '#e87a88' : '#d8687a', 'scale', 0, 0, -t); }
       for (let k = 0; k < 2; k++) a.far(0, 2, -34.9 + k * .02, 10, 10, .4, '#240610', 'plain', 0, 0, k * PI / 4);
       a.far(0, 2, -34.6, 5.4, 5.4, .1, '#12030a', 'plain', 0, 0, .4);
+      // what the climb stands on: the teapot, a tower of hat boxes, two great molars
+      a.box(-10, .4, -13, 5.4, 3, 4.6, '#5ab0d8', 'metal'); a.box(-10, .4, -13, 4.6, 3.01, 5.4, '#5ab0d8', 'metal'); a.box(-10, 2, -13, 3, .3, 3, '#f4f0e0'); a.box(-13.6, .8, -13, 2.2, .7, .7, '#5ab0d8', 'metal', 0, 0, .7);
+      for (let k = 0; k < 3; k++) a.box(10, -.6 + k * .95, -13, 5.2 - k * .5, .92, 4.6 - k * .4, ['#c83a6a', '#3a8a8a', '#e8b83a'][k], 'cloth', 0, k * .25);
+      for (const x of [-4.6, 1.6]) { a.box(x, 1.4, -24, 2.6, 7.4, 3, '#fff4e0', 'bone'); a.box(x, -1.6, -24, 3.2, 1.6, 3.6, '#e87a88', 'scale'); }
       // supper floating about: boots, a teapot, fish, an anchor and a lamp post
       const bob = (x, z, f) => { const g = a.group(x, -.55, z, f); a.anim((dt, t) => { g.position.y = -.55 + Math.sin(t * 1.3 + x) * .16; g.rotation.z = Math.sin(t * .9 + z) * .07; }); };
       bob(-10, 17, b => { b.box(0, .4, 0, 1.4, 1, 2.4, '#8a4a2a', 'cloth'); b.box(0, 1.6, -.6, 1.4, 1.8, 1.2, '#9a5a34', 'cloth'); b.box(0, 2.55, -.6, 1.5, .2, 1.3, '#5a2c18'); b.box(0, -.1, .1, 1.6, .3, 2.6, '#3a2418', 'wood'); });
@@ -1794,11 +1887,11 @@ export function createEventsC(ctx) {
   }
 
   function pelicanEvent() {
-    const info = { name: 'Gulped!', hint: 'Ride the rafts north. Bonk the dangly thing', color: '#ffb04a', speaker: 'Skipper Barnacle', intro: 4, finale: 5,
-      line: 'Gulped! Ride the junk north and whack that uvula till she sneezes!', easier: 'She is nearly full. Her gulps are getting feeble!', cheer: 'AAAH-CHOOO!' };
-    return mission(info, 12, M => {
-      const S = M.S;            // 4 tickles, 5 needed, 6 next gulp, 7 uvula hidden until, 8 last thump, 9 junk lands, 10,11 junk lanes
-      const GULP = 1.7;
+    const info = { name: 'Gulped!', hint: 'Ride her breaths up to the dangly thing', color: '#ffb04a', speaker: 'Skipper Barnacle', intro: 4, finale: 5,
+      line: 'Gulped! Ride her breaths, climb the junk, and whack that dangly thing!', easier: 'She is ticklish now. It takes fewer whacks!', cheer: 'AAAH-CHOOO!' };
+    return mission(info, 8, M => {
+      const S = M.S;            // 4 tickles, 5 needed, 7 uvula hidden until
+      const gulpU = t => (((t % 8) + 8) % 8 - 2.4) / 1.6;       // 0..1 while the crate raft is being sucked in
       let wig = 0, otter = false, sneezed = false;
       const lastHit = new Map();
       // the sea she swallowed
@@ -1807,14 +1900,14 @@ export function createEventsC(ctx) {
         for (let x = -12.8; x <= 13; x += 6.4) for (let z = -28.8; z <= 30; z += 6.4) b.box(x, -.5, z, 6.42, .9 + ((Math.round(x + z) & 1) ? .006 : 0), 6.42, Math.round((x + z) / 6.4) & 1 ? '#3c8a86' : '#479a94', 'sand');
         for (let i = 0; i < 80; i++) { const t = i * 2.39, r = 3 + (i * 5.3) % 24; l.box(Math.sin(t) * r * .6, -.03 + i % 3 * .003, Math.cos(t) * r, .5 + i % 4 * .3, .02, .14, i % 3 ? '#a8e8f0' : '#ffd8e8'); }
       });
-      const uvula = new THREE.Group(); uvula.position.set(0, 7.5, -28.4); M.root.add(uvula);
+      const uvula = new THREE.Group(); uvula.position.set(0, 13.5, -28.4); M.root.add(uvula);
       model(uvula, (b, l) => {
         b.box(0, -1.4, 0, 1.0, 3, 1.0, '#e8607a', 'scale'); b.box(0, -3.4, 0, .7, 1.6, .7, '#e8607a', 'scale');
         b.box(0, -5.1, 0, 2.0, 2.0, 1.9, '#ff6a8a', 'scale'); b.box(0, -5.1, 0, 2.35, 1.3, 1.5, '#ff6a8a', 'scale'); b.box(0, -6.3, 0, 1.2, .6, 1.1, '#ff86a0', 'scale');
         for (const e of [-1, 1]) l.box(e * .5, -4.65, .98, .4, .5, .05, '#ffc8d8');
         b.box(0, .2, 0, 2.6, .8, 2, '#d8506a', 'scale');
       });
-      const uvMark = marker(M.root, 2.3, '#ffd23d', 18); uvMark.position.set(0, .02, -26.6);
+      const uvMark = marker(M.root, 2.3, '#ffd23d', 18); uvMark.position.set(0, 6.02, -26.6);
       const pointer = arrow(M.root);
       // the bill: it swings open on the sneeze to show the sky outside
       const bill = new THREE.Group(); bill.position.set(0, 9, 33); M.root.add(bill);
@@ -1837,64 +1930,44 @@ export function createEventsC(ctx) {
         l.box(0, 1.14, .96, .16, .12, .04, '#1a1020'); b.box(0, .3, -1, .34, .2, .9, '#6a4020', 'fur'); b.box(.3, 1.0, .95, .3, .34, .7, '#f4c8a0', 'bone', -.5); l.box(.3, 1.2, 1.28, .2, .2, .1, '#ff9aa8');
       });
       friend.visible = false;
-      M.warnFx('ec-junk', b => { b.box(0, .6, 0, 1.4, 1.2, 1.2, '#b88a50', 'wood'); b.box(0, .6, 0, 1.46, .16, 1.26, '#6a4428', 'wood'); b.box(.3, 1.45, 0, .5, .6, .5, '#5ab0d8', 'scale', 0, .5, .4); }, 10);
-
-      M.begin = (t, P) => { S[4] = 0; S[5] = P.length > 1 ? Math.min(5, 2 + P.length) : 3; S[6] = t + info.intro + 7; S[9] = -9; };
+      M.begin = (t, P) => { S[4] = 0; S[5] = P.length > 1 ? Math.min(9, 6 + P.length) : 7; };
       const hidden = t => t < S[7];
-      const period = () => (M.easy() ? 12 : 10 - Math.min(2.5, S[4] * .8));
       M.host = (dt, t, P, swings) => {
-        const alive = M.alive();
-        if (t >= S[6] + GULP) S[6] = t + period();
+        if (t - S[1] > 80 * (S[2] + 1)) M.fail();
         for (const w of swings) {
           if (hidden(t) || t - (lastHit.get(w.peer) ?? -9) < .4) continue;
-          if (hyp(w.x, w.z + 27) > 3.4 || Math.abs(w.y) > 1.6 || S[7] > t) continue;
-          lastHit.set(w.peer, t); S[4]++; S[7] = t + 3.4; S[6] = t + 1.8;
-          if (S[4] >= S[5]) M.win();
+          if (hyp(w.x, w.z + 27) > 3.4 || Math.abs(w.y - 6) > 1.6) continue;
+          lastHit.set(w.peer, t); S[4]++; S[7] = t + (S[4] % 2 ? 1.6 : 5);      // two quick hees, then she needs a breath
+          if (S[4] >= S[5] - (M.easy() ? 2 : 0)) M.win();
           break;
-        }
-        // flying supper: two lanes of junk swept down toward the throat during the warning
-        if (S[4] > 0 && t > S[6] - 1.5 && t - S[9] > 4 && alive.length) {
-          const p = alive[Math.floor(t * 3) % alive.length];
-          S[9] = t + 1.5; S[10] = p.x; S[11] = p.x > 0 ? p.x - 5.5 : p.x + 5.5;
-          for (const x of M.easy() ? [S[10]] : [S[10], S[11]]) {
-            ctx.warn?.({ x, y: p.y, z: p.z - 4, dir: 0, len: 8, width: 2.2, time: 1.5, color: '#ffb04a', dmg: 8, knock: 6 });
-            ctx.warn?.({ x, y: p.y, z: p.z, r: 1.1, time: 1.5, color: '#ffb04a', dmg: 0, fx: 'ec-junk' });
-          }
-          S[8] = -p.z;
-        }
-        if (S[9] > 0 && t >= S[9] && t - dt < S[9]) {
-          const z = -S[8];
-          if (alive.some(p => (Math.abs(p.x - S[10]) < 1.1 || (!M.easy() && Math.abs(p.x - S[11]) < 1.1)) && p.z > z - 4 && p.z < z + 4)) M.fail();
         }
       };
       M.view = (dt, t, P) => {
         const me = P[0];
-        if (!otter && ctx.has?.('otter_conch')) { otter = true; friend.visible = true; ctx.toast?.('The Otter Conch: an otter calms the gulps!'); tune([392, 494, 587, 784], 'sine', .16, .14); }
-        const gulping = !S[3] && S[0] === 1 && t >= S[6] && t < S[6] + GULP;
-        const soon = !S[3] && S[0] === 1 && t < S[6] && S[6] - t < 1.6;
-        const force = (M.easy() ? 1.3 : 2.4) * (otter ? .5 : 1);
-        if (gulping && me.alive) ctx.push?.(0, -force * Math.sin((t - S[6]) / GULP * PI));
-        M.watch('soon', soon ? 1 : 0, v => { if (v) { float(me.x, me.y + 3, me.z, 'GULP coming!', '#ffb04a'); tone(120, 260, .9, 'sine', .16); } });
-        M.watch('gulp', gulping ? 1 : 0, v => { if (v) { tone(300, 40, 1.2, 'sawtooth', .16); shake(.4); } });
+        if (!otter && ctx.has?.('otter_conch')) { otter = true; friend.visible = true; ctx.toast?.('The Otter Conch: an otter floats a plank across the first gap!'); tune([392, 494, 587, 784], 'sine', .16, .14); }
+        const u0 = gulpU(t), gulping = !S[3] && S[0] === 1 && u0 >= 0 && u0 < 1;
+        const soon = !S[3] && S[0] === 1 && u0 < 0 && u0 > -1;
+        M.watch('plank', otter ? 1 : 0, v => { if (v) ctx.layers.set('plank', { on: true }); });
+        M.watch('gulp', gulping ? 1 : 0, v => { if (v) { tone(300, 40, 1.2, 'sawtooth', .12); shake(.25); if (me.y < 1 && me.z > 6) float(me.x, me.y + 3, me.z, 'GULP!', '#ffb04a'); } });
         wave.visible = gulping;
-        if (gulping) { const u = (t - S[6]) / GULP; wave.position.set(0, -.5 + Math.sin(u * PI) * .5, 28 - u * 58); wave.scale.y = .5 + Math.sin(u * PI) * .8; if (Math.random() < dt * 30) emit(Math.random() * 24 - 12, .2, 28 - u * 58, ['#ffffff', '#a8e8f0'], { n: 3, speed: 2, up: 3 }); }
+        if (gulping) { const u = u0; wave.position.set(0, -.5 + Math.sin(u * PI) * .5, 28 - u * 58); wave.scale.y = .5 + Math.sin(u * PI) * .8; if (Math.random() < dt * 30) emit(Math.random() * 24 - 12, .2, 28 - u * 58, ['#ffffff', '#a8e8f0'], { n: 3, speed: 2, up: 3 }); }
         sea.position.y = -.8 + Math.sin(t * 1.7) * .06 + (soon ? -.3 : 0);
         sea.position.z = Math.sin(t * .6) * .4;
         wig = Math.max(0, wig - dt * .8);
         const up = hidden(t) && !S[3];
-        uvula.position.y = lerp(uvula.position.y, up ? 12.5 : 7.5, Math.min(1, dt * 5));
+        uvula.position.y = lerp(uvula.position.y, up ? 18.5 : 13.5, Math.min(1, dt * 5));
         uvula.rotation.z = Math.sin(t * 14) * wig * .5 + Math.sin(t * 1.4) * .05; uvula.rotation.x = Math.sin(t * 11) * wig * .25;
         uvula.scale.setScalar(1 + wig * .18);
         uvMark.visible = pointer.visible = !up && !S[3] && S[0] === 1; uvMark.rotation.y = t;
-        pointer.position.set(0, 4.2 + Math.sin(t * 5) * .2, -26.8);
+        pointer.position.set(0, 10.2 + Math.sin(t * 5) * .2, -26.8);
         friend.position.set(-3.6 + Math.sin(t * .7) * .3, -.55 + Math.sin(t * 2) * .1, 27); friend.rotation.y = PI - .4;
         if (otter && soon && Math.random() < dt * 10) emit(-3.3, .9, 26, ['#ff9aa8', '#ffffff'], { n: 1, speed: .3, up: 1.4, g: -.6, life: 1, size: .14 });
         M.watch('tickle', S[4], (v, o) => {
           if (v <= o) return;
           wig = 1; shake(.5); tune([784, 988, 1318], 'triangle', .07); thud();
-          float(0, 4.5, -26, v >= S[5] ? 'AH... AH...' : ['Hee!', 'HEE HEE!', 'Ah...', 'AH...'][Math.min(3, v - 1)], '#ffd23d');
-          emit(0, 2.4, -27.6, ['#ff9ab0', '#ffffff', '#ffd23d'], { n: 40, speed: 6, up: 3 });
-          if (v === 1) ctx.say?.(info.speaker, 'She felt that! Watch for gulps and falling supper.', info.color);
+          float(0, 10.5, -26, v >= S[5] ? 'AH... AH...' : ['Hee!', 'HEE HEE!', 'Ah...', 'AH...'][Math.min(3, v - 1)], '#ffd23d');
+          emit(0, 8.4, -27.6, ['#ff9ab0', '#ffffff', '#ffd23d'], { n: 40, speed: 6, up: 3 });
+          if (v === 1) ctx.say?.(info.speaker, 'She felt that! Again, when it swings back down!', info.color);
         });
         if (S[3]) {                                       // the sneeze: everybody out through the bill
           const u = t - S[3];
@@ -1904,7 +1977,7 @@ export function createEventsC(ctx) {
             const v = clamp((u - 1.1) / 3, 0, 1);
             bill.rotation.x = -Math.min(1.1, v * 4); bill.position.y = 9 + smooth(v * 2.4) * 17;
             const ids = P.map(p => p.peer).sort(), k = Math.max(0, ids.indexOf(me.peer));
-            if (me.alive) ctx.pin?.({ x: -2.4 + k * 1.6, y: Math.sin(v * PI * .72) * 9, z: lerp(-24, 44, v), face: t * 9 });
+            if (me.alive) ctx.pin?.({ x: -2.4 + k * 1.6, y: 6 * (1 - v) + Math.sin(v * PI * .72) * 9, z: lerp(-24, 44, v), face: t * 9 });
             if (Math.random() < dt * 40) emit(Math.random() * 10 - 5, 1 + Math.random() * 6, -22 + v * 55, ['#ffffff', '#d0f8ff', '#ffd23d'], { n: 6, speed: 4, up: 1, g: 2, life: .8, size: .26 });
           } else { shake(.12); if (me.alive) ctx.hold?.(.2); }
         }
@@ -1912,227 +1985,201 @@ export function createEventsC(ctx) {
       M.camera = () => {
         const me = M.me(), t = ctx.time();
         if (S[3] && t - S[3] > 1.1) return view3(27, .36, PI + .45, 0, 3, 24);
-        if (t < S[1] - 1) return view3(20, .42, 0, 0, 2, -17);
-        const near = clamp((-12 - me.z) / 12, 0, 1);
-        return view3(12 + near * 2, .8 - near * .16, 0, me.x * .7, .5 + near * 2, me.z - 3);
+        if (t < S[1] - 1) return view3(24, .5, 0, 0, 4, -14);
+        const near = clamp((me.y - 3) / 3, 0, 1) * clamp((-18 - me.z) / 6, 0, 1);
+        return view3(12.5 + near * 2, .82 - near * .2, 0, me.x * .8, me.y + .5 + near * 2, me.z - 3);
       };
       M.target = () => {
-        const me = M.me();
-        if (me.z > 6) return { x: 0, y: 0, z: 14.5 };
-        if (me.z > -2.5) return { x: -4, y: 0, z: -1 };
-        if (me.z > -15) return { x: 5, y: 0, z: -14 };
-        return { x: 0, y: 0, z: -26.5 };
+        const me = M.me(), at = (x, y, z) => ({ x, y, z });
+        if (me.y > 5) return at(0, 6, -26.6);
+        if (me.y > 2) return me.x > 5 ? (me.z > -16.5 && me.y < 3.5 ? at(10, 3, -16) : at(4.5, 6, -24)) : at(-3.5, 3, -13);
+        if (me.z > 6) return at(0, 0, 14.5);
+        return me.z < -2 ? at(-10, 3, -12) : at(-7, 0, -2);
       };
       M.hud = () => S[3] ? 'Bless you!' : `Tickles ${S[4]}/${S[5] || 3}${hidden(ctx.time()) ? ' · wait for it' : ''}`;
     });
   }
 
   /* =====================================================================================
-     9. THE UNRAVELLING BRIDGE: run a knitted bridge, bonking knots to knit the way ahead
+     9. THE COLOUR KNOT: a yarn maze over the gorge. Only one colour of bridge holds at a
+        time; bonk a yarn ball to choose it. Fetch three golden buttons for the great sheep.
      ===================================================================================== */
-  const YARN = [['#e85a6a', '#ff8a96'], ['#f0a03a', '#ffc46a'], ['#f4d850', '#ffeb8a'], ['#5ac87a', '#8ae6a0'], ['#4aa0e0', '#7ac4f8'], ['#9a6ad8', '#bc94f0']];
-  const SEGS = KNIT.pts.slice(0, -1).map((a, i) => ({ a, b: KNIT.pts[i + 1], id: 'k' + i }));
-  const KLINE = along(KNIT.pts), TOTAL = KNIT.n;
-  const knotAt = j => {                                  // the post that knits section j (6 = the far cliff)
-    if (j >= TOTAL / KNIT.per) return [0, 2, -38.5];
-    const i = j * KNIT.per - 1, s = SEGS[i], dx = s.b[0] - s.a[0], dz = s.b[2] - s.a[2], L = hyp(dx, dz), side = j % 2 ? 1 : -1;
-    return [lerp(s.a[0], s.b[0], .6) - dz / L * 1.55 * side, lerp(s.a[1], s.b[1], .6), lerp(s.a[2], s.b[2], .6) + dx / L * 1.55 * side];
-  };
+  const YARN = [['#e85a6a', '#ff8a96', 'RED'], ['#4aa0e0', '#8ad0ff', 'BLUE'], ['#f4c840', '#ffeb8a', 'GOLD']];
+  // platforms: [x, y, z, w, d]. 0 start cliff, 6 the sheep's cliff
+  const PLATS = [[0, 0, 30, 14, 10], [-13, 3, 12, 6, 6], [13, 2, 10, 6, 6], [0, 5, -4, 7, 7], [-14, 6, -14, 6, 6], [14, 4, -14, 6, 6], [0, 8, -30, 14, 10]];
+  // bridges: from, to, colour, end points
+  const YARNS = [
+    [0, 1, 0, [-5, 0, 25.6], [-12, 3, 14.4]], [0, 2, 1, [5, 0, 25.6], [12.2, 2, 12.6]],
+    [1, 3, 1, [-10.6, 3, 10], [-2.8, 5, -1.2]], [1, 4, 2, [-13.2, 3, 9.6], [-14, 6, -11.6]],
+    [2, 3, 0, [10.6, 2, 8.6], [2.8, 5, -1.2]], [2, 5, 2, [13.2, 2, 7.6], [14, 4, -11.6]],
+    [3, 6, 2, [0, 5, -7], [0, 8, -25.6]], [4, 6, 0, [-12.8, 6, -16.6], [-5.2, 8, -25.6]], [5, 6, 1, [12.8, 4, -16.6], [5.2, 8, -25.6]]
+  ];
+  const BUTTONS = [4, 5, 3];
+  // the yarn balls on each platform: [platform, colour, x, z]
+  const SPOOLS = [[0, 0, -4.5, 29], [0, 1, 4.5, 29], [1, 0, -11.2, 13.8], [1, 1, -11.2, 10.4], [1, 2, -15, 10.4], [2, 1, 14.6, 11.8], [2, 0, 11.2, 11.6], [2, 2, 15, 8.6],
+    [3, 1, -2.6, -3], [3, 0, 2.6, -3], [3, 2, 0, -1.6], [4, 2, -15.8, -12.4], [4, 0, -12.2, -12.4], [5, 2, 15.8, -12.4], [5, 1, 12.2, -12.4], [6, 2, 0, -27], [6, 0, -4.5, -29], [6, 1, 4.5, -29]];
 
   function knitStage() {
     const map = {
-      name: 'The Unravelling Bridge', line: 'Grandma dropped a stitch. All of them, actually.',
-      theme: { sky: ['#1c2860', '#f4a8c4'], fog: [34, 115], sun: '#ffd8e8', light: [.68, .68, .85], air: ['#ffffff', '#ffd0e8'], abyss: { type: 'cloud', colors: ['#5a5a9a', '#a890c8', '#f0d0e8'] } },
+      name: 'The Colour Knot', line: 'Grandma only has one pair of hands. One colour at a time.',
+      theme: { sky: ['#1c2860', '#f4a8c4'], fog: [40, 125], sun: '#ffd8e8', light: [.68, .68, .85], air: ['#ffffff', '#ffd0e8'], abyss: { type: 'cloud', colors: ['#5a5a9a', '#a890c8', '#f0d0e8'] } },
       floorY: -14,
       palette: { top: '#eef2ff', side: '#8a8ab8', under: '#55557e', trim: '#ffffff', pattern: 'snow' },
       pieces: [
-        { k: 'deck', x: 0, y: 0, z: 36, w: 14, d: 10, thick: 1.2 },
-        ...SEGS.map(s => ({ id: s.id, k: 'ramp', a: s.a, b: s.b, w: KNIT.w, hide: true, thick: .35 })),
-        { k: 'deck', x: 0, y: 2, z: -40, w: 14, d: 10, thick: 1.2 }
+        ...PLATS.map(([x, y, z, w, d]) => ({ k: 'deck', x, y, z, w, d, thick: 1.2 })),
+        ...YARNS.map(([, , c, a, b], i) => ({ id: 'y' + i, k: 'ramp', a, b, w: 3.2, flatA: 1.4, flatB: 1.4, hide: true, thick: .35, on: c === 0 }))
       ],
-      start: [0, 0, 36], checkpoints: [[0, 0, 36], [0, 2, -40]], marks: { boss: [0, 2, -40] }
+      start: [0, 0, 31], checkpoints: PLATS.map(([x, y, z]) => [x, y, z]), marks: { boss: [0, 8, -30] }
     };
     map.art = a => {
-      // the two cliffs, running down into the cloud
-      for (const [z, y, e] of [[36, 0, 1], [-40, 2, -1]]) {
-        const top = y - 1.22;
-        for (let k = 0; k < 4; k++) a.box(0, top - 2 - k * 4, z + e * k * .8, 15 + k * 2.4, 4.02, 10 + k * .8, k % 2 ? '#6a6a9a' : '#7474a6', 'stone');
-        a.box(0, top - .12, z, 15.6, .26, 10.5, '#ffffff', 'snow');
-        for (const sx of [-1, 1]) {
-          a.box(sx * 9.4, top - 7, z + e * 2, 5, 16, 9, '#66669a', 'stone'); a.box(sx * 9.4, top + 1.2, z + e * 2, 5.4, .6, 9.4, '#ffffff', 'snow');
-          pine(a, sx * 9.4, top + 1.5, z + e * 4, 2.2, '#2a5a6a', '#f4faff'); pine(a, sx * 10.4, top + 1.5, z, 1.5, '#2a5a6a', '#f4faff');
-          lantern(a, sx * 7.4, top - .2, z - e * 4.6, '#ffd27a', 2.2); a.box(sx * 7.4, top - 1.6, z - e * 4.6, .9, 2.8, .9, '#66669a', 'stone');
-        }
-      }
-      // Grandma's giant sheep on the far side, holding the end of the yarn
-      const bx = 0, by = 4, bz = -52;
-      a.box(bx, by - 9, bz, 22, 12, 9, '#6a6a9a', 'stone'); a.box(bx, by - 2.8, bz, 22.6, .6, 9.6, '#ffffff', 'snow');
+      // every island rests on a yarn ball skewered by a pair of knitting needles
+      PLATS.forEach(([x, y, z, w, d], i) => {
+        const c = YARN[i % 3], s = Math.min(w, d) * .62, top = y - 1.25;
+        a.box(x, top - s * .5, z, s, s, s, c[0], 'cloth'); a.box(x, top - s * .5, z, s * 1.14, s * .7, s * .7, c[1], 'cloth', .5, .4); a.box(x, top - s * .5, z, s * .7, s * 1.14, s * .72, c[0], 'cloth', 0, .7, .5);
+        for (const e of [-1, 1]) { a.box(x + e * s * .2, top - s * .5 - 7, z, .34, 16, .34, '#d8a85a', 'wood', 0, 0, e * .16); }
+        a.box(x, y - 1.22, z, w + .3, .1, d + .3, '#ffffff', 'snow');
+      });
+      for (const e of [-1, 1]) { pine(a, e * 8.6, -.6, 33, 2, '#2a5a6a', '#f4faff'); lantern(a, e * 7.6, 0, 25.4, '#ffd27a', 2.2); lantern(a, e * 7.6, 8, -34.6, '#ffd27a', 2.2); }
+      // Grandma's giant sheep behind the far island, holding the end of the yarn
+      const bx = 0, by = 10, bz = -43;
+      a.box(bx, by - 9, bz, 18, 12, 8, '#6a6a9a', 'stone'); a.box(bx, by - 2.8, bz, 18.6, .6, 8.6, '#ffffff', 'snow');
       for (const [x, y, z, s] of [[0, 3, 0, 9], [-4.6, 2, .6, 5.4], [4.6, 2.2, .4, 5.6], [-2.4, 6.4, -.6, 5], [2.8, 6.2, -.8, 4.6], [0, 1, 2.6, 6]]) { a.box(bx + x, by + y, bz + z, s, s * .76, s * .8, '#ffffff', 'snow'); a.box(bx + x, by + y, bz + z, s * .8, s * .86, s * .72, '#fff4fa', 'snow', 0, PI / 4); }
       a.box(bx, by + 7.6, bz + 4.2, 4, 4.2, 3, '#4a3a56', 'fur'); a.box(bx, by + 10, bz + 4.2, 4.6, 1.6, 3.4, '#ffffff', 'snow');
       for (const e of [-1, 1]) {
         a.glow(bx + e * .95, by + 8.2, bz + 5.74, .9, 1, .06, '#ffffff'); a.glow(bx + e * .9, by + 8.1, bz + 5.8, .4, .5, .04, '#1a1030');
-        a.box(bx + e * 2.8, by + 8.2, bz + 4, 2, .8, 1.2, '#4a3a56', 'fur', 0, 0, -e * .4); a.glow(bx + e * 2.9, by + 8.25, bz + 4.63, 1.2, .34, .04, '#e88aa8', 0, 0, -e * .4);
-        a.box(bx + e * 2.6, by - 1.2, bz + 3, 1.6, 2.6, 1.8, '#4a3a56', 'fur');
-        a.far(bx + e * 8.6, by + 6, bz + 2, .8, 19, .8, '#d8a85a', 'wood', 0, 0, e * .62); a.far(bx + e * 3.1, by + 13.9, bz + 2, 1.8, 1.8, 1.8, '#e85a6a', 'cloth', 0, .4, .6);
+        a.box(bx + e * 2.8, by + 8.2, bz + 4, 2, .8, 1.2, '#4a3a56', 'fur', 0, 0, -e * .4);
       }
-      a.glow(bx, by + 6.5, bz + 5.74, 1.2, .7, .05, '#e88aa8'); a.glow(bx, by + 6, bz + 5.76, .14, .5, .04, '#1a1030');
-      // yarn balls half buried in the snow
-      for (const [x, y, z, s, c] of [[-10.6, -.4, 39, 2.6, 4], [10.4, -.2, 33, 1.9, 0], [-10, 1.6, -43, 2, 3], [10.8, 1.8, -40, 2.8, 5]]) { a.box(x, y + s * .4, z, s, s, s, YARN[c][0], 'cloth'); a.box(x, y + s * .4, z, s * 1.12, s * .7, s * .7, YARN[c][1], 'cloth', .5, .4); a.box(x, y + s * .4, z, s * .7, s * 1.12, s * .72, YARN[c][0], 'cloth', 0, .7, .5); }
-      // snowy peaks and more cliffs down the gorge
-      for (const e of [-1, 1]) for (let i = 0; i < 6; i++) { const z = 24 - i * 11 + a.rr(-2, 2), h = a.rr(8, 17), x = e * a.rr(25, 33); a.box(x, -15 + h / 2, z, 8, h, 8, i % 2 ? '#6a6aa0' : '#7676ac', 'stone'); a.box(x, -14.6 + h, z, 8.6, .9, 8.6, '#ffffff', 'snow'); for (let k = 3.4; k < h - 1; k += 3.6) { a.box(x, -15 + h - k, z, 8.4, .5, 8.4, '#8a86bc', 'stone'); a.box(x - e * a.rr(1, 2), -14.68 + h - k, z + a.rr(-2, 2), 3.4, .16, a.rr(3, 6), '#f4f6ff', 'snow'); } pine(a, x, -14.2 + h, z, a.rr(1.6, 2.6), '#2a5a6a', '#f4faff'); }
+      a.glow(bx, by + 6.5, bz + 5.74, 1.2, .7, .05, '#e88aa8');
+      for (const e of [-1, 1]) for (let i = 0; i < 6; i++) { const z = 24 - i * 11 + a.rr(-2, 2), h = a.rr(8, 17), x = e * a.rr(25, 33); a.box(x, -15 + h / 2, z, 8, h, 8, i % 2 ? '#6a6aa0' : '#7676ac', 'stone'); a.box(x, -14.6 + h, z, 8.6, .9, 8.6, '#ffffff', 'snow'); pine(a, x, -14.2 + h, z, a.rr(1.6, 2.6), '#2a5a6a', '#f4faff'); }
       mountains(a, -4, -20, 88, ['#54509a', '#645aa4', '#48468a'], '#ffffff');
       clouds(a, 8, 0, 20, -4, 68, '#e8b8d8');
-      for (let i = 0; i < 16; i++) a.sparkle(a.rr(-18, 18), a.rr(5, 10), a.rr(-34, 30), 3, ['#ffffff', '#e8f0ff'], 1.3, -.6);
+      for (let i = 0; i < 16; i++) a.sparkle(a.rr(-18, 18), a.rr(9, 13), a.rr(-34, 30), 3, ['#ffffff', '#e8f0ff'], 1.3, -.6);
     };
     return map;
   }
 
   function knitEvent() {
-    const info = { name: 'The Unravelling Bridge', hint: 'Bonk the yarn knots. Stay ahead of the fray!', color: '#ff8ab8', speaker: 'Granny Purl', intro: 4.5, finale: 4,
-      line: 'My bridge is unravelling! Whack each yarn knot to knit the way ahead.', easier: 'The yarn is tired out. It unravels slower now.', cheer: 'ALL STITCHED UP!' };
-    return mission(info, 13, M => {
-      const S = M.S;            // 4 sections knitted, 5 knot bonks, 6 frayed segments, 7 knitted at, 8 bonks needed, 9 last yank, 10 last bonk, 11 next moth
-      const on = new Array(TOTAL).fill(true), bornAt = new Array(TOTAL).fill(-9), lastHit = new Map();
-      let lastYankHere = -9, built = 1;
-      const segs = SEGS.map((s, i) => {
-        const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], dz = s.b[2] - s.a[2], run = hyp(dx, dz), L = hyp(run, dy) + .12;
-        const g = new THREE.Group(); g.position.set((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2 - i % 2 * .004, (s.a[2] + s.b[2]) / 2);
-        g.rotation.set(-Math.atan2(dy, run), Math.atan2(dx, dz), 0, 'YXZ'); M.root.add(g);
-        const [c0, c1] = YARN[Math.floor(i / KNIT.per) % YARN.length];
-        model(g, b => {
-          const rows = 5, d = L / rows;
-          for (let k = 0; k < rows; k++) {
-            const z = -L / 2 + d * (k + .5), c = (k + i) % 2 ? c0 : c1;
-            b.box(0, -.17, z, KNIT.w, .34, d + .01, c, 'cloth');
-            b.box(0, .004, z - d * .46, KNIT.w - .2, .008, d * .12, '#6a3a5a', 'plain');
-            for (let x = -1.6; x <= 1.7; x += .8) for (const e of [-1, 1]) b.box(x + e * .14, .008, z, .12, .016, d * .9, (k + i) % 2 ? c1 : c0, 'cloth', 0, e * .55);
-          }
-          for (const e of [-1, 1]) {
-            b.box(e * (KNIT.w / 2 + .02), .1, 0, .36, .34, L + .02, '#fff4ec', 'cloth', 0, 0, PI / 4);
-            for (let k = 0; k < 4; k++) b.box(e * (KNIT.w / 2 - .06), -.62 - (k % 2) * .14, -L / 2 + L * (k + .5) / 4, .12, .6 + (k % 2) * .28, .12, k % 2 ? c0 : c1, 'cloth');
-            if (i % 2 === 0) { b.box(e * (KNIT.w / 2 + .12), .55, 0, .14, 1.1, .14, '#d8a85a', 'wood', 0, 0, -e * .08); b.box(e * (KNIT.w / 2 + .17), 1.18, 0, .3, .3, .3, c0, 'cloth', .5, .5); }
+    const info = { name: 'The Colour Knot', hint: 'One colour holds at a time. Fetch 3 buttons', color: '#ff8ab8', speaker: 'Granny Purl', intro: 4.5, finale: 4,
+      line: 'Only one colour of my bridges holds at once! Bonk a yarn ball to pick it.', easier: 'Look for my needle: it points at a ball worth bonking.', cheer: 'ALL BUTTONED UP!' };
+    return mission(info, 10, M => {
+      const S = M.S;            // 4 colour, 5 buttons mask, 6 the colour before (otters keep it), 7 last button, 8 first at the sheep, 9 switches
+      const lastHit = new Map(), on = YARNS.map(q => q[2] === 0);
+      const otter = () => !!ctx.has?.('otter_conch');
+      const held = i => { const c = YARNS[i][2]; return c === S[4] || (otter() && c === S[6]); };
+      // how far along bridge i this goblin is, or null
+      const along_ = (i, p) => {
+        const [, , , a, b] = YARNS[i], dx = b[0] - a[0], dz = b[2] - a[2], L2 = dx * dx + dz * dz, u = ((p.x - a[0]) * dx + (p.z - a[2]) * dz) / L2;
+        if (u < .08 || u > .92 || Math.abs((p.x - a[0]) * dz - (p.z - a[2]) * dx) / Math.sqrt(L2) > 1.9) return null;
+        const L = Math.sqrt(L2), k = clamp((u * L - 1.4) / (L - 2.8), 0, 1);
+        return Math.abs(p.y - lerp(a[1], b[1], k)) < 1.2 ? u : null;
+      };
+      const platOf = p => PLATS.findIndex(([x, y, z, w, d]) => Math.abs(p.x - x) < w / 2 + .5 && Math.abs(p.z - z) < d / 2 + .5 && Math.abs(p.y - y) < 1);
+      const have = k => (S[5] >> k & 1) === 1;
+      const goalPlat = from => { let k = BUTTONS.findIndex((pl, i) => !have(i)); return k < 0 ? 6 : BUTTONS[k]; };
+      // the first bridge of the shortest walk from one platform to another
+      const firstStep = (from, to) => {
+        const seen = new Map([[from, null]]), q = [from];
+        while (q.length) {
+          const u = q.shift();
+          if (u === to) break;
+          YARNS.forEach(([a, b], i) => { for (const [x, y] of [[a, b], [b, a]]) if (x === u && !seen.has(y)) { seen.set(y, seen.get(u) ?? i); q.push(y); } });
+        }
+        return seen.get(to) ?? null;
+      };
+      /* bridges: a knitted deck when held, a thin glowing thread when not */
+      const bridges = YARNS.map(([, , c, a, b]) => {
+        const dx = b[0] - a[0], dz = b[2] - a[2], L = hyp(dx, dz), yaw = Math.atan2(dx, dz), flat = 1.4, rise = b[1] - a[1];
+        const yAt = s => a[1] + rise * clamp((s - flat) / (L - 2 * flat), 0, 1);
+        const g = new THREE.Group(); g.position.set(a[0], 0, a[2]); g.rotation.y = yaw; M.root.add(g);
+        const solid = model(g, bl => {
+          const n = Math.ceil(L / .5);
+          for (let i = 0; i < n; i++) {
+            const s = (i + .5) * L / n, y = yAt(s);
+            bl.box(0, y - .16 - (i % 2) * .004, s, 3.2, .32, L / n + .06, YARN[c][i % 2], 'cloth');
+            if (i % 3 === 0) for (const e of [-1, 1]) { bl.box(e * 1.66, y + .2, s, .2, .5, .2, '#d8a85a', 'wood'); bl.box(e * 1.66, y + .52, s, .28, .28, .28, YARN[c][0], 'cloth', .5, .5); }
           }
         });
-        return g;
+        const thread = model(g, (bl, l) => { for (let s = .6; s < L - .4; s += 1.1) for (const e of [-1, 1]) l.box(e * 1.3, yAt(s) - .1, s, .09, .07, .55, YARN[c][0]); });
+        return { solid, thread };
       });
-      const post = j => {
-        const p = knotAt(j), last = j >= TOTAL / KNIT.per, s = last ? 2.2 : 1;
-        const g = new THREE.Group(); g.position.set(p[0], p[1], p[2]); M.root.add(g);
-        const ball = new THREE.Group(); g.add(ball); ball.position.y = 1.0 * s;
-        const [c0, c1] = last ? ['#ff6a9a', '#ffe070'] : YARN[j % YARN.length];
-        model(ball, b => { b.box(0, 0, 0, .8, .8, .8, c0, 'cloth'); b.box(0, 0, 0, .92, .56, .56, c1, 'cloth', .5, .4); b.box(0, 0, 0, .56, .92, .58, c0, 'cloth', 0, .8, .5); b.box(0, 0, 0, .58, .56, .92, c1, 'cloth', .3, 0, .7); });
-        ball.scale.setScalar(s);
-        model(g, b => { b.box(0, .4 * s, 0, .16, .9 * s, .16, '#d8a85a', 'wood'); b.box(0, .06, 0, .6 * s, .12, .6 * s, '#a87830', 'wood'); });
-        const mk = marker(g, .9 * s, '#7aff9a');
-        return { p, g, ball, mk };
-      };
-      const posts = [null]; for (let j = 1; j <= TOTAL / KNIT.per; j++) posts.push(post(j));
-      const pointer = arrow(M.root, '#7aff9a');
-      // loose yarn trailing from the fray
-      const fray = model(M.root, b => { for (let k = 0; k < 9; k++) { const x = -2 + k * .5; b.box(x, -.4 - (k % 3) * .3, 0, .1, .8 + (k % 3) * .6, .1, YARN[k % 6][0], 'cloth', (k % 2 - .5) * .4, 0, (k % 3 - 1) * .2); b.box(x, -.85 - (k % 3) * .6, .15, .24, .24, .24, YARN[k % 6][1], 'cloth', .5, .5); } });
-      const otters = [-1, 1].map(e => { const g = model(M.root, (b, l) => { b.box(0, .5, 0, .8, 1, .7, '#8a5a34', 'fur'); b.box(0, .55, .12, .56, .7, .5, '#d8b088', 'fur'); b.box(0, 1.3, .06, .76, .62, .66, '#8a5a34', 'fur'); b.box(0, 1.2, .42, .48, .32, .16, '#d8b088', 'fur'); for (const k of [-1, 1]) { l.box(k * .2, 1.42, .42, .11, .13, .03, '#1a1020'); b.box(k * .32, 1.66, 0, .18, .18, .14, '#6a4020'); b.box(k * .3, .72, .46, .2, .18, .46, '#8a5a34', 'fur'); } l.box(0, 1.3, .52, .14, .11, .04, '#1a1020'); l.box(0, .72, .72, 1.3, .12, .12, '#ff8ab8'); }); g.position.set(e * 3.6, 0, 32); g.rotation.y = PI - e * .3; g.visible = false; return g; });
-      M.warnFx('ec-moth', (b, l) => { b.box(0, .5, 0, .34, .34, .8, '#8a7a9a', 'fur'); for (const e of [-1, 1]) { b.box(e * .7, .6, 0, 1.1, .08, .9, '#d8c8e8', 'fur', 0, 0, e * .3); l.box(e * .8, .66, .1, .34, .05, .34, '#ffd23d', 0, 0, e * .3); l.box(e * .1, .62, .44, .1, .1, .04, '#ff5a6a'); } }, 7);
+      const balls = SPOOLS.map(([pl, c, x, z]) => {
+        const g = new THREE.Group(); g.position.set(x, PLATS[pl][1], z); M.root.add(g);
+        const ball = new THREE.Group(); ball.position.y = .95; g.add(ball);
+        model(ball, b => { b.box(0, 0, 0, .7, .7, .7, YARN[c][0], 'cloth'); b.box(0, 0, 0, .8, .5, .5, YARN[c][1], 'cloth', .5, .4); b.box(0, 0, 0, .5, .8, .52, YARN[c][0], 'cloth', 0, .8, .5); });
+        model(g, b => { b.box(0, .34, 0, .16, .7, .16, '#d8a85a', 'wood'); b.box(0, .06, 0, .6, .12, .6, '#a87830', 'wood'); });
+        const mk = marker(g, .8, YARN[c][1]);
+        return { pl, c, x, z, y: PLATS[pl][1], g, ball, mk };
+      });
+      const buttons = BUTTONS.map(pl => { const [x, y, z] = PLATS[pl]; const g = model(M.root, (b, l) => { for (let k = 0; k < 2; k++) l.box(0, 0, k * .004, 1, 1, .18, '#ffd23d', 0, 0, k * PI / 4); for (const e of [-1, 1]) b.box(e * .18, 0, .12, .16, .16, .06, '#8a5a20', 'metal'); }, false, x, y + 1.2, z - .6); return { x, y, z: z - .6, g }; });
+      const needle = arrow(M.root, '#ffffff'), pointer = arrow(M.root, '#ffd23d');
 
-      const idxOf = p => p.z > 31 ? -1 : p.z < -35 ? TOTAL + 9 : KLINE.near(p.x, p.y, p.z).i;
-      const sections = TOTAL / KNIT.per;
-      M.begin = (t, P) => { S[4] = 1; S[6] = 0; S[8] = P.length > 1 ? 3 : 2; S[9] = -9; S[11] = t + 14; };
-      let yankDue = 0;
+      M.begin = () => { S[4] = 0; S[6] = -1; };
       M.host = (dt, t, P, swings) => {
-        const alive = M.alive(), j = S[4];
-        const last = j >= sections, p = knotAt(j), need = last ? S[8] * 2 : S[8];
-        if (t - S[7] > 1) for (const w of swings) {
-          if (t - (lastHit.get(w.peer) ?? -9) < .45 || t - S[10] < .3) continue;
-          if (hyp(w.x - p[0], w.z - p[2]) > (last ? 3 : 2.4) || Math.abs(w.y - p[1]) > 1.6) continue;
-          lastHit.set(w.peer, t); S[10] = t; S[5]++;
-          if (S[5] >= need - (M.easy() ? 1 : 0)) { S[5] = 0; if (last) { M.win(); return; } S[4] = j + 1; S[7] = t; }
-          break;
+        const alive = M.alive();
+        if (t - Math.max(S[7], S[1]) > 45 * (S[2] + 1)) M.fail();      // a long search: show the way
+        for (const w of swings) {
+          if (t - (lastHit.get(w.peer) ?? -9) < .45) continue;
+          const q = balls.find(q => hyp(w.x - q.x, w.z - q.z) < 2 && Math.abs(w.y - q.y) < 1.4 && q.c !== S[4]);
+          if (!q) continue;
+          lastHit.set(w.peer, t);
+          // never pull the yarn from under a friend
+          if (YARNS.some(([, , c], i) => held(i) && c !== q.c && !(otter() && c === S[4]) && alive.some(p => along_(i, p) !== null))) continue;
+          S[6] = S[4]; S[4] = q.c; S[9]++;
         }
-        // the fray creeps on from the first cliff
-        const grace = t - S[1] > 3;
-        const rate = (M.easy() ? .42 : .7) * (ctx.has?.('otter_conch') ? .62 : 1) * (M.solo() ? .9 : 1);
-        if (grace && !yankDue) S[6] = Math.min(S[6] + rate * dt, S[4] * KNIT.per - 3.5);
-        if (!yankDue && S[6] >= 1 && t - S[9] > 3 && alive.some(q => idxOf(q) < Math.floor(S[6]))) { S[9] = t; yankDue = t + 1.1; M.fail(); }
-        if (yankDue && t >= yankDue) { yankDue = 0; S[6] = Math.max(0, S[6] - 6); }
-        if (S[4] >= 3 && t > S[11]) {
-          S[11] = t + (M.easy() ? 7 : 4.5);
-          const q = alive[Math.floor(t) % Math.max(1, alive.length)];
-          if (q) ctx.warn?.({ x: q.x, y: q.y, z: q.z, r: 1.3, time: 1.3, color: '#d8a8ff', dmg: 6, knock: 5, fx: 'ec-moth' });
+        buttons.forEach((b, k) => { if (!have(k) && alive.some(p => hyp(p.x - b.x, p.z - b.z) < 1.3 && Math.abs(p.y - b.y) < 1.2)) { S[5] |= 1 << k; S[7] = t; } });
+        if (S[5] === 7) {
+          const there = alive.filter(p => platOf(p) === 6).length;
+          if (there && !S[8]) S[8] = t;
+          if (there && (there === alive.length || t - S[8] > 12)) M.win();
         }
       };
       M.view = (dt, t, P) => {
-        const me = P[0], j = S[4] || 1, front = S[3] ? 0 : S[6], n = Math.floor(front);
-        if (j > built) {                                  // a new stretch knits itself, stitch row by row
-          for (let i = built * KNIT.per; i < j * KNIT.per; i++) bornAt[i] = t + (i - built * KNIT.per) * .16;
-          built = j;
-          const at = SEGS[Math.min(TOTAL - 1, (j - 1) * KNIT.per + 2)];
-          float(at.a[0], at.a[1] + 3, at.a[2], 'KNIT, PURL!', '#ff8ab8'); tune([523, 587, 659, 784, 880], 'triangle', .11);
-        }
-        const stood = new Set(P.filter(p => p.alive).map(p => idxOf(p)));
-        if (S[3]) stood.clear();
-        for (let i = 0; i < TOTAL; i++) {
-          const want = !S[0] ? i < KNIT.per : S[3] ? true : i < j * KNIT.per && (i >= n || stood.has(i));
-          if (want !== on[i]) {
-            on[i] = want; ctx.layers.set(SEGS[i].id, { on: want });
-            if (!want && S[0] === 1 && t > S[1]) { const s = SEGS[i]; emit((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2, (s.a[2] + s.b[2]) / 2, YARN[Math.floor(i / KNIT.per) % 6], { n: 30, speed: 3.5, up: 2, g: 7, life: 1.1, size: .18 }); tone(500, 130, .22, 'triangle', .07); }
-          }
-          const g = segs[i], u = clamp((t - bornAt[i]) / .45, 0, 1);
-          g.visible = want && t >= bornAt[i];
-          const fraying = !S[3] && i === n && front > 0 && i < j * KNIT.per;
-          const pop_ = u < 1 ? smooth(u) + Math.sin(u * PI) * .25 : 1;
-          g.scale.set(Math.max(.02, pop_ * (fraying ? 1 - (front - n) * .22 : 1)), 1, 1);
-          g.rotation.z = fraying ? Math.sin(t * 22) * .04 * (front - n) : Math.sin(t * 1.4 + i * .5) * .006;
-        }
-        fray.visible = !S[3] && front > .2 && S[0] === 1;
-        const f = KLINE.at(clamp(front / TOTAL, 0, 1) * KLINE.len);
-        fray.position.set(f.x, f.y, f.z); fray.rotation.y = Math.atan2(f.dx, f.dz); fray.scale.y = 1 + Math.sin(t * 6) * .15;
-        if (fray.visible && Math.random() < dt * 16) emit(f.x + Math.random() * 4 - 2, f.y, f.z, YARN[Math.random() * 6 | 0], { n: 1, speed: 1, up: 1.4, g: 4, life: .9, size: .16 });
-        posts.forEach((q, k) => {
-          if (!q) return;
-          const active = k === j && !S[3] && S[0] === 1;
-          q.mk.visible = active; q.mk.rotation.y = t * 2;
-          q.g.visible = k >= sections || k <= j;
-          q.ball.rotation.y = t * (active ? 1.6 : .4) + (k === j ? S[5] * 1.4 : 0);
-          q.ball.position.y = (k >= sections ? 2.2 : 1) + (active ? Math.sin(t * 5) * .08 : 0);
-          if (S[3] && k >= sections) { q.ball.scale.setScalar(2.2 + Math.sin(Math.min(1, (t - S[3])) * PI) * 1.4); }
+        const me = P[0];
+        YARNS.forEach((q, i) => {
+          const want = !S[0] ? q[2] === 0 : S[3] ? true : held(i);
+          if (want !== on[i]) { on[i] = want; ctx.layers.set('y' + i, { on: want }); }
+          bridges[i].solid.visible = want; bridges[i].thread.visible = !want;
         });
-        const p = knotAt(j);
-        pointer.visible = !S[3] && S[0] === 1; pointer.position.set(p[0], p[1] + (j >= sections ? 5 : 2.8) + Math.sin(t * 5) * .18, p[2]);
-        M.watch('bonk', S[5] + j * 20, (v, o) => { if (v <= o) return; const q = knotAt(v % 20 || j < 2 ? j : j - 1); pop(); boing(); emit(q[0], q[1] + 1, q[2], ['#ff8ab8', '#ffffff', '#ffd23d'], { n: 18, speed: 4 }); float(q[0], q[1] + 2.4, q[2], v % 20 ? 'TUG!' : 'POP!', '#ffffff'); }, 20);
-        M.watch('knit', S[4], v => { if (v === 3) ctx.say?.(info.speaker, 'Wool moths! They smell the yarn. Keep your eyes up.', info.color); });
-        const otter = !!ctx.has?.('otter_conch');
-        otters.forEach((g, i) => { g.visible = otter; g.rotation.x = otter ? Math.sin(t * 4 + i * PI) * .14 : 0; });
-        M.watch('otters', otter ? 1 : 0, v => { if (v) { ctx.toast?.('The Otter Conch: otters pull the yarn tight!'); tune([392, 494, 587, 784], 'sine', .14); } });
-        // too slow: the fray catches you, and a loose strand flings you ahead
-        if (S[0] === 1 && !S[3] && me.alive && n >= 1 && idxOf(me) < n && t - lastYankHere > 3) {
-          lastYankHere = t;
-          const i = Math.min(j * KNIT.per - 1, n + 3), s = SEGS[i];
-          ctx.place?.((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2, (s.a[2] + s.b[2]) / 2, PI); hurt(6);
-          float((s.a[0] + s.b[0]) / 2, s.a[1] + 2.8, (s.a[2] + s.b[2]) / 2, 'YOINK!', '#ff8ab8'); tone(200, 900, .3, 'sine', .14); shake(.3);
-        }
-        if (S[3]) { if (Math.random() < dt * 20) { const s = SEGS[Math.random() * TOTAL | 0]; confetti(s.a[0], s.a[1] + 3, s.a[2], 12); } M.watch('baa', 1, () => { tune([330, 311, 330, 311, 294], 'sawtooth', .12); float(0, 14, -46, 'BAAAA!', '#ffffff'); }); }
+        balls.forEach((q, i) => {
+          const cur = q.c === S[4];
+          q.mk.visible = !cur && S[0] === 1 && !S[3]; q.mk.rotation.y = t * 2;
+          q.ball.rotation.y = t * (cur ? 3 : .5) + i; q.ball.position.y = .95 + (cur ? Math.abs(Math.sin(t * 5)) * .25 : 0);
+        });
+        buttons.forEach((b, k) => { b.g.visible = !have(k); b.g.rotation.y = t * 2 + k; b.g.position.y = b.y + 1.2 + Math.sin(t * 3 + k) * .15; });
+        M.watch('colour', S[9], (v, o) => { if (v > o) { pop(); boing(); tune([523, 659, 784].map(f => f * (1 + S[4] * .12)), 'triangle', .08); float(me.x, me.y + 2.8, me.z, `${YARN[S[4]][2]} HOLDS!`, YARN[S[4]][1]); shake(.2); } });
+        M.watch('got', S[5], (v, o) => { if (v <= o) return; const n = [0, 1, 2].filter(have).length; tune([784, 1046, 1318], 'square', .09); float(me.x, me.y + 3, me.z, `BUTTON ${n}/3`, '#ffd23d'); confetti(me.x, me.y + 2, me.z, 24); if (n === 3) ctx.say?.(info.speaker, 'All three! Now up to my sheep on the high cliff.', info.color); });
+        const otters = otter();
+        M.watch('otters', otters ? 1 : 0, v => { if (v) { ctx.toast?.('The Otter Conch: otters hold your last colour too!'); tune([392, 494, 587, 784], 'sine', .14); } });
+        const to = goalPlat(), at = buttons[BUTTONS.indexOf(to)] ?? { x: 0, y: 8, z: -30 };
+        pointer.visible = !S[3] && S[0] === 1; pointer.position.set(at.x, at.y + (to === 6 ? 4 : 2.8) + Math.sin(t * 5) * .2, at.z);
+        // eased: a white needle over the ball that opens the next step
+        const from = platOf(me), step = M.easy() && from >= 0 && from !== to ? firstStep(from, to) : null;
+        const ball = step !== null && !held(step) ? balls.find(q => q.pl === from && q.c === YARNS[step][2]) : null;
+        needle.visible = !!ball && !S[3]; if (ball) needle.position.set(ball.x, ball.y + 2.6 + Math.sin(t * 7) * .2, ball.z);
+        if (S[3]) { if (Math.random() < dt * 20) confetti(Math.random() * 30 - 15, 10, Math.random() * 40 - 30, 12); M.watch('baa', 1, () => { tune([330, 311, 330, 311, 294], 'sawtooth', .12); float(0, 24, -38, 'BAAAA!', '#ffffff'); }); }
       };
       M.camera = () => {
         const me = M.me();
-        if (S[3]) return view3(27, .36, 0, 0, 4.5, -45);
-        if (ctx.time() < S[1] - 1.2) return view3(30, .42, 0, 0, 2, -30);
-        return view3(11.5, .72, 0, me.x, me.y + .5, me.z - 3.6);
+        if (S[3]) return view3(27, .36, 0, 0, 11, -36);
+        if (ctx.time() < S[1] - 1.2) return view3(40, .95, 0, 0, 3, 0);
+        return view3(16, .92, 0, me.x, me.y, me.z - 2.5);
       };
-      M.target = () => { const p = knotAt(S[4] || 1); return { x: p[0], y: p[1], z: p[2] }; };
-      M.hud = () => S[3] ? 'Stitched!' : `Knots ${Math.max(0, (S[4] || 1) - 1)}/${sections} · bonks ${S[5]}/${(S[4] >= sections ? S[8] * 2 : S[8]) - (M.easy() ? 1 : 0)}`;
+      M.target = () => { const to = goalPlat(), [x, y, z] = PLATS[to]; return { x, y, z }; };
+      M.hud = () => S[3] ? 'Buttoned!' : S[5] === 7 ? `${YARN[S[4]][2]} holds · up to the sheep!` : `${YARN[S[4]][2]} holds · buttons ${[0, 1, 2].filter(have).length}/3`;
     });
   }
 
   /* ---------- the nine, in one table ---------- */
   const def = (name, hint, items, seconds, stage, make) => ({ name, hint, items, seconds, stage, make });
   return {
-    cheese_chase: def('The Great Cheese Chase', 'Run! Bonk barrels back into the cheese', ['joker_card'], 70, cheeseStage, cheeseEvent),
+    cheese_chase: def('The Great Cheese Chase', 'Run! Bonk barrels back into the cheese', ['joker_card'], 90, cheeseStage, cheeseEvent),
     house_chase: def('Catch That Cottage', 'Bonk its ankles, then board by the door', ['galoshes'], 90, houseStage, houseEvent),
-    reverse_chase: def('Giants for a Day', 'Herd the tiny thieves into the basket', ['joker_card'], 75, tinyStage, tinyEvent),
-    shadow_sprint: def('Shadow Sprint', 'Lead your shadow under the open lantern', ['thimble_notes'], 80, shadowStage, shadowEvent),
+    reverse_chase: def('Giants for a Day', 'Herd the tiny thieves into the basket', ['joker_card'], 100, tinyStage, tinyEvent),
+    shadow_sprint: def('Shadow Echo', 'Shadow in the circle, goblin at the bell', ['thimble_notes'], 80, shadowStage, shadowEvent),
     laundry_updraft: def('The Laundry Updraft', 'Climb after the bloomers and bonk them', ['pocket_cloud'], 90, laundryStage, laundryEvent),
-    drain_race: def('Bath Time Escape', 'Climb! Bonk the valves, pull the plug', ['pocket_cloud'], 70, drainStage, drainEvent),
+    drain_race: def('Bath Time Escape', 'Open grates, pump water, ride the soap', ['pocket_cloud'], 75, drainStage, drainEvent),
     frog_race: def('Lily Pad Derby', 'Steer! Roll leaps logs, attack tongues pegs', ['great_paddle'], 60, frogStage, frogEvent),
-    pelican_gulp: def('Gulped!', 'Ride the rafts north, bonk the dangly thing', ['otter_conch'], 75, pelicanStage, pelicanEvent),
-    knit_bridge: def('The Unravelling Bridge', 'Bonk the knots, stay ahead of the fray', ['otter_conch'], 70, knitStage, knitEvent)
+    pelican_gulp: def('Gulped!', 'Ride her breaths up to the dangly thing', ['otter_conch'], 75, pelicanStage, pelicanEvent),
+    knit_bridge: def('The Colour Knot', 'One colour holds at a time: fetch 3 buttons', ['otter_conch'], 90, knitStage, knitEvent)
   };
 }

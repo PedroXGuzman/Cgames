@@ -1,5 +1,7 @@
 // Sky and river bosses: each fight is a game on a layered arena, not a health bar to grind down.
 // Every pose, prop and danger is drawn from a small list of numbers, so guests see exactly what the host plays.
+// Each fight remakes its own floor part way through (layers set()), from those same numbers on every device.
+// Arena dangers are judged by each device for its own goblin only.
 
 export function createBossesA(ctx) {
   const { THREE, kit } = ctx, M = kit.MATS, TAU = Math.PI * 2;
@@ -49,7 +51,8 @@ export function createBossesA(ctx) {
   function makeFight(spec, b, params) {
     const F = {
       spec, b, params, root: new THREE.Group(), own: [], geo: {}, S: { t: 0, pips: spec.pips, mv: 0, mt: 0, seq: 0, out: -1 },
-      seen: {}, anims: [], hits: 0, lastHp: 0, weakOpen: false, swings: [], crew: [], dt: 0, host: false, wide: false, moved: new Map(), dead: 0, rain: 0, shards: []
+      seen: {}, anims: [], hits: 0, lastHp: 0, weakOpen: false, swings: [], crew: [], dt: 0, host: false, wide: false, dead: 0,
+      laid: {}, done: new Set(), stamps: {}
     };
     for (const k of spec.keys) F.S[k] = 0;
     (ctx.stage?.add ? ctx.stage : ctx.scene).add(F.root);
@@ -98,6 +101,20 @@ export function createBossesA(ctx) {
     };
     F.move = () => F.S.mv ? spec.order[F.S.mv - 1] : null;
     F.pip = (n = 1) => { if (F.host) F.S.pips = Math.max(0, F.S.pips - n); };
+    // move or remove a piece of the arena floor (only when it actually changes)
+    F.floor = (id, patch) => { const key = JSON.stringify(patch); if (F.laid[id] !== key) { F.laid[id] = key; L()?.set(id, patch); } };
+    F.once = tag => { if (F.done.has(tag)) return false; if (F.done.size > 400) F.done.clear(); F.done.add(tag); return true; };
+    // seconds since a value last changed, on this device (used to play floor changes in)
+    F.since = (key, value) => { const s = F.stamps[key]; if (!s) F.stamps[key] = [value, -99]; else if (s[0] !== value) F.stamps[key] = [value, F.S.t]; return Math.max(0, F.S.t - F.stamps[key][1]); };
+    F.status = (key, dur) => ctx.status?.(key, { dur });
+    // something in the arena catches the local goblin: once per tag, a Roll gets through
+    F.touch = (tag, hit, { dmg = 0, from, knock = 8, status } = {}) => {
+      const me = F.me();
+      if (!me || me.alive === false || me.dodge || F.dead || !hit(me) || !F.once(tag)) return false;
+      if (dmg) { const [fx, fz] = from ?? [me.x, me.z - 1], d = hyp(me.x - fx, me.z - fz) || 1; ctx.strike?.(dmg, (me.x - fx) / d, (me.z - fz) / d, knock); }
+      if (status) F.status(...status);
+      return true;
+    };
     spec.build(F);
     buildPips(F);
     spec.init?.(F);
@@ -146,6 +163,20 @@ export function createBossesA(ctx) {
     ctx.pin?.(null);
   }
 
+  const inZone = (w, q) => {
+    const dx = q.x - w.x, dz = q.z - w.z;
+    if (w.fx === 'wave') { const d = hyp(dx, dz); return d < w.r + .3 && d > (w.width ?? 0); }
+    if (w.r) return hyp(dx, dz) < w.r + .3;
+    const u = dx * Math.sin(w.dir) + dz * Math.cos(w.dir), v = dx * Math.cos(w.dir) - dz * Math.sin(w.dir);
+    return u > -.3 && u < w.len && Math.abs(v) < w.width / 2 + .35;
+  };
+  function statusMarks(F, spec) {
+    const k = F.move(), S = F.S;
+    if (!k || !spec.moves[k].at) return;
+    if (F.zoneSeq !== S.seq + k) { F.zoneSeq = S.seq + k; F.zones = spec.moves[k].at(F).filter(m => m[1].tag); }
+    F.zones.forEach(([t, w], i) => { const at = t + w.time; if (S.mt >= at && S.mt < at + .25) F.touch('z' + S.seq + k + i, q => inZone(w, q), { status: w.tag }); });
+  }
+
   // turn a spec into the boss definition the dungeon framework expects
   function boss(spec) {
     let F = null;
@@ -178,6 +209,7 @@ export function createBossesA(ctx) {
               if (F.weakRing) F.weakRing.visible = false;
               if (isHost) S.pips = 0;
               if (S.out < 0) S.out = 0;
+              spec.restore?.(F);                    // whole floor again, so nobody falls during the goodbye
             }
             F.dead = b.dead;
             spec.view(F, dt); viewPips(F);
@@ -219,6 +251,7 @@ export function createBossesA(ctx) {
           } else if (F.weakRing) F.weakRing.visible = false;
           if (F.changed('weak', !!weak) && weak) { F.tone(660, 1320, .25, 'triangle', .14); F.tone(990, 1980, .2, 'triangle', .1, .14); }
           spec.view(F, dt);
+          if (b.intro <= 0 && S.pips > 0) statusMarks(F, spec);
           viewPips(F);
           F.anims.forEach(f => f(dt, S.t));
         },
@@ -293,9 +326,6 @@ export function createBossesA(ctx) {
     for (let i = 0; i < 5; i++) blob(b, x + (i - 2) * s * .72 + (R() - .5) * s * .4, y + (i % 2) * s * .25 + (i === 2 ? s * .3 : 0), z + (R() - .5) * s, s * (i === 2 ? 1 : .7), s * (i === 2 ? .75 : .52), s * (i === 2 ? .9 : .65), i % 2 ? c1 : c2, 'snow', 4);
   }
   const L = () => ctx.layers;
-  // the local goblin is carried off and put somewhere safe
-  const sendMe = (x, z, face = Math.PI) => ctx.place?.(x, 0, z, face);
-
   // tiny 3x5 block letters, for stamps and signs
   const GLYPHS = { P: '111101111100100', A: '010101111101101', I: '111010010010111', D: '110101101101110', U: '101101101101111', E: '111100110100111' };
   function word(b, text, x, y, z, s, color, flat = true) {
@@ -307,7 +337,12 @@ export function createBossesA(ctx) {
      1. BARON BRUMBLE, the thundercloud who repossessed the rain
      ===================================================================== */
   const baron = (() => {
-    const BZ = -14, POSTS = [[-11.2, -5.4], [11.2, -5.4], [-11.2, 9], [11.2, 9]], BILLS = [[-6.6, .4], [6.6, .4], [-6.6, 7.2], [6.6, 7.2]], CUSH = [-5.3, -3, 3, 5.3], COUCH_Z = -5.6, SOFA = [-4.15, 4.15], LOW = -1.6;
+    const BZ = -14, POSTS = [[-11.2, -5.4], [11.2, -5.4], [-11.2, 9], [11.2, 9]], BILLS = [[-5.2, -.5], [5.2, -.5], [-5.2, 4.5], [5.2, 4.5]], CUSH = [-5.3, -3, 3, 5.3], COUCH_Z = -5.6, SOFA = [-4.15, 4.15], LOW = -1.6;
+    // the roof comes apart: fifteen floor tiles he can seize (the front balcony stays), then a ring of furniture
+    const COLS = [-10.4, -5.2, 0, 5.2, 10.4], ROWS = [-.5, 4.5, 9.5], ALL = 1023, RUGS = 5, RUG_Z = 3.8, RUG_R = 5.4;
+    const tileAt = k => [COLS[k % 5], ROWS[Math.floor(k / 5)]];
+    const rugAt = (t, i) => { const a = t * .3 + i * TAU / 6; return [Math.sin(a) * RUG_R, RUG_Z + Math.cos(a) * RUG_R]; };
+    const BILL_TILE = [1, 3, 6, 8], PIVOT = -8;
     const C1 = '#8d86b8', C2 = '#6f679c', C3 = '#b9b2dc', COAT = '#4a2458', COAT_D = '#341640', GOLD = '#ffc83d', GOLD_D = '#b8801c', PAPER = '#fff3d6', INK = '#3a2a52', RED = '#e2404e', GREEN = '#35c46a';
 
     function map() {
@@ -317,30 +352,27 @@ export function createBossesA(ctx) {
         floorY: -15,
         palette: { top: '#5d6794', side: '#3d4266', under: '#282a48', trim: '#e8b45a', pattern: 'stone' },
         pieces: [
-          { k: 'deck', x: 0, y: 0, z: 2, w: 26, d: 20, thick: 1.1 },
+          { k: 'deck', x: 0, y: 0, z: -5.5, w: 26, d: 5, thick: 1.1 },
+          ...Array.from({ length: 15 }, (_, k) => ({ k: 'deck', id: 't' + k, x: tileAt(k)[0], y: 0, z: tileAt(k)[1], w: 5.2, d: 5, thick: 1.1, hide: true, dynamic: true })),
+          ...Array.from({ length: RUGS }, (_, i) => ({ k: 'disc', id: 'r' + i, x: rugAt(0, i)[0], y: -.02, z: rugAt(0, i)[1], r: 2.6, thick: .6, hide: true, dynamic: true, on: false })),
           ...SOFA.map(x => ({ k: 'block', x, z: COUCH_Z, w: 4.7, d: 2, y0: -.2, y1: 1.1, hide: true })),
           ...POSTS.map(([x, z]) => ({ k: 'column', x, z, r: .62, y0: -.2, y1: 1.5, hide: true }))
         ],
-        start: [0, 0, 9], checkpoints: [[0, 0, 9]], marks: { start: [0, 0, 9], boss: [0, 0, BZ] }, zones: [],
+        start: [0, 0, 9], checkpoints: [[0, 0, 9], [0, 0, -4.4]], marks: { start: [0, 0, 9], boss: [0, 0, BZ] }, zones: [],
         art(a) {
           // the tower under the roof, down into the storm
-          for (const [w, d, y, h, c] of [[23, 17, -3.4, 4.6, '#343a60'], [20, 14.5, -8, 4.8, '#2c3052'], [17, 12, -13, 5.4, '#232644']]) { a.box(0, y, 2, w, h, d, c, 'brick'); a.box(0, y + h / 2, 2, w + .9, .4, d + .9, '#7a5a3a', 'metal'); }
-          for (let i = -4; i <= 4; i++) for (const [y, z] of [[-3.3, 10.56], [-8, 9.31]]) { a.glow(i * 2.3, y, z, .8, 1.3, .1, (i + 9) % 3 ? '#ffcf70' : '#6a5a9a'); a.box(i * 2.3, y - .85, z + .08, 1.2, .2, .2, '#7a5a3a', 'wood'); }
-          for (const s of [-1, 1]) for (let k = -2; k <= 2; k++) for (const [y, x] of [[-3.3, 11.56], [-8, 10.06]]) a.glow(s * x, y, 2 + k * 2.7, .1, 1.3, .8, k % 2 ? '#6a5a9a' : '#ffcf70');
+          for (const [w, d, y, h, c] of [[23, 17, -8, 4.6, '#343a60'], [20, 14.5, -12.6, 4.8, '#2c3052'], [17, 12, -17.6, 5.4, '#232644']]) { a.box(0, y, 2, w, h, d, c, 'brick'); a.box(0, y + h / 2, 2, w + .9, .4, d + .9, '#7a5a3a', 'metal'); }
+          for (let i = -4; i <= 4; i++) for (const [y, z] of [[-7.9, 10.56], [-12.6, 9.31]]) { a.glow(i * 2.3, y, z, .8, 1.3, .1, (i + 9) % 3 ? '#ffcf70' : '#6a5a9a'); a.box(i * 2.3, y - .85, z + .08, 1.2, .2, .2, '#7a5a3a', 'wood'); }
+          for (const s of [-1, 1]) for (let k = -2; k <= 2; k++) for (const [y, x] of [[-7.9, 11.56], [-12.6, 10.06]]) a.glow(s * x, y, 2 + k * 2.7, .1, 1.3, .8, k % 2 ? '#6a5a9a' : '#ffcf70');
           // brass balustrade just past the edges, low enough to see over
           const rail = (x, z, w, d) => { a.box(x, .62, z, w, .14, d, '#e8b45a', 'metal'); a.box(x, -.4, z, w, .3, d, '#7a5a3a', 'metal'); };
           for (const s of [-1, 1]) {
-            rail(s * 13.35, 2, .22, 20.2);
-            for (let z = -7.6; z <= 11.8; z += 1.35) a.box(s * 13.35, .15, z, .14, .9, .14, '#c89038', 'metal');
+            rail(s * 13.35, -5.6, .22, 5); rail(s * 13.35, 9.6, .22, 5);
+            for (let z = -7.6; z <= 11.8; z += 1.35) if (z < -3.2 || z > 7.2) a.box(s * 13.35, .15, z, .14, .9, .14, '#c89038', 'metal');
             for (const z of [-8.1, 12.2]) { a.box(s * 13.4, .2, z, .7, 1.7, .7, '#3d4266', 'stone'); a.box(s * 13.4, 1.2, z, .9, .24, .9, '#e8b45a', 'metal'); a.glow(s * 13.4, 1.65, z, .42, .6, .42, '#ffd878'); a.box(s * 13.4, 2.05, z, .6, .2, .6, '#e8b45a', 'metal'); }
           }
           rail(0, 12.3, 26.6, .22);
           for (let x = -12.6; x <= 12.6; x += 1.4) a.box(x, .15, 12.3, .14, .9, .14, '#c89038', 'metal');
-          // inlaid carpet and compass lines, flush with the floor
-          a.box(0, .008, 3.2, 3.6, .012, 12.4, '#6a2a5a', 'cloth');
-          for (const x of [-1.95, 1.95]) a.box(x, .012, 3.2, .18, .012, 12.4, '#e8b45a', 'metal');
-          for (let z = -2.4; z <= 9; z += 1.9) a.box(0, .016, z, .62, .012, .62, '#e8b45a', 'metal', 0, .785, 0);
-          for (const [x, z] of BILLS) for (let i = 0; i < 20; i++) { const t = i / 20 * TAU; a.box(x + Math.sin(t) * 2.85, .01, z + Math.cos(t) * 2.85, .5, .012, .13, '#8a86b0', 'metal', 0, t, 0); }
           // storm towers far off, windows lit
           const R = seeded(31);
           for (let i = 0; i < 12; i++) {
@@ -509,9 +541,38 @@ export function createBossesA(ctx) {
         const glow = F.cue('#7aff9a', 2.3, g); glow.position.y = .1;
         return { g, due, paid, glow, x, z };
       });
-      // falling invoices, lightning bolts and the passing quill
-      P.sheets = Array.from({ length: 8 }, () => { const g = model(F.root, (b, l) => { b.box(0, 0, 0, 2.2, .08, 2.7, PAPER, 'cloth'); l.box(0, .06, -.8, 1.6, .03, .34, INK); for (let i = 0; i < 3; i++) l.box(-.2, .06, -.1 + i * .4, 1.3, .03, .12, '#8a80a8'); l.box(.6, .06, .9, .5, .03, .5, RED, 'plain', 0, .785); }, { see: true }); g.visible = false; return g; });
-      P.zaps = Array.from({ length: 6 }, () => { const g = model(F.root, (b, l) => { let x = 0; for (let i = 0; i < 9; i++) { const nx = (i % 2 ? .55 : -.45) * (i < 8 ? 1 : 0); l.box((x + nx) / 2, i * 1.5 + .75, 0, .3, 1.75, .3, i % 3 ? '#fff9a8' : '#ffffff', 'plain', 0, 0, (x - nx) * .5); x = nx; } }, { shadow: false }); g.visible = false; return g; });
+      // the roof tiles, each its own slab so it can be taken away
+      P.tiles = Array.from({ length: 15 }, (_, k) => {
+        const [x, z] = tileAt(k), col = k % 5, g = group(F.root, x, 0, z);
+        model(g, (b, l) => {
+          b.box(0, -.55, 0, 5.18, 1.1, 4.98, (col + Math.floor(k / 5)) % 2 ? '#5d6794' : '#555e8a', 'stone');
+          b.box(0, -1.2, 0, 4.2, .3, 4, '#282a48', 'metal');
+          for (const s of [-1, 1]) { b.box(s * 2.52, -.02, 0, .14, .05, 4.9, '#e8b45a', 'metal'); b.box(0, -.02, s * 2.42, 4.9, .05, .14, '#e8b45a', 'metal'); }
+          if (col === 2) { b.box(0, .006, 0, 3.4, .014, 4.98, '#6a2a5a', 'cloth'); b.box(0, .014, 0, .62, .012, .62, '#e8b45a', 'metal', 0, .785); }
+        });
+        const doom = F.mesh(g, F.geo.box, F.soft(RED, .4), 0, .06, 0); doom.scale.set(4.9, .04, 4.7); doom.visible = false;
+        const due = model(g, (b, l) => word(l, 'DUE', 0, .1, 0, .3, '#ffe0e0'), { shadow: false }); due.visible = false;
+        return { g, doom, due, gone: false, t: -99, x, z };
+      });
+      // the furniture he could not be bothered to carry off, circling where the floor was
+      P.rugs = Array.from({ length: RUGS }, (_, i) => {
+        const c = ['#a83a6a', '#3a7aa8', '#7a4aa8', '#a8682a', '#3a8a6a'][i], g = group(F.root);
+        model(g, (b, l) => {
+          for (const [w, d] of [[5.2, 2.2], [4.4, 3.4], [3.4, 4.4], [2.2, 5.2]]) b.box(0, -.3, 0, w, .56, d, '#8a5a30', 'wood');
+          for (const [w, d] of [[4.6, 1.9], [3.8, 3], [3, 3.8], [1.9, 4.6]]) b.box(0, -.008, 0, w, .02, d, c, 'cloth');
+          b.box(0, .01, 0, 1.6, .012, 1.6, '#e8b45a', 'metal', 0, .785); b.box(0, .02, 0, 1, .012, 1, c, 'cloth');
+          for (let k = 0; k < 8; k++) { const a = k / 8 * TAU; l.box(Math.sin(a) * 2.5, .02, Math.cos(a) * 2.5, .3, .03, .3, '#ffd878', 'plain', 0, a); }
+          b.box(0, -1, 0, .7, 1, .7, '#5a3818', 'wood'); b.box(0, -1.6, 0, 1.8, .2, 1.8, '#c89038', 'metal');
+        });
+        g.visible = false; return g;
+      });
+      // rolls of red tape that unfurl across the floor
+      P.tapes = Array.from({ length: 6 }, () => { const g = model(F.root, (b, l) => { l.box(0, 0, .5, 1, .1, 1, '#e2303f'); l.box(0, .06, .5, .12, .02, 1, '#ffd0d0'); }, { shadow: false }); g.visible = false; return g; });
+      // the red line: a glowing ruler that swings across the whole roof
+      P.line = group(F.root, 0, .5, PIVOT);
+      model(P.line, (b, l) => { l.box(0, 0, 11.5, .24, .24, 23, '#ff3040'); for (let i = 1; i < 23; i++) l.box(0, .17, i, i % 5 ? .34 : .6, .08, .1, '#ffd0d0'); }, { shadow: false });
+      const hub = model(P.line, (b, l) => { b.box(0, 0, 0, 1.2, .8, 1.2, GOLD_D, 'metal'); l.box(0, .5, 0, .5, .3, .5, '#ff5a6a'); });
+      P.line.visible = false;
       // the rainbow that comes out when the rent is settled
       P.bow = group(F.root, 0, -4, -30);
       model(P.bow, (b, l) => { ['#ff5a6a', '#ff9a3a', '#ffe05a', '#6ae86a', '#5ab8ff', '#9a7aff'].forEach((c, k) => { const r = 19 - k * 1.1; for (let i = 0; i <= 34; i++) { const a = -Math.PI / 2 + i / 34 * Math.PI; l.box(Math.sin(a) * r, Math.cos(a) * r, -k * .05, r * .1, 1.08, .5, c, 'plain', 0, 0, -a); } }); }, { shadow: false });
@@ -519,42 +580,72 @@ export function createBossesA(ctx) {
       F.rainer = rainField(F);
     }
 
-    const hitsNeed = F => 2 + Math.floor((F.players() - 1) / 2);
-    const coinNeed = F => F.players() > 2 ? 3 : 2;
-    const phaseOf = F => F.S.pips >= 3 ? 1 : F.S.pips === 2 ? 2 : 3;
-    const PLAN = [null, ['bills', 'audit', 'stamp', 'ledger', 'audit', 'bills'], ['storm', 'audit', 'stamp', 'gust', 'audit', 'bills'], ['ledger', 'audit', 'stamp', 'storm', 'audit', 'gust']];
-
-    // where the paper lands: every device works it out from the same numbers
-    function billSpots(S) {
-      const R = seeded(S.seq + 11), pts = [[S.ax, S.az], [S.bx, S.bz]];
-      for (let k = 0; k < 60 && pts.length < 7; k++) { const x = clamp(S.ax + (R() - .5) * 15, -11, 11), z = clamp(S.az + (R() - .5) * 13, -3.4, 10.6); if (pts.every(p => hyp(p[0] - x, p[1] - z) > 3.2)) pts.push([x, z]); }
-      return pts;
-    }
-    const zapSpots = S => { const R = seeded(S.seq + 29); return [[S.ax, S.az], [S.bx, S.bz], ...[0, 1, 2].map(() => [clamp(S.ax + (R() - .5) * 11, -11, 11), clamp(S.az + (R() - .5) * 10, -3.4, 10.6)])]; };
+    const hitsNeed = F => 3 + Math.floor((F.players() - 1) / 2);
+    const coinNeed = F => F.players() > 2 ? 4 : 3;
+    const phaseOf = F => F.S.pips >= 5 ? 1 : F.S.pips >= 3 ? 2 : 3;
+    const PLAN = [null, ['tape', 'audit', 'stamp', 'ledger', 'sweep', 'audit'], ['sweep', 'audit', 'stamp', 'gust', 'tape', 'audit', 'stamp'], ['ledger', 'stamp', 'sweep', 'audit', 'gust', 'tape', 'stamp', 'audit']];
     const LANES = [-1.6, 3.6, 8.8];
+    const billPos = (F, k) => phaseOf(F) === 3 ? rugAt(F.S.t, k) : BILLS[k];
+    // where the red line points, and when it is moving
+    const lineAngle = S => { const s = S.seq % 2 ? 1 : -1, u = S.mt < 1.3 ? 0 : S.mt < 3.5 ? ease((S.mt - 1.3) / 2.2) : 1 - ease((S.mt - 3.9) / 2.2); return s * (-1.3 + u * 2.6); };
 
     const moves = {
-      bills: { dur: 4.4, at: F => billSpots(F.S).map(([x, z], k) => [.2 + k * .28, { x: r1(x), z: r1(z), r: 1.8, time: 1.35, color: '#ffd76a', dmg: 11, knock: 7 }]) },
-      stamp: { dur: 6, at: F => [[.1, { x: r1(F.S.ax), z: r1(F.S.az), r: 3, time: 1.6, color: '#ff3b4f', fx: 'boom', dmg: 18, knock: 13 }], [1.72, { x: r1(F.S.ax), z: r1(F.S.az), r: 7.5, width: 4.2, time: .9, color: '#ff8a5a', fx: 'wave', dmg: 10, knock: 9 }]] },
-      ledger: { dur: 4.6, at: F => LANES.map((z, k) => [.3 + (F.S.seq % 2 ? 2 - k : k) * .75, { x: -13, z, dir: r2(Math.PI / 2), len: 26, width: 2.5, time: 1.25, color: '#c8a0ff', dmg: 13, knock: 9 }]) },
-      storm: { dur: 4.4, at: F => zapSpots(F.S).map(([x, z], k) => [.2 + k * .34, { x: r1(x), z: r1(z), r: 1.6, time: 1.15, color: '#8afcff', dmg: 13, knock: 8 }]) },
+      tape: { dur: 4, at: F => {
+        const d = angle(F.S.ax, F.S.az + 8.4), list = [];
+        const volley = (t, off) => { for (const a of off) list.push([t, { x: 0, z: -8.4, dir: r2(d + a), len: 22, width: 1.7, time: 1.25, color: '#ff5a6a', dmg: 14, knock: 6, tag: ['wrap', 2.2] }]); };
+        volley(.2, [-.44, 0, .44]); if (phaseOf(F) > 1) volley(1.7, [-.22, .22, .66]);
+        return list;
+      } },
+      stamp: { dur: 5.6, at: F => [[.1, { x: r1(F.S.ax), z: r1(F.S.az), r: 3, time: 1.5, color: '#ff3b4f', fx: 'boom', dmg: 20, knock: 13, tag: ['disarm', 6] }], [1.62, { x: r1(F.S.ax), z: r1(F.S.az), r: 8.5, width: 5, time: .9, color: '#ff8a5a', fx: 'wave', dmg: 13, knock: 9 }]] },
+      ledger: { dur: 4.4, at: F => LANES.map((z, k) => { const back = phaseOf(F) === 3 && k === 1; return [.3 + (F.S.seq % 2 ? 2 - k : k) * .6, { x: back ? 13 : -13, z, dir: r2(back ? -Math.PI / 2 : Math.PI / 2), len: 26, width: 2.7, time: 1.15, color: '#c8a0ff', dmg: 16, knock: 9 }]; }) },
+      sweep: { dur: 6.3 },
       gust: { dur: 4.2 },
       audit: { dur: 8 }
     };
-    // during an audit he peeks twice; "look" is when moving costs you
-    const LOOKS = [2.7, 5.9];
+    // during an audit he peeks three times; "look" is when moving costs you
+    const LOOKS = [2.4, 4.4, 6.4];
     const looking = mt => LOOKS.some(t => mt > t && mt < t + .8), warning = mt => LOOKS.some(t => mt > t - .9 && mt <= t);
+
+    // which tiles he takes next: the ones goblins stand on first, never cutting the roof in two
+    function seize(F) {
+      const S = F.S, R = seeded(S.t * 13 + S.seq), keep = S.bill >= 0 ? BILL_TILE[S.bill] : -1;
+      const under = F.alive().map(q => Math.floor((q.z + 3) / 5) * 5 + clamp(Math.round(q.x / 5.2) + 2, 0, 4));
+      const order = [...under, ...Array.from({ length: 10 }, (_, k) => [R(), k]).sort((a, b) => a[0] - b[0]).map(p => p[1])];
+      const whole = mask => {                        // every tile left can still be walked to from the back of the roof
+        const seen = new Set(), queue = [0, 1, 2, 3, 4].filter(k => !(mask & (1 << k)));
+        while (queue.length) { const k = queue.pop(); if (seen.has(k)) continue; seen.add(k); for (const n of [k - 5, k + 5, k % 5 ? k - 1 : -1, k % 5 < 4 ? k + 1 : -1]) if (n >= 0 && n < 10 && !(mask & (1 << n))) queue.push(n); }
+        for (let k = 0; k < 10; k++) if (!(mask & (1 << k)) && !seen.has(k)) return false;
+        return true;
+      };
+      let mask = 0, n = 0;
+      for (const k of order) { if (n >= 5) break; if (k < 0 || k > 9 || k === keep || mask & (1 << k) || !whole(mask | (1 << k))) continue; mask |= 1 << k; n++; }
+      return mask;
+    }
+    function hostFloor(F, dt, ph) {
+      const S = F.S, gone = S.tiles % 32768, doomed = Math.floor(S.tiles / 32768);
+      if (ph === 1) { S.tiles = 0; S.tileT = 0; return; }
+      if (ph === 3) {
+        if (gone !== ALL && doomed !== (ALL & ~gone)) { S.tiles = gone + (ALL & ~gone) * 32768; S.tileT = 0; }
+        else if (doomed) { S.tileT += dt; if (S.tileT > 2.8) S.tiles = ALL; }
+        return;
+      }
+      S.tileT += dt;
+      if (!S.tiles) { if (S.tileT > 1.6) { S.tiles = seize(F) * 32768; S.tileT = 0; } }
+      else if (doomed) { if (S.tileT > 1.8) { S.tiles = doomed; S.tileT = 0; } }
+      else if (S.tileT > 4.5) { S.tiles = 0; S.tileT = 0; }
+    }
 
     function host(F, dt) {
       const S = F.S, ph = phaseOf(F), alive = F.alive();
-      S.stamp = F.has('paid_stamp') ? 1 : 0;
-      // the next piece of business
+      hostFloor(F, dt, ph);
+      // the next piece of business (never while the roof is first coming apart)
       if (!S.mv) {
         S.gap += dt;
-        if (S.gap > (ph === 3 ? .5 : 1) && alive.length) {
-          const key = PLAN[ph][S.turn % PLAN[ph].length]; S.turn++; S.gap = 0;
-          const p = alive[S.seq % alive.length], q = alive[(S.seq + 1) % alive.length];
-          F.start(key, { ax: r1(clamp(p.x, -11, 11)), az: r1(clamp(p.z, -3, 10.5)), bx: r1(clamp(q === p ? -p.x * .6 : q.x, -11, 11)), bz: r1(clamp(q === p ? p.z + (p.z > 4 ? -4 : 4) : q.z, -3, 10.5)), used: 0 });
+        if (F.was !== ph) { if (F.was) S.gap = -2.4; F.was = ph; }
+        if (S.gap > [0, .7, .45, .3][ph] && alive.length) {
+          const key = PLAN[ph][S.seq % PLAN[ph].length]; S.gap = 0;
+          const p = alive[S.seq % alive.length];
+          F.start(key, { ax: r1(clamp(p.x, -11, 11)), az: r1(clamp(p.z, -3, 10.5)), used: 0 });
         }
       }
       const mv = F.move();
@@ -567,31 +658,36 @@ export function createBossesA(ctx) {
       if (mv === 'stamp' && F.hits && !S.used) { S.used = 1; addCoin(F); }
       // chains: lightning makes one post brittle now and then
       S.zapT += dt;
-      if (S.post < 0 && S.zapT > 7) {
+      if (S.done % 16 === 15 && S.pips > 0) S.done -= 15;          // four chains gone: he drops fresh anchors
+      if (S.done >= 240 && S.pips > 0) S.done -= 240;              // and writes fresh invoices
+      if (S.post < 0 && S.zapT > 5) {
         const left = [0, 1, 2, 3].filter(k => !(S.done & (1 << k)));
         if (left.length) {
           const near = alive[0] ?? { x: 0, z: 0 };
           left.sort((a, b) => hyp(POSTS[a][0] - near.x, POSTS[a][1] - near.z) - hyp(POSTS[b][0] - near.x, POSTS[b][1] - near.z));
-          S.post = left[S.turn % Math.min(2, left.length)]; S.zapT = 0; setCrack(S, 0);
-          F.warn({ x: POSTS[S.post][0], z: POSTS[S.post][1], r: 2.1, time: 1.2, color: '#8afcff', dmg: 10, knock: 9 });
+          S.post = left[S.seq % Math.min(2, left.length)]; S.zapT = 0; setCrack(S, 0);
+          F.warn({ x: POSTS[S.post][0], z: POSTS[S.post][1], r: 4.4, width: 2.6, time: 1.2, color: '#8afcff', fx: 'wave', dmg: 11, knock: 9 });
         }
       } else if (S.post >= 0) {
         if (S.zapT > 1.3 && F.struck(POSTS[S.post][0], 0, POSTS[S.post][1], .9).length) {
           setCrack(S, crack(S) + 1);
           if (crack(S) >= hitsNeed(F)) { S.done |= 1 << S.post; S.post = -1; S.zapT = 0; setCrack(S, 0); cost(F, 2); }
         }
-        if (S.zapT > 9) { S.post = -1; S.zapT = 3; setCrack(S, 0); }
+        if (S.zapT > 6.5) { S.post = -1; S.zapT = 2; setCrack(S, 0); }
       }
       // forging: stand on the glowing invoice and stamp it, only with the right stamp
-      if (S.stamp) {
+      if (F.has('paid_stamp')) {
         S.billT += dt;
-        if (S.bill < 0 && S.billT > 3) { const left = [0, 1, 2, 3].filter(k => !(S.done & (16 << k))); if (left.length) { S.bill = left[S.turn % left.length]; S.billT = 0; setInk(S, 0); } }
+        if (S.bill < 0 && S.billT > 2) {             // only an invoice whose floor is still there
+          const pool = [0, 1, 2, 3].filter(k => !(S.done & (16 << k)) && (ph === 3 || !((S.tiles | Math.floor(S.tiles / 32768)) & (1 << BILL_TILE[k]))));
+          if (pool.length) { S.bill = pool[S.seq % pool.length]; S.billT = 0; setInk(S, 0); }
+        }
         else if (S.bill >= 0) {
-          const [x, z] = BILLS[S.bill];
-          const stamped = F.swings.filter(s => Math.abs(s.x - x) < 2.1 && Math.abs(s.z - z) < 2.5).length;
+          const [x, z] = billPos(F, S.bill);
+          const stamped = F.swings.filter(s => Math.abs(s.x - x) < 2.3 && Math.abs(s.z - z) < 2.5).length;
           if (stamped) setInk(S, Math.min(9, ink(S) + stamped));
           if (ink(S) >= hitsNeed(F) + 1) { S.done |= 16 << S.bill; S.bill = -1; S.billT = -3; setInk(S, 0); cost(F, 1); }
-          else if (S.billT > 10) { S.bill = -1; S.billT = 1; setInk(S, 0); }
+          else if (S.billT > 9) { S.bill = -1; S.billT = 1; setInk(S, 0); }
         }
       }
     }
@@ -609,12 +705,31 @@ export function createBossesA(ctx) {
       const S = F.S, P = F.P, t = S.t, mv = F.move(), mt = S.mt, ph = phaseOf(F), intro = F.b.intro;
       const dead = F.dead;
       if (F.changed('ph', ph) && !dead) {
-        if (ph === 2) { F.say('Baron Brumble', 'An audit AND a storm? You tenants are exhausting!', '#c8a0ff'); F.tone(90, 45, 1.4, 'sawtooth', .2); F.shake(.5); }
-        if (ph === 3) { F.say('Baron Brumble', 'FORECLOSURE! Every last raindrop is MINE!', '#ff7a8a'); F.tone(80, 40, 1.8, 'sawtooth', .22); F.shake(.7); ctx.flash?.('#8afcff'); }
+        if (ph === 2) { F.say('Baron Brumble', 'REPOSSESSION! You only RENT that floor!', '#c8a0ff'); ctx.banner?.('THE FLOOR IS SEIZED', 'Step off the red tiles', '#ff5a6a'); F.tone(90, 45, 1.4, 'sawtooth', .2); F.shake(.7); }
+        if (ph === 3) { F.say('Baron Brumble', 'Then I take the WHOLE floor! Enjoy the furniture!', '#ff7a8a'); ctx.banner?.('FORECLOSURE', 'Ride the furniture round the gap', '#ff5a6a'); F.tone(80, 40, 1.8, 'sawtooth', .22); F.shake(.9); ctx.flash?.('#ff5a6a'); }
       }
+      // the floor itself: seized tiles flash, then drop away into the storm
+      const gone = dead ? 0 : S.tiles % 32768, doomed = dead ? 0 : Math.floor(S.tiles / 32768);
+      P.tiles.forEach((q, k) => {
+        const off = !!(gone & (1 << k)), warn = !!(doomed & (1 << k));
+        F.floor('t' + k, { on: !off });
+        if (off !== q.gone) { q.gone = off; q.t = t; if (off) { F.emit(q.x, -.4, q.z, ['#e8b45a', '#8d86b8', '#ffffff'], { n: 14, speed: 4, up: 3, life: .8, size: .2 }); F.tone(150, 40, .5, 'square', .08); } }
+        const age = t - q.t;
+        q.g.visible = !off || age < 1.3;
+        q.g.position.set(q.x, off ? -age * age * 11 : age < .5 && !dead ? -(1 - age * 2) * 2.4 : warn ? Math.sin(t * 34 + k) * .035 : 0, q.z);
+        q.g.rotation.set(off ? age * (k % 2 ? 1.6 : -1.3) : 0, 0, off ? age * (k % 3 - 1) * 1.4 : 0);
+        q.doom.visible = warn && Math.sin(t * 16) > -.4; q.due.visible = warn;
+      });
+      if (F.changed('doom', doomed) && doomed && !dead) { F.tone(500, 500, .12, 'square', .14); F.tone(500, 500, .12, 'square', .14, .22); if (ph === 2) ctx.callout?.('SEIZING THE RED TILES!'); }
+      const age = F.since('ring', ph === 3 && !dead);
+      P.rugs.forEach((g, i) => {
+        const on = ph === 3 && !dead, [x, z] = rugAt(t, i), y = -.02 - (1 - ease(age / 2.2)) * 7;
+        F.floor('r' + i, { on, x: r2(x), y: r2(y), z: r2(z) });
+        g.visible = on; g.position.set(x, y, z); g.rotation.y = t * .3 + i;
+      });
       if (intro <= 2.6 && F.changed('hello', intro <= 2.6)) F.say('Baron Brumble', 'No rent, no rain. It is all in the contract.', '#c8a0ff');
       // he gives away the ways to beat him
-      if (F.changed('brag', t > 9) && t > 9 && !dead) F.say('Baron Brumble', S.stamp ? 'Do NOT touch my chains, my couch, or... is that a PAID stamp?!' : 'Whatever you do, leave my chains and couch cushions ALONE.', '#c8a0ff');
+      if (F.changed('brag', t > 9) && t > 9 && !dead) F.say('Baron Brumble', F.has('paid_stamp') ? 'Do NOT touch my chains, my couch, or... is that a PAID stamp?!' : 'Whatever you do, leave my chains and couch cushions ALONE.', '#c8a0ff');
       // breathing, and leaning in
       const audit = mv === 'audit' && !dead ? bump(mt, .2, 7.8, .8) : 0, peek = mv === 'audit' && !dead ? Math.max(...LOOKS.map(a => bump(mt, a - .2, a + .9, .2))) : 0;
       const open = mv === 'stamp' && !dead ? bump(mt, 2.3, 5.7, .35) : 0;
@@ -627,7 +742,7 @@ export function createBossesA(ctx) {
       P.head.rotation.x = audit * .28 - peek * .3 + (ph === 3 ? .05 : 0);
       P.specs.visible = audit > .4;
       P.hat.position.y = 3.7 + (mv === 'stamp' ? Math.max(0, Math.sin(clamp((mt - 1.6) / .5, 0, 1) * Math.PI)) * 1.2 : 0); P.hat.rotation.z = Math.sin(t * 1.7) * .04 + (open ? .12 : 0);
-      P.mouth.scale.y = 1 + open * 1.2 + (mv === 'storm' ? Math.abs(Math.sin(t * 9)) : 0) + peek * .8;
+      P.mouth.scale.y = 1 + open * 1.2 + (mv === 'sweep' ? Math.abs(Math.sin(t * 9)) : 0) + peek * .8;
       P.eyes.forEach((e, i) => {
         const mad = (peek > .6 && looking(mt)) || ph === 3;
         e.angry.visible = mad; e.white.visible = !mad; e.pupil.visible = !mad;
@@ -655,9 +770,9 @@ export function createBossesA(ctx) {
         quillAt = [lerp(9, x, on), lerp(4, .7 + (1 - ramp(mt - (.3 + k * .75), .5, 1.1)) * 3, on), lerp(-9, z, on)];
         to(1, quillAt[0] + 1.6, quillAt[1] + 4.4, quillAt[2], on);
       }
-      if (mv === 'storm' && !dead) { const k = bump(mt, 0, 4.2, .5); to(0, -9, 11 + Math.sin(t * 13) * .3, -9, k); to(1, 9, 11 + Math.cos(t * 13) * .3, -9, k); }
+      if (mv === 'sweep' && !dead) { const k = bump(mt, 0, 6.3, .5), a = lineAngle(S); to(0, Math.sin(a) * 4 - 2.6, 2.4, PIVOT - .6, k); to(1, Math.sin(a) * 4 + 2.6, 2.4, PIVOT - .6, k); }
       if (mv === 'gust' && !dead) { const k = bump(mt, 0, 4, .6); to(0, -3, 8.5, -8, k); to(1, 3, 8.5, -8, k); P.head.rotation.x += k * .2; P.mouth.scale.y = 1 + k * 2; }
-      if (mv === 'bills' && !dead) { const k = bump(mt, 0, 4, .5); to(0, -7 + Math.sin(mt * 8) * 1.4, 8 + Math.cos(mt * 8), -8.5, k); }
+      if (mv === 'tape' && !dead) { const k = bump(mt, 0, 4, .4); to(0, -3.4 + Math.sin(mt * 8), 2 + Math.cos(mt * 8) * .6, -8.4, k); to(1, 3.4 - Math.sin(mt * 8), 2 + Math.cos(mt * 8) * .6, -8.4, k); }
       if (audit) { to(0, bx - 4.6, 4.4, -7.4, audit); to(1, bx + 4.6, 4.4, -7.4, audit); }
       P.ledger.visible = audit > .05 && !dead;
       if (P.ledger.visible) { P.ledger.position.set(bx, 4.6 + (1 - audit) * -6 - peek * 2.2, -7.7); P.ledger.rotation.x = -.34 - peek * .2; }
@@ -675,7 +790,7 @@ export function createBossesA(ctx) {
         const sh = [bx + a.s * 5.2 * sc, by + 5.6 * sc, bz + .3], h = hand[i];
         if (dead) { h[0] = lerp(sh[0], h[0], sc); h[1] = lerp(sh[1], h[1] + by * .5, sc); h[2] = bz + (h[2] - BZ) * sc; }
         a.hand.position.set(h[0], h[1], h[2]); a.hand.scale.setScalar(sc);
-        a.hand.rotation.set(mv === 'stamp' && i === 1 ? .9 : audit * -.2, -a.s * .2, a.s * (mv === 'storm' ? -2.2 : -.15));
+        a.hand.rotation.set(mv === 'stamp' && i === 1 ? .9 : audit * -.2, -a.s * .2, a.s * -.15);
         // the elbow sticks out to the side, so a long reach goes round his face, not across it
         const el = [(sh[0] + h[0]) / 2 + a.s * 3.6 * sc, (sh[1] + h[1]) / 2 - .6 * sc, (sh[2] + h[2]) / 2 - 1];
         const cuffAt = [lerp(el[0], h[0], .78), lerp(el[1], h[1], .78), lerp(el[2], h[2], .78)];
@@ -690,29 +805,30 @@ export function createBossesA(ctx) {
         F.shake(.6); F.tone(110, 40, .6, 'square', .2); F.ring(S.ax, .2, S.az, '#ff5a5a', 5, .45);
         F.emit(S.ax, .3, S.az, ['#ffffff', '#ff8a8a', '#c8b8ff'], { n: 60, speed: 9, up: 3, life: .7, size: .24 });
       }
-      // falling invoices and lightning
-      const bills = mv === 'bills' && !dead ? billSpots(S) : null;
-      P.sheets.forEach((g, k) => {
-        g.visible = false; if (!bills || k >= bills.length) return;
-        const land = .2 + k * .28 + 1.35, u = 1 - (land - mt) / 1.35;
-        if (u < 0 || mt > land + .5) return;
-        const [x, z] = bills[k], flat = clamp((mt - land) / .5, 0, 1);
-        g.visible = true; g.position.set(x + Math.sin(u * 7 + k) * (1 - Math.min(1, u)) * 1.2, Math.max(.12, (1 - u * u) * 9), z);
-        g.rotation.set(Math.sin(u * 9 + k) * .5 * (1 - Math.min(1, u)), k + (1 - Math.min(1, u)) * 3, Math.cos(u * 7) * .4 * (1 - Math.min(1, u)));
-        g.scale.setScalar(1 - flat);
-      });
-      if (bills) { const k = bills.findIndex((_, i) => Math.abs(mt - (.2 + i * .28 + 1.35)) < .07); if (k >= 0 && F.changed('pap', S.seq + ':' + k)) { F.tone(300, 120, .12, 'square', .08); F.emit(bills[k][0], .3, bills[k][1], [PAPER, '#ffd76a'], { n: 14, speed: 5, up: 3, life: .6, size: .18 }); } }
-      const zaps = mv === 'storm' && !dead ? zapSpots(S).map(([x, z], k) => [x, z, mt - (.2 + k * .34 + 1.15)]) : [];
-      if (S.post >= 0 && !dead) zaps.push([POSTS[S.post][0], POSTS[S.post][1], S.zapT - 1.2]);
-      P.zaps.forEach((g, k) => {
-        const z = zaps[k]; g.visible = !!z && z[2] > -.05 && z[2] < .22;
+      // red tape unrolls down each marked lane
+      const lanes = mv === 'tape' && !dead ? moves.tape.at(F) : [];
+      P.tapes.forEach((g, i) => {
+        const m = lanes[i], u = m ? mt - m[0] - m[1].time : -1;
+        g.visible = u > -.08 && u < .7;
         if (!g.visible) return;
-        g.position.set(z[0], 0, z[1]); g.rotation.y = Math.floor(t * 30) * 2.4;
-        if (F.changed('zap' + k, S.seq + ':' + Math.round((t - z[2]) * 2))) { F.tone(1800, 60, .25, 'sawtooth', .14); F.shake(.3); F.emit(z[0], .4, z[1], ['#ffffff', '#8afcff', '#fff9a8'], { n: 30, speed: 8, up: 5, life: .5, size: .18 }); ctx.flash?.('#bfefff'); }
+        g.position.set(m[1].x, .14, m[1].z); g.rotation.y = m[1].dir; g.scale.set(1.5, 1, m[1].len * clamp((u + .08) / .16, 0, 1));
+        if (F.changed('tape' + i, S.seq)) F.tone(900, 200, .2, 'sawtooth', .08);
       });
+      // the red line swings out and back: Roll through it
+      P.line.visible = mv === 'sweep' && !dead;
+      if (P.line.visible) {
+        const a = lineAngle(S), live = (mt > 1.3 && mt < 3.5) || (mt > 3.9 && mt < 6.1);
+        P.line.rotation.y = a; P.line.scale.set(live ? 1 + Math.sin(t * 30) * .2 : .4, live ? 1 : .4, 1);
+        if (live) F.touch('line' + S.seq + (mt > 3.7 ? 'b' : 'a'), q => {
+          const dx = q.x, dz = q.z - PIVOT, rr = hyp(dx, dz), d = wrap(angle(dx, dz) - a);
+          return rr > 1 && rr < 23 && Math.cos(d) > 0 && Math.abs(Math.sin(d)) * rr < .55;
+        }, { dmg: 16, from: [0, PIVOT], knock: 9 });
+        if (F.changed('line', S.seq)) { F.say('Baron Brumble', 'Behold! THE BOTTOM LINE!', '#c8a0ff'); F.tone(160, 640, 1.2, 'sawtooth', .12); ctx.callout?.('ROLL THROUGH THE RED LINE!'); }
+      }
+      if (S.post >= 0 && !dead && S.zapT > 1.2 && F.changed('zap', S.post + ':' + S.done)) { F.tone(1800, 200, .3, 'sawtooth', .12); F.emit(POSTS[S.post][0], 1.6, POSTS[S.post][1], ['#ffffff', '#8afcff'], { n: 26, speed: 6, up: 3, life: .5, size: .16 }); }
       if (mv === 'gust' && !dead && mt > 1 && mt < 3.6) {
         const s = S.seq % 2 ? 1 : -1;
-        ctx.push?.(s * 1.9, 1.5);
+        ctx.push?.(s * (ph === 3 ? 2 : 2.7), ph === 3 ? 1.2 : 2);
         if (Math.random() < dt * 40) F.emit(rand(-11, 11), rand(.4, 2.4), rand(-4, 8), ['#e8f4ff', '#c8b8ff'], { n: 3, speed: 1, up: 0, g: 0, life: .4, size: .14 });
       }
       if (mv === 'gust' && F.changed('gustSay', S.seq) && !dead) { F.say('Baron Brumble', 'OUT! Out of my penthouse! Fwoooosh!', '#c8a0ff'); F.tone(120, 500, 1.6, 'sawtooth', .1); }
@@ -724,7 +840,7 @@ export function createBossesA(ctx) {
         if (me && me.alive) {
           if (looking(mt) && F.lastMe && hyp(me.x - F.lastMe[0], me.z - F.lastMe[1]) > Math.max(.012, dt * .9) && F.caught !== S.seq + ':' + (mt > 4)) {
             F.caught = S.seq + ':' + (mt > 4);
-            ctx.strike?.(9, 0, 1, 7); F.float(me.x, 2.4, me.z, 'AUDITED!', '#ff5a6a'); F.tone(140, 60, .3, 'square', .18);
+            ctx.strike?.(16, 0, 1, 7); F.status('wrap', 2.2); F.float(me.x, 2.4, me.z, 'AUDITED!', '#ff5a6a'); F.tone(140, 60, .3, 'square', .18);
           }
           F.lastMe = [me.x, me.z];
         }
@@ -752,8 +868,9 @@ export function createBossesA(ctx) {
       P.rent.forEach((g, i) => g.visible = i < (dead && S.out === 0 ? 12 : S.got));
       // chains from post to waistcoat
       const d = P.dummy;
+      if (F.changed('anchors', S.done % 16 === 0) && S.done % 16 === 0 && !dead) F.say('Baron Brumble', 'FRESH anchors! I never run out of chain!', '#c8a0ff');
       POSTS.forEach(([px, pz], c) => {
-        const broken = !!(S.done & (1 << c)), hot = S.post === c && !dead;
+        const broken = !!(S.done & (1 << c)) || (dead > 0 && S.out === 2), hot = S.post === c && !dead;
         P.posts[c].hot.visible = hot && S.zapT > 1.2; P.posts[c].hot.rotation.y = t * (hot ? 2 : 0);
         P.posts[c].hot.position.y = hot ? Math.abs(Math.sin(t * 6)) * .2 : 0;
         if (F.changed('broke' + c, broken) && broken) { F.tone(1200, 120, .5, 'square', .16); F.emit(px, 2, pz, ['#d8d4f0', '#8afcff', '#ffffff'], { n: 46, speed: 8, up: 6, life: .9, size: .22 }); F.float(px, 3.4, pz, 'SNAP!', '#8afcff'); F.fell ??= {}; F.fell[c] = t; }
@@ -774,12 +891,15 @@ export function createBossesA(ctx) {
       // invoices
       P.bills.forEach((q, k) => {
         const paid = !!(S.done & (16 << k)) || (dead > 2 && S.out === 1), live = S.bill === k && !dead;
+        const [bx2, bz2] = billPos(F, k); q.g.position.x = bx2; q.g.position.z = bz2;
+        q.g.visible = ph === 3 ? (dead ? S.out === 1 : live || paid) : !(gone & (1 << BILL_TILE[k]));
+        q.g.scale.setScalar(ph === 3 && !dead ? .72 : 1);
         q.paid.visible = paid; q.due.visible = !paid;
         q.glow.visible = live; if (live) { q.glow.scale.setScalar(2.3 + Math.sin(t * 7) * .15); }
         q.g.position.y = .02 + (live ? Math.abs(Math.sin(t * 4)) * .05 : 0);
-        if (F.changed('paid' + k, paid) && paid) { F.shake(.45); F.tone(200, 80, .4, 'square', .18); F.ring(q.x, .2, q.z, GREEN, 3.4, .45); F.emit(q.x, .4, q.z, [GREEN, '#c8ffd8'], { n: 40, speed: 6, up: 4, life: .8, size: .2 }); F.float(q.x, 2.4, q.z, 'PAID!', '#8affa8'); }
+        if (F.changed('paid' + k, paid) && paid) { F.shake(.45); F.tone(200, 80, .4, 'square', .18); F.ring(bx2, .2, bz2, GREEN, 3.4, .45); F.emit(bx2, .4, bz2, [GREEN, '#c8ffd8'], { n: 40, speed: 6, up: 4, life: .8, size: .2 }); F.float(bx2, 2.4, bz2, 'PAID!', '#8affa8'); }
       });
-      if (S.bill >= 0 && F.changed('billOn', S.bill) && !dead) F.float(P.bills[S.bill].x, 1.8, P.bills[S.bill].z, 'STAMP ME', '#8affa8');
+      if (S.bill >= 0 && F.changed('billOn', S.bill) && !dead) F.float(P.bills[S.bill].g.position.x, 1.8, P.bills[S.bill].g.position.z, 'STAMP ME', '#8affa8');
       if (S.post >= 0 && F.changed('postOn', S.post) && !dead) F.float(POSTS[S.post][0], 3, POSTS[S.post][1], 'ZAP!', '#8afcff');
       // and then it rains
       F.rainer(dead ? ramp(dead, 1.2, 3.2) : 0);
@@ -804,16 +924,20 @@ export function createBossesA(ctx) {
       if (mv === 'stamp' && S.mt > 2.3 && !S.used) return 'His drawer is open: bonk it!';
       if (S.post >= 0 && S.zapT > 1.2) return 'Smash the zapped chain post ' + crack(S) + '/' + hitsNeed(F);
       if (S.bill >= 0) return 'Stamp the glowing invoice ' + ink(S) + '/' + (hitsNeed(F) + 1);
+      if (mv === 'sweep') return 'Roll through the red line!';
       if (mv === 'gust') return 'Hold on! Walk into the wind';
-      return 'Dodge! Watch posts, couch' + (S.stamp ? ' and invoices' : '');
+      if (S.tiles >= 32768) return 'Get off the red tiles!';
+      if (phaseOf(F) === 3) return 'Ride the furniture! Watch posts and couch';
+      return 'Dodge! Watch posts, couch' + (F.has('paid_stamp') ? ' and invoices' : '');
     }
 
     return boss({
-      name: 'Baron Brumble', title: 'Landlord of the Sky', color: '#b48aff', radius: 2.4, height: 14, pips: 4, final: true, outcomes: ['pay', 'forge', 'evict'],
-      at: [0, 0, BZ], keys: ['ax', 'az', 'bx', 'bz', 'turn', 'used', 'got', 'cush', 'post', 'zapT', 'done', 'bill', 'prog', 'stamp'],
+      name: 'Baron Brumble', title: 'Landlord of the Sky', color: '#b48aff', radius: 2.4, height: 14, pips: 6, final: true, outcomes: ['pay', 'forge', 'evict'],
+      at: [0, 0, BZ], keys: ['ax', 'az', 'used', 'got', 'cush', 'post', 'zapT', 'done', 'bill', 'prog', 'tiles', 'tileT'],
       map, moves, build, host, view, death, weak, hud,
       init(F) { Object.assign(F.S, { post: -1, bill: -1, zapT: 1, billT: 0, gap: 0 }); },
-      cheer: ['A QUARTER SETTLED!', 'HALFWAY EVICTED!', 'ONE DEBT LEFT!'], finish: 'ACCOUNT CLOSED!',
+      restore(F) { for (let k = 0; k < 15; k++) F.floor('t' + k, { on: true }); for (let i = 0; i < RUGS; i++) F.floor('r' + i, { on: false }); },
+      cheer: ['A DEBT SETTLED!', 'HE IS FUMING!', 'HALFWAY EVICTED!', 'HE IS OVERDRAWN!', 'ONE DEBT LEFT!'], finish: 'ACCOUNT CLOSED!',
       pipAt: () => [0, 11.5, -8.6],
       cam: { dist: 13.5, pitch: .48, lift: 3.5 },
       shot: { near: 17, far: 27, look: () => [0, 5, BZ + 2] }
@@ -824,7 +948,7 @@ export function createBossesA(ctx) {
      2. THE APHID EMPRESS, tyrant of the third leaf
      ===================================================================== */
   const aphid = (() => {
-    const HOME = [0, -6.6], EDGE = 9.9, BEADS = 7;
+    const HOME = [0, -6.6], EDGE = 9.9, BEADS = 7, TILT = 1.15, SEAM = 1.6;
     const G1 = '#c4ea4a', G2 = '#93c634', G3 = '#f6ffa6', G4 = '#4a6a24', RUBY = '#e0264a', GOLD = '#ffc83d', ROYAL = '#7a2fa8', CREAM = '#f4ffd0';
 
     function map() {
@@ -834,26 +958,18 @@ export function createBossesA(ctx) {
         floorY: -16,
         palette: { top: '#2f7f4a', side: '#24603a', under: '#1c4a30', trim: '#4a9a52', pattern: 'leaf' },
         pieces: [
-          { k: 'disc', x: 0, y: 0, z: 1, r: 10.4, thick: .7, look: 'stone' },
-          { k: 'path', pts: [[-9, 0, 2], [-12, 0, 2]], w: 3.2, thick: .6, look: 'branch' },
-          { k: 'path', pts: [[9, 0, 2], [12, 0, 2]], w: 3.2, thick: .6, look: 'branch' },
-          { k: 'disc', x: -14.2, y: -.02, z: 2, r: 3.4, thick: .5 },
-          { k: 'disc', x: 14.2, y: -.02, z: 2, r: 3.4, thick: .5 },
+          { k: 'disc', id: 'leaf', x: 0, y: 0, z: 1, r: 10.4, thick: .7, look: 'stone', dynamic: true },
+          { k: 'path', id: 'br0', pts: [[-9, 0, 2], [-12, 0, 2]], w: 3.2, thick: .6, look: 'branch', dynamic: true },
+          { k: 'path', id: 'br1', pts: [[9, 0, 2], [12, 0, 2]], w: 3.2, thick: .6, look: 'branch', dynamic: true },
+          { k: 'disc', id: 'sl0', x: -14.2, y: -.02, z: 2, r: 3.4, thick: .5, dynamic: true },
+          { k: 'disc', id: 'sl1', x: 14.2, y: -.02, z: 2, r: 3.4, thick: .5, dynamic: true },
+          // what the leaf tears into: a midrib and two halves that see-saw
+          { k: 'deck', id: 'stem', x: 0, y: -.03, z: 1, w: 3.2, d: 19, thick: .7, hide: true, dynamic: true, on: false },
+          ...[-1, 1].map((s, i) => ({ k: 'deck', id: 'h' + i, x: s * 5.8, y: -.02, z: 1, w: 8.4, d: 17, thick: .7, hide: true, dynamic: true, on: false })),
           { k: 'column', id: 'emp', x: HOME[0], z: HOME[1], r: 1.9, y0: -.4, y1: 2.4, hide: true, dynamic: true }
         ],
         start: [0, 0, 8.4], checkpoints: [[0, 0, 8.4]], marks: { start: [0, 0, 8.4], boss: [HOME[0], 0, HOME[1]] }, zones: [],
         art(a) {
-          // the leaf itself: a broad ragged blade under the walking floor, a midrib and veins flush on top
-          const rim = (cx, cz, r, n, w, y, c1, c2) => { for (let i = 0; i < n; i++) { const t = i / n * TAU, rr = r + .25 + (i % 3) * .22; a.box(cx + Math.sin(t) * rr, y - (i % 2) * .07, cz + Math.cos(t) * rr, w, .18, 1.3 - (i % 3) * .2, i % 2 ? c1 : c2, 'leaf', 0, t, 0); if (i % 3 === 2) a.box(cx + Math.sin(t) * (rr + .75), y - .14, cz + Math.cos(t) * (rr + .75), .55, .14, .55, c2, 'leaf', 0, t + .785, 0); } };
-          rim(0, 1, 10.4, 60, 1.2, -.42, '#2a7444', '#3f9250');
-          for (const s of [-1, 1]) rim(s * 14.2, 2, 3.4, 22, 1.1, -.4, '#2a7444', '#3f9250');
-          a.box(0, .006, 1.2, .5, .012, 19.6, '#6aae5a', 'leaf');
-          for (let k = 0; k < 6; k++) for (const s of [-1, 1]) {
-            const z = -5.4 + k * 2.6, len = 5.6 - Math.abs(k - 2.5) * .7;
-            a.box(s * (len * .46 + .2), .009 + (s > 0 ? .002 : 0), z + len * .2, .26, .012, len, '#58a456', 'leaf', 0, s * 1.15, 0);
-            a.box(s * (len * .8 + .2), .005, z + len * .62, .14, .012, len * .5, '#4c9a52', 'leaf', 0, s * .62, 0);
-          }
-          for (const s of [-1, 1]) a.box(s * 14.2, .005, 2, 5.6, .01, .3, '#58a456', 'leaf');
           // the colossal stalk it grows from
           const R = seeded(12);
           for (let i = 0; i < 38; i++) {
@@ -870,8 +986,6 @@ export function createBossesA(ctx) {
           }
           for (const [x, y] of [[-5.5, 7], [5.8, 10], [-4.6, 15]]) { for (let k = 0; k < 6; k++) { a.box(x, y - k * .85, -15.4 + Math.sin(k * .5) * .3, 1.2 - Math.abs(k - 2.5) * .12, .9, .9, '#9ad858', 'leaf'); a.glow(x, y - k * .85, -14.93 + Math.sin(k * .5) * .3, .3, .3, .06, '#e8ffb0'); } }
           for (let i = 0; i < 26; i++) { const t = i / 26 * TAU * 2.4; a.box(Math.sin(t) * (5.2 - i * .1), 2 + i * .55, -17.5 + Math.cos(t) * (4.4 - i * .08), .34, .9, .34, '#b0e870', 'leaf', Math.cos(t) * .9, 0, -Math.sin(t) * .9); }
-          // dew on the leaf edge
-          for (let i = 0; i < 9; i++) { const t = .5 + i * .66; if (Math.abs(Math.sin(t)) > .9) continue; const x = Math.sin(t) * 11.3, z = 1 + Math.cos(t) * 11.3; a.glow(x, -.28, z, .42, .36, .42, '#d8f8ff'); a.glow(x - .08, -.12, z + .1, .14, .1, .14, '#ffffff'); }
           // cloud banks and other stalks far off
           for (let i = 0; i < 10; i++) cloud(farB(a), -52 + i * 11 + R() * 5, -12 + R() * 5, -44 - R() * 14, 3.6, '#ffffff', '#dceeff', i + 3);
           for (const [x, z, h] of [[-36, -34, 34], [33, -40, 46], [44, -12, 28], [-46, -6, 24]]) {
@@ -899,6 +1013,42 @@ export function createBossesA(ctx) {
     function build(F) {
       const P = F.P = {};
       const body = P.body = group(F.root), inner = P.inner = group(body); inner.scale.setScalar(1.18);
+      // the whole leaf's ragged rim and veins: one model, so it can tear away
+      P.leafArt = group(F.root);
+      model(P.leafArt, (b, l) => {
+          // the leaf itself: a broad ragged blade under the walking floor, a midrib and veins flush on top
+          const rim = (cx, cz, r, n, w, y, c1, c2) => { for (let i = 0; i < n; i++) { const t = i / n * TAU, rr = r + .25 + (i % 3) * .22; b.box(cx + Math.sin(t) * rr, y - (i % 2) * .07, cz + Math.cos(t) * rr, w, .18, 1.3 - (i % 3) * .2, i % 2 ? c1 : c2, 'leaf', 0, t, 0); if (i % 3 === 2) b.box(cx + Math.sin(t) * (rr + .75), y - .14, cz + Math.cos(t) * (rr + .75), .55, .14, .55, c2, 'leaf', 0, t + .785, 0); } };
+          rim(0, 1, 10.4, 60, 1.2, -.42, '#2a7444', '#3f9250');
+          for (const s of [-1, 1]) rim(s * 14.2, 2, 3.4, 22, 1.1, -.4, '#2a7444', '#3f9250');
+          b.box(0, .006, 1.2, .5, .012, 19.6, '#6aae5a', 'leaf');
+          for (let k = 0; k < 6; k++) for (const s of [-1, 1]) {
+            const z = -5.4 + k * 2.6, len = 5.6 - Math.abs(k - 2.5) * .7;
+            b.box(s * (len * .46 + .2), .009 + (s > 0 ? .002 : 0), z + len * .2, .26, .012, len, '#58a456', 'leaf', 0, s * 1.15, 0);
+            b.box(s * (len * .8 + .2), .005, z + len * .62, .14, .012, len * .5, '#4c9a52', 'leaf', 0, s * .62, 0);
+          }
+          for (const s of [-1, 1]) b.box(s * 14.2, .005, 2, 5.6, .01, .3, '#58a456', 'leaf');
+          // dew on the leaf edge
+          for (let i = 0; i < 9; i++) { const t = .5 + i * .66; if (Math.abs(Math.sin(t)) > .9) continue; const x = Math.sin(t) * 11.3, z = 1 + Math.cos(t) * 11.3; l.box(x, -.28, z, .42, .36, .42, '#d8f8ff'); l.box(x - .08, -.12, z + .1, .14, .1, .14, '#ffffff'); }
+      }, { shadow: false });
+      // and the two halves with the midrib between them
+      P.halves = [-1, 1].map(s => {
+        const g = group(F.root, s * 5.8, 0, 1);
+        model(g, (b, l) => {
+          b.box(0, -.37, 0, 8.38, .72, 16.98, '#2f7f4a', 'leaf'); b.box(0, -.9, 0, 6.6, .4, 13, '#24603a', 'leaf'); b.box(0, -1.25, 0, 3.6, .4, 8, '#1c4a30', 'leaf');
+          for (let k = 0; k < 6; k++) { const z = -7 + k * 2.7; b.box(0, -.006, z, 7.6, .02, .2, '#58a456', 'leaf', 0, s * .5); }
+          b.box(-s * 4.08, .006, 0, .16, .02, 16.9, '#c8ff5a', 'leaf');
+          for (let k = 0; k < 15; k++) { const z = -7.9 + k * 1.13; b.box(s * (4.35 + (k % 3) * .16), -.45, z, .7, .2, .9, k % 2 ? '#3f9250' : '#2a7444', 'leaf', 0, k * .4); }
+          for (let k = 0; k < 7; k++) l.box(s * 4.2, .08, -7.2 + k * 2.4, .2, .16, .2, '#d8f8ff');
+        });
+        g.visible = false; return g;
+      });
+      P.stem = group(F.root);
+      model(P.stem, b => {
+        b.box(0, -.4, 1, 3.16, .72, 18.98, '#4a7a34', 'bark'); b.box(0, -.022, 1, 1.1, .02, 18.6, '#8ac85a', 'leaf');
+        for (let k = 0; k < 9; k++) b.box(0, -.014, -7 + k * 2.1, 2.9, .02, .16, '#6aa848', 'bark');
+        b.box(0, -1.1, 0, 1.8, .9, 17, '#34582a', 'bark');
+      });
+      P.stem.visible = false;
       // abdomen, belly bands, honeydew spots, cape
       const abdomen = P.abdomen = group(inner, 0, 3.1, -1.1); abdomen.rotation.x = .28;
       model(abdomen, (b, l) => {
@@ -971,7 +1121,6 @@ export function createBossesA(ctx) {
       P.globs = Array.from({ length: 6 }, () => { const g = model(F.root, (b, l) => { blob(l, 0, 0, 0, .7, .66, .7, '#ffd23d', 'plain', 4); l.box(-.25, .45, .4, .2, .2, .1, '#fff8d0'); }, { shadow: false }); g.visible = false; return g; });
       P.puddles = Array.from({ length: 6 }, () => { const g = model(F.root, (b, l) => { l.box(0, .02, 0, 1.9, .02, 1.3, '#e8b02a'); l.box(.2, .022, .1, 1.2, .02, 1.9, '#e8b02a'); l.box(-.3, .028, -.2, .6, .02, .5, '#ffe06a'); }, { shadow: false }); g.visible = false; return g; });
       P.runners = Array.from({ length: 9 }, () => { const g = bug(F, .85); g.visible = false; return g; });
-      P.dew = Array.from({ length: 7 }, () => { const g = model(F.root, (b, l) => { blob(l, 0, 0, 0, .55, .75, .55, '#c8f4ff', 'plain', 5); l.box(-.16, .2, .45, .18, .28, .06, '#ffffff'); }, { shadow: false }); g.visible = false; return g; });
       // blossoms and ladybirds for afterwards
       P.blooms = Array.from({ length: 14 }, (_, i) => {
         const t = i / 14 * TAU, c = ['#ff8ac0', '#ffffff', '#ffd23d', '#c8a0ff'][i % 4];
@@ -981,10 +1130,16 @@ export function createBossesA(ctx) {
       P.ladies = Array.from({ length: 10 }, (_, i) => { const g = model(F.root, (b, l) => { blob(b, 0, 0, 0, .4, .3, .46, '#e0303a', 'plain', 3); b.box(0, 0, .5, .34, .26, .24, '#241030'); l.box(0, .31, 0, .06, .02, .8, '#241030'); for (const q of [-1, 1]) { l.box(q * .18, .3, .12, .14, .03, .14, '#241030'); l.box(q * .2, .28, -.2, .12, .03, .12, '#241030'); b.box(q * .55, .25, -.05, .5, .06, .4, '#ffd0d8', 'cloth', 0, 0, q * .4); } }, { shadow: false }); g.visible = false; return g; });
     }
 
-    const need = F => Math.min(5, 3 + Math.floor((F.players() - 1) / 2)) - (F.S.weight ? 1 : 0);
-    const claws = F => 2 + Math.floor((F.players() - 1) / 2);
-    const phaseOf = F => F.S.pips >= 3 ? 1 : F.S.pips === 2 ? 2 : 3;
-    const PLAN = [null, ['dew', 'whip', 'dew', 'swarm'], ['swarm', 'stomp', 'dew', 'whip'], ['rain', 'swarm', 'stomp', 'whip', 'dew']];
+    const need = F => Math.min(6, 4 + Math.floor((F.players() - 1) / 2)) - (F.S.weight ? 1 : 0);
+    const claws = F => 3 + Math.floor((F.players() - 1) / 2);
+    const phaseOf = F => F.S.pips >= 4 ? 1 : F.S.pips >= 2 ? 2 : 3;
+    const PLAN = [null, ['spit', 'whip', 'swarm', 'spit', 'stomp'], ['swarm', 'stomp', 'spit', 'whip'], ['spit', 'swarm', 'stomp', 'whip', 'swarm']];
+    // once the leaf is torn the halves see-saw: level for a while (cross now), then one up and one down
+    const tilt = t => { const u = t % 8; return (t % 16 < 8 ? 1 : -1) * (u < 2.8 ? 0 : u < 3.8 ? ease(u - 2.8) : u < 7 ? 1 : 1 - ease(u - 7)); };
+    const floorAt = (F, x) => {
+      if (F.dead || phaseOf(F) < 2 || Math.abs(x) <= SEAM) return 0;
+      return Math.sign(x) * tilt(F.S.t) * TILT * ease((F.since('torn', true) - 2.4) / 2);
+    };
     // where she is: dragged along the chain, then hanging off the edge (st 1), then clambering back (st 2)
     function where(S) {
       const s = S.side, grip = [s * (EDGE + 1.6), -4.1, -3.4];
@@ -999,62 +1154,85 @@ export function createBossesA(ctx) {
       const v = 1 - u;
       return [v * v * a[0] + 2 * v * u * m[0] + u * u * c[0], 0, v * v * a[2] + 2 * v * u * m[2] + u * u * c[2]];
     }
-    const SPOTS = S => { const R = seeded(S.seq + 5), pts = [[S.ax, S.az], [S.bx, S.bz]]; for (let k = 0; k < 40 && pts.length < 5; k++) { const x = clamp(S.ax + (R() - .5) * 12, -8, 8), z = clamp(S.az + (R() - .5) * 11, -3, 9); if (pts.every(p => hyp(p[0] - x, p[1] - z) > 3.4)) pts.push([x, z]); } return pts; };
+    // three honey jets fanned from her mouth; each leaves a slick where it ends
+    const jets = F => {
+      const p = where(F.S), ox = p[0], oz = p[2] + 1.4, d = angle(F.S.ax - ox, F.S.az - oz), far = clamp(hyp(F.S.ax - ox, F.S.az - oz), 5, 13);
+      return [-.5, 0, .5].map(a => ({ ox, oz, d: d + a, len: far, x: ox + Math.sin(d + a) * far, z: oz + Math.cos(d + a) * far }));
+    };
     const LANES = S => { const s = S.seq % 2 ? 1 : -1; return [s * -5.6, s * .2, s * 5.8]; };
 
     const moves = {
-      dew: { dur: 3.8, at: F => SPOTS(F.S).map(([x, z], k) => [.3 + k * .32, { x: r1(x), z: r1(z), r: 1.7, time: 1.35, color: '#ffd23d', dmg: 11, knock: 6 }]) },
-      whip: { dur: 3.6, at: F => [[F.S.ax, F.S.az], [F.S.bx, F.S.bz]].map(([x, z], k) => { const p = where(F.S); return [.4 + k * .9, { x: r1(p[0]), z: r1(p[2] + 1), dir: r2(angle(x - p[0], z - p[2] - 1)), len: 17, width: 2.2, time: 1.2, color: '#c8ff5a', dmg: 13, knock: 11 }]; }) },
-      swarm: { dur: 4.4, at: F => LANES(F.S).map((x, k) => [.3 + k * .7, { x, z: -8.5, dir: 0, len: 19, width: 2.6, time: 1.35, color: '#7aff5a', dmg: 12, knock: 8 }]) },
-      stomp: { dur: 3.6, at: F => { const p = where(F.S), o = { x: r1(p[0]), z: r1(p[2]), color: '#c8a0ff', fx: 'wave', dmg: 11, knock: 10 }; return [[.3, { ...o, r: 8, width: 4.4, time: 1.2 }], [1.2, { ...o, r: 13.5, width: 9.6, time: 1.1 }]]; } },
-      rain: { dur: 4, at: F => [...SPOTS(F.S), [-F.S.ax * .6, F.S.az]].map(([x, z], k) => [.2 + k * .26, { x: r1(x), z: r1(z), r: 1.6, time: 1.2, color: '#8ae8ff', dmg: 12, knock: 8 }]) }
+      spit: { dur: 5.4, at: F => jets(F).map((j, k) => [.2 + k * .22, { x: r1(j.ox), z: r1(j.oz), dir: r2(j.d), len: r1(j.len + .8), width: 1.7, time: 1.1, color: '#ffd23d', dmg: 13, knock: 6, tag: ['butter', 3] }]) },
+      whip: { dur: 3.6, at: F => [[F.S.ax, F.S.az], [F.S.bx, F.S.bz]].map(([x, z], k) => { const p = where(F.S); return [.4 + k * .75, { x: r1(p[0]), z: r1(p[2] + 1), dir: r2(angle(x - p[0], z - p[2] - 1)), len: 17, width: 2.4, time: 1.1, color: '#c8ff5a', dmg: 17, knock: 11 }]; }) },
+      swarm: { dur: 4.4, at: F => LANES(F.S).map((x, k) => [.3 + k * .6, { x, z: -8.5, dir: 0, len: 19, width: 2.8, time: 1.25, color: '#7aff5a', dmg: 15, knock: 8 }]) },
+      stomp: { dur: 3.6, at: F => { const p = where(F.S), o = { x: r1(p[0]), z: r1(p[2]), color: '#c8a0ff', fx: 'wave', dmg: 14, knock: 10 }; return [[.3, { ...o, r: 8, width: 4.4, time: 1.15 }], [1.1, { ...o, r: 13.5, width: 9.6, time: 1.05 }], ...(phaseOf(F) > 1 ? [[1.9, { ...o, r: 6, width: 2, time: 1 }]] : [])]; } }
     };
 
     function host(F, dt) {
       const S = F.S, ph = phaseOf(F), alive = F.alive();
       // weight on the side leaf the chain hangs toward helps the pull
-      S.weight = alive.some(q => q.x * S.side > 11) ? 1 : 0;
+      S.weight = ph === 1 && alive.some(q => q.x * S.side > 11) ? 1 : 0;
       if (S.st === 0) {
+        // leave the chain alone and an aphid climbs back up
+        S.stT += dt;
+        if (S.stT > 11 && S.fallen > 0 && S.fallen < need(F)) { S.fallen--; S.stT = 0; }
         const p = where(S);
         S.drag += (Math.min(1, S.fallen / Math.max(1, need(F))) - S.drag) * Math.min(1, dt * 3);
         if (S.fallen < need(F)) {
           S.wait -= dt;
           const b = bead(S, S.fallen, p);
-          if (S.wait <= 0 && F.struck(b[0], 0, b[2], .7, 1.7).length) { S.fallen++; S.wait = .9; }
+          const up = floorAt(F, b[0]);                // she must be bonked from her own half
+          if (S.wait <= 0 && F.struck(b[0], up, b[2], .7, 1.7).some(q => Math.abs((q.y ?? up) - up) < .7)) { S.fallen++; S.wait = .9; S.stT = 0; }
         } else { S.st = 1; S.stT = 0; S.claw = 0; S.mv = 0; S.gap = -.6; }
       } else if (S.st === 1) {
         S.stT += dt;
         if (F.hits) { S.claw++; if (S.claw >= claws(F)) { F.pip(1); if (S.pips > 0) { S.st = 2; S.stT = 0; climb(F); } else S.stT = 1; } }
-        if (S.stT > 8 && S.st === 1 && S.pips > 0) { S.st = 2; S.stT = 0; S.fallen = 2; climb(F); }
+        if (S.stT > 6.5 && S.st === 1 && S.pips > 0) { S.st = 2; S.stT = 0; S.fallen = 2; climb(F); }
       } else {
         S.stT += dt;
-        if (S.stT > 1.5) { S.st = 0; if (S.claw >= claws(F)) { S.side = -S.side; S.fallen = 0; } S.drag = S.fallen / need(F); S.wait = .6; }
+        if (S.stT > 1.5) { S.st = 0; S.stT = 0; if (S.claw >= claws(F)) { S.side = -S.side; S.fallen = 0; } S.drag = S.fallen / need(F); S.wait = .6; }
       }
       if (S.st === 0 && !S.mv) {
         S.gap += dt;
-        if (S.gap > (ph === 3 ? .7 : 1.3) && alive.length) {
+        if (F.was !== ph) { if (F.was) S.gap = -3.4; F.was = ph; }
+        if (S.gap > [0, .8, .55, .35][ph] && alive.length) {
           const key = PLAN[ph][S.turn % PLAN[ph].length]; S.turn++; S.gap = 0;
           const p = alive[S.seq % alive.length], q = alive[(S.seq + 1) % alive.length];
           F.start(key, { ax: r1(clamp(p.x, -8, 8)), az: r1(clamp(p.z, -3, 9)), bx: r1(q === p ? -p.x * .5 + 2 : clamp(q.x, -8, 8)), bz: r1(q === p ? (p.z > 3 ? p.z - 4 : p.z + 4) : clamp(q.z, -3, 9)) });
         }
       }
     }
-    function climb(F) { F.warn({ x: HOME[0], z: HOME[1], r: 5, time: 1.4, color: '#c8ff5a', fx: 'boom', dmg: 12, knock: 14 }); }
+    function climb(F) { F.warn({ x: HOME[0], z: HOME[1], r: 5.4, time: 1.3, color: '#c8ff5a', fx: 'boom', dmg: 15, knock: 14 }); }
 
-    const weak = F => F.S.st === 1 && F.S.stT > .8 ? { x: F.S.side * 8.4, y: 0, z: -3.3, r: 1.5, height: 2 } : null;
+    const weak = F => F.S.st === 1 && F.S.stT > .8 ? { x: F.S.side * 8.4, y: floorAt(F, F.S.side * 8.4), z: -3.3, r: 1.5, height: 2 } : null;
 
     function view(F, dt) {
       const S = F.S, P = F.P, t = S.t, mv = F.move(), mt = S.mt, ph = phaseOf(F), intro = F.b.intro, dead = F.dead;
       const at = where(S), s = S.side || 1;
       const rise = intro > 0 ? 1 - ease((3.4 - intro) / 2.4) : 0;
       let [x, y, z] = at, lean = 0, roll = 0, sc = 1;
-      y += rise * 14 + Math.sin(t * 2.1) * .09;
+      y += rise * 14 + Math.sin(t * 2.1) * .09 + floorAt(F, x);
+      // the leaf itself: whole at first, then torn into two halves on a midrib
+      const torn = ph > 1 && !dead, age = F.since('torn', torn), gone = torn && age > 2.4;
+      F.floor('leaf', { on: !gone });
+      for (const id of ['br0', 'br1', 'sl0', 'sl1']) F.floor(id, { on: !torn });
+      const split = gone || (dead > 0 && phaseOf(F) > 1);
+      F.floor('stem', { on: split && !dead });
+      P.halves.forEach((g, i) => {
+        const s = i ? 1 : -1, hy = dead ? -.02 : floorAt(F, s * 5) - .02;
+        F.floor('h' + i, { on: split, y: r2(hy) });
+        g.visible = split && !dead; g.position.y = hy;
+      });
+      P.stem.visible = split && !dead;
+      P.leafArt.visible = !torn || age < 3.6;
+      P.leafArt.position.y = torn && age > 2.4 ? -((age - 2.4) ** 2) * 9 : torn ? Math.sin(t * 40) * .05 : 0;
+      if (torn && F.changed('rip', gone) && gone) { F.shake(.9); F.tone(300, 40, 1.2, 'sawtooth', .2); for (let k = 0; k < 9; k++) F.emit(0, .2, -7 + k * 2, ['#c8ff5a', '#3f9250', '#ffffff'], { n: 14, speed: 6, up: 6, life: 1, size: .2 }); }
       const hang = S.st === 1 ? ease(S.stT / .8) : 0;
       roll = -s * hang * .5 + Math.sin(t * 9) * .06 * hang;
       if (S.st === 0 && S.drag > .02) roll = -s * S.drag * .1 + Math.sin(t * 17) * .02 * S.drag;
       if (mv === 'stomp' && !dead) { y += Math.max(0, Math.sin(clamp(mt / 1, 0, 1) * Math.PI)) * 2.4; lean = bump(mt, .9, 1.6, .2) * .18; }
       if (mv === 'whip' && !dead) lean = -bump(mt, .2, 1.6, .5) * .14 + bump(mt, 1.5, 2.6, .2) * .2;
-      if (mv === 'dew' && !dead) lean = -bump(mt, .1, 2.6, .4) * .16;
+      if (mv === 'spit' && !dead) lean = -bump(mt, .1, 2.6, .4) * .16;
       if (dead) {
         const k = dead;
         if (k < 1.4) { x = s * (EDGE + 1.6) + Math.sin(k * 30) * .15; y = -4.1 - ramp(k, .8, 1.4) * .4; z = -3.4; roll = -s * (.5 + Math.sin(k * 25) * .12); }
@@ -1064,7 +1242,7 @@ export function createBossesA(ctx) {
       const face = S.st === 1 || dead ? -s * 1.25 : F.me() ? clamp(angle(F.me().x - x, F.me().z - z), -.7, .7) : 0;
       P.face = lerp(P.face ?? 0, face, Math.min(1, dt * 4));
       P.body.position.set(x, y, z); P.body.rotation.set(lean, P.face, roll, 'YXZ'); P.body.scale.setScalar(sc);
-      P.abdomen.scale.setScalar(1 + Math.sin(t * 2.6) * .025 + (mv === 'dew' ? bump(mt, 0, 2.4, .4) * .12 : 0));
+      P.abdomen.scale.setScalar(1 + Math.sin(t * 2.6) * .025 + (mv === 'spit' ? bump(mt, 0, 2.4, .4) * .12 : 0));
       P.head.rotation.set(Math.sin(t * 1.4) * .06 - lean * .6 + hang * -.2, Math.sin(t * .8) * .18 * (1 - hang), Math.sin(t * 1.1) * .05);
       P.mouth.scale.y = 1 + (hang || dead ? 1.4 : mv === 'stomp' ? 1 : 0);
       P.antennae.forEach(a => a.joints.forEach((j, i) => {
@@ -1080,7 +1258,7 @@ export function createBossesA(ctx) {
         foot[1] = y + Math.max(0, Math.sin(t * 2.4 + g.k * 2 + g.q)) * .12;
         if (S.st === 1 || (dead && dead < 1.4)) {
           // front legs cling to the rim, the rest kick in thin air
-          if (g.k === 0) foot = [s * (EDGE - .9), .2, -3.4 + g.q * 1.3];
+          if (g.k === 0) foot = [s * (EDGE - .9), .2 + floorAt(F, s * 9), -3.4 + g.q * 1.3];
           else foot = [x + s * (.6 + Math.sin(t * 11 + g.k + g.q) * .7), y - .4 + Math.cos(t * 9 + g.k * 2) * .6, z + g.q * 1.8 - g.k * .5];
         } else if (dead || S.st === 2 || rise) foot = [foot[0] + Math.sin(t * 13 + g.k) * .4, y - .2 + Math.cos(t * 11 + g.k + g.q) * .5, foot[2]];
         const knee = [(hip[0] + foot[0]) / 2 + g.q * .5 * cy, Math.max(hip[1], foot[1]) + 1.1, (hip[2] + foot[2]) / 2 - g.q * .5 * sy];
@@ -1100,12 +1278,13 @@ export function createBossesA(ctx) {
       P.fallAt ??= [];
       P.bugs.forEach((g, i) => {
         const home = bead(S, i, S.st === 0 ? at : [HOME[0], 0, HOME[1]]);
-        let pos = [home[0], Math.abs(Math.sin(t * 3 + i * 1.3)) * .06 + rise * 14, home[2]], yaw = angle(-s, -.3) + Math.sin(t * 2 + i) * .15, roll2 = 0;
+        const flat = floorAt(F, home[0]);
+        let pos = [home[0], Math.abs(Math.sin(t * 3 + i * 1.3)) * .06 + rise * 14 + flat, home[2]], yaw = angle(-s, -.3) + Math.sin(t * 2 + i) * .15, roll2 = 0;
         const down = i < fallen;
         if (down) {
           P.fallAt[i] ??= t;
           const k = ease((t - P.fallAt[i]) / .55), n = i;
-          const hangAt = [s * (EDGE + .55 + Math.sin(t * 2 + i) * .18), -.9 - n * .85 - (S.st === 1 ? .4 : 0), -1.3 + n * .16 + Math.cos(t * 1.7 + i) * .14];
+          const hangAt = [s * (EDGE + .55 + Math.sin(t * 2 + i) * .18), floorAt(F, s * 9) - .9 - n * .85 - (S.st === 1 ? .4 : 0), -1.3 + n * .16 + Math.cos(t * 1.7 + i) * .14];
           pos = [lerp(pos[0], hangAt[0], k), lerp(pos[1], hangAt[1], k) + Math.sin(k * Math.PI) * 2.2, lerp(pos[2], hangAt[2], k)];
           roll2 = k * (2.6 * s + Math.sin(t * 6 + i) * .3);
           if (dead > 1.4) { const u = dead - 1.4; pos = [pos[0] + s * u * (1 + i * .5), pos[1] - u * u * (2.4 + (i % 3)), pos[2] + Math.sin(i * 2) * u * 2]; roll2 += u * 5; }
@@ -1124,8 +1303,9 @@ export function createBossesA(ctx) {
       const next = !dead && S.st === 0 && intro <= 0 && S.fallen < need(F) ? bead(S, S.fallen, at) : null;
       P.glow.visible = P.arrow.visible = !!next;
       if (next) {
-        P.glow.position.set(next[0], .08, next[2]); P.glow.scale.setScalar(1.05 + Math.sin(t * 8) * .1); P.arrow.position.set(next[0], 2.5 + Math.abs(Math.sin(t * 5)) * .35, next[2]); P.arrow.rotation.y = t * 3;
-        if (Math.random() < dt * 8) F.emit(next[0], .7, next[2], ['#fff27a', '#ffffff'], { n: 1, speed: 1, up: 2, life: .5, size: .1 });
+        const up = floorAt(F, next[0]);
+        P.glow.position.set(next[0], .08 + up, next[2]); P.glow.scale.setScalar(1.05 + Math.sin(t * 8) * .1); P.arrow.position.set(next[0], 2.5 + up + Math.abs(Math.sin(t * 5)) * .35, next[2]); P.arrow.rotation.y = t * 3;
+        if (Math.random() < dt * 8) F.emit(next[0], .7 + up, next[2], ['#fff27a', '#ffffff'], { n: 1, speed: 1, up: 2, life: .5, size: .1 });
       }
       if (F.changed('fallen', S.fallen) && S.fallen > 0 && !dead) {
         const b = bead(S, S.fallen - 1, at);
@@ -1135,42 +1315,39 @@ export function createBossesA(ctx) {
         if (S.st === 1) { F.say('Aphid Empress', 'Unhand my people! I am... slipping! EEEK!', '#c8ff5a'); F.tone(900, 200, .9, 'sawtooth', .16); F.shake(.5); ctx.callout?.('BONK HER CLAWS!'); F.ring(s * 8.6, .2, -3.3, '#fff27a', 4, .5); }
         if (S.st === 2) { F.tone(200, 800, .7, 'square', .12); F.say('Aphid Empress', S.pips <= 2 ? 'Back! I always come back!' : 'Rude! RUDE! That is my leaf!', '#c8ff5a'); }
       }
-      P.claws.forEach((g, i) => { const q = i ? 1 : -1; g.visible = (S.st === 1 && S.stT > .5) || (dead && dead < 1.4); g.position.set(s * (EDGE - .75), 0, -3.4 + q * 1.3); g.rotation.y = s > 0 ? 0 : Math.PI; g.scale.setScalar(F.weakOpen ? 1 + Math.sin(t * 12) * .06 : 1); });
-      // honeydew
-      const spots = mv === 'dew' && !dead ? SPOTS(S) : null;
+      P.claws.forEach((g, i) => { const q = i ? 1 : -1; g.visible = (S.st === 1 && S.stT > .5) || (dead && dead < 1.4); g.position.set(s * (EDGE - .75), floorAt(F, s * 9), -3.4 + q * 1.3); g.rotation.y = s > 0 ? 0 : Math.PI; g.scale.setScalar(F.weakOpen ? 1 + Math.sin(t * 12) * .06 : 1); });
+      // honey jets race along the floor and leave a slick that trips you up
+      const list = mv === 'spit' && !dead ? jets(F) : null;
       P.globs.forEach((g, k) => {
         const pd = P.puddles[k]; g.visible = false;
-        if (!spots || k >= spots.length) { pd.visible = false; return; }
-        const launch = .3 + k * .32, u = (mt - launch) / 1.35, [px, pz] = spots[k];
-        pd.visible = u >= 1; if (pd.visible) { pd.position.set(px, .0, pz); pd.scale.setScalar(Math.max(.01, 1 - ramp(mt, 3.2, 3.8))); }
-        if (u > 0 && u < 1) { const from = local(0, 4, -2); g.visible = true; g.position.set(lerp(from[0], px, u), lerp(from[1], .3, u) + Math.sin(u * Math.PI) * 4.5, lerp(from[2], pz, u)); g.scale.set(1, 1 + Math.sin(u * 14) * .15, 1); }
-        if (u >= 1 && u < 1.1 && F.changed('glob' + k, S.seq)) { F.emit(px, .3, pz, ['#ffd23d', '#fff0a0'], { n: 22, speed: 5, up: 3, life: .6, size: .18 }); F.tone(220, 90, .15, 'square', .09); }
-      });
-      const rain = mv === 'rain' && !dead ? [...SPOTS(S), [-S.ax * .6, S.az]] : null;
-      P.dew.forEach((g, k) => {
-        g.visible = false; if (!rain || k >= rain.length) return;
-        const hit = .2 + k * .26 + 1.2, u = 1 - (hit - mt) / 1.2;
-        if (u > 0 && u < 1) { g.visible = true; g.position.set(rain[k][0], .4 + (1 - u * u) * 14, rain[k][1]); }
-        if (u >= 1 && u < 1.12 && F.changed('dew' + k, S.seq)) { F.emit(rain[k][0], .3, rain[k][1], ['#d8f8ff', '#8ae8ff'], { n: 26, speed: 7, up: 4, life: .6, size: .16 }); F.tone(1200, 300, .12, 'sine', .1); }
+        if (!list || k >= list.length) { pd.visible = false; return; }
+        const j = list[k], launch = .2 + k * .22 + 1.1, u = (mt - launch) / .35;
+        pd.visible = u >= 1;
+        if (pd.visible) {
+          const up = floorAt(F, j.x); pd.position.set(j.x, up, j.z); pd.scale.setScalar(Math.max(.01, 1.25 * (1 - ramp(mt, 4.6, 5.3))));
+          if (mt < 4.6) F.touch('slick' + S.seq + ':' + k, q => hyp(q.x - j.x, q.z - j.z) < 1.3 && Math.abs(q.y - up) < .6, { status: ['butter', 3], dmg: 6, from: [j.x, j.z], knock: 3 });
+        }
+        if (u > 0 && u < 1) { g.visible = true; const x2 = lerp(j.ox, j.x, u), z2 = lerp(j.oz, j.z, u); g.position.set(x2, floorAt(F, x2) + .45, z2); g.scale.set(1, .7, 1.8); g.rotation.y = j.d; }
+        if (u >= 1 && u < 1.4 && F.changed('glob' + k, S.seq)) { F.emit(j.x, .3, j.z, ['#ffd23d', '#fff0a0'], { n: 22, speed: 5, up: 3, life: .6, size: .18 }); F.tone(220, 90, .15, 'square', .09); }
       });
       const lanes = mv === 'swarm' && !dead ? LANES(S) : null;
       P.runners.forEach((g, i) => {
         const k = i % 3, n = Math.floor(i / 3); g.visible = false; if (!lanes) return;
         const go = .3 + k * .7 + 1.2, u = (mt - go - n * .16) / .9;
         if (u < 0 || u > 1) return;
-        g.visible = true; g.position.set(lanes[k] + Math.sin(u * 20 + i) * .4, Math.abs(Math.sin(u * 26 + i)) * .5, lerp(-8.5, 10.4, u)); g.rotation.set(u * 22, 0, 0);
+        g.visible = true; g.position.set(lanes[k] + Math.sin(u * 20 + i) * .4, floorAt(F, lanes[k]) + Math.abs(Math.sin(u * 26 + i)) * .5, lerp(-8.5, 10.4, u)); g.rotation.set(u * 22, 0, 0);
       });
       if (mv === 'swarm' && F.changed('swarmSay', S.seq) && !dead) { F.say('Aphid Empress', 'Roll, my darlings! ROLL!', '#c8ff5a'); F.tone(300, 600, .5, 'square', .1); }
       if (mv === 'stomp' && !dead && mt > 1 && F.changed('stompFx', S.seq)) { F.shake(.6); F.tone(90, 40, .7, 'sawtooth', .2); F.emit(x, .3, z, ['#e8ffc8', '#8ed050'], { n: 50, speed: 9, up: 3, life: .8, size: .2 }); }
       // the leaf tips toward a weighted side leaf, and in the last stretch it flaps
-      const heavy = F.alive().some(q => q.x < -11) ? -1 : F.alive().some(q => q.x > 11) ? 1 : 0;
+      const heavy = ph > 1 ? 0 : F.alive().some(q => q.x < -11) ? -1 : F.alive().some(q => q.x > 11) ? 1 : 0;
       if (!dead && intro <= 0) {
         const me = F.me();
         if (heavy && me && Math.abs(me.x) < 9) { ctx.push?.(heavy * .7, 0); if (Math.random() < dt * 12) F.emit(rand(-8, 8), .2, rand(-4, 9), ['#d8f8ff'], { n: 1, speed: .2, up: .3, g: 0, life: .5, size: .12 }); }
         if (ph === 3 && mv === 'stomp') ctx.push?.(Math.sin(mt * 4) * 1.4, 0);
       }
       if (F.changed('ph', ph) && !dead) {
-        if (ph === 2) { F.say('Aphid Empress', 'Guards! Shake the leaf! Shake it ALL!', '#c8ff5a'); F.shake(.5); }
+        if (ph === 2) { F.say('Aphid Empress', 'Guards! Shake the leaf! TEAR IT IN TWO!', '#c8ff5a'); ctx.banner?.('THE LEAF TEARS', 'Cross the midrib when the halves are level', '#c8ff5a'); F.shake(.7); }
         if (ph === 3) { F.say('Aphid Empress', 'If I cannot have this leaf, nobody stands still on it!', '#ff9a7a'); F.tone(70, 40, 1.6, 'sawtooth', .2); F.shake(.7); }
       }
       if (intro <= 2.4 && F.changed('hello', intro <= 2.4)) F.say('Aphid Empress', 'Kneel! You are standing on MY salad!', '#c8ff5a');
@@ -1195,16 +1372,16 @@ export function createBossesA(ctx) {
       const S = F.S;
       if (S.st === 1) return 'She is hanging on! Bonk her claws! ' + S.claw + '/' + claws(F);
       if (S.st === 2) return 'Stand back!';
-      return 'Bonk the glowing aphid ' + S.fallen + '/' + need(F) + (S.weight ? ' (heavy!)' : '  Side leaf = weight');
+      return 'Bonk the glowing aphid ' + S.fallen + '/' + need(F) + (phaseOf(F) > 1 ? '  Cross when level' : S.weight ? ' (heavy!)' : '  Side leaf = weight');
     }
 
     return boss({
-      name: 'The Aphid Empress', title: 'Tyrant of the Third Leaf', color: '#9dff5a', radius: 2.4, height: 5, pips: 4,
+      name: 'The Aphid Empress', title: 'Tyrant of the Third Leaf', color: '#9dff5a', radius: 2.4, height: 5, pips: 5,
       at: [HOME[0], 0, HOME[1]], keys: ['side', 'fallen', 'drag', 'st', 'stT', 'claw', 'turn', 'ax', 'az', 'bx', 'bz', 'weight'],
       map, moves, build, host, view, death, weak, hud,
       init(F) { Object.assign(F.S, { side: 1, wait: 1, gap: 0 }); },
-      cheer: ['SHE IS LOSING GRIP!', 'THE LEAF SHAKES!', 'ONE MORE TUMBLE!'], finish: 'OVER THE EDGE!',
-      pipAt: F => [F.P.body.position.x * .7, 7.6, Math.min(-3, F.P.body.position.z)],
+      cheer: ['SHE IS LOSING GRIP!', 'THE LEAF SHAKES!', 'HER CROWN SLIPS!', 'ONE MORE TUMBLE!'], finish: 'OVER THE EDGE!',
+      pipAt: F => [F.P.body.position.x * .7, 7.8, Math.min(-3, F.P.body.position.z)],
       cam: { dist: 13.5, pitch: .56, lift: 2 },
       shot: { near: 12, far: 22, look: () => [0, 2.5, -4] }
     });
@@ -1215,6 +1392,8 @@ export function createBossesA(ctx) {
      ===================================================================== */
   const mantis = (() => {
     const SLOTS = [[-7.3, 1], [-4.6, -4.8], [4.6, -4.8], [7.3, 1], [6.6, 8]], MZ = -11.6, PY = 1.6;
+    // the middle of the stage is five giant piano keys, KW wide, inside a ring r HOLE from (0, 2)
+    const KW = 2.08, HOLE = 5.2, keyX = i => (i - 2) * KW, keyD = i => 2 * Math.sqrt(HOLE * HOLE - Math.max(0, Math.abs(keyX(i)) - KW / 2) ** 2) + .5;
     // name, colour, note
     const INST = [['drum', '#ff4d5a', 147], ['harp', '#ffd23d', 392], ['horn', '#3ad8ff', 233], ['cymbals', '#c87aff', 587], ['bell', '#4ae07a', 311]];
     const LEAF = '#8ad83a', LEAF_D = '#56a832', LEAF_L = '#d0f870', COAT = '#1c1636', COAT_L = '#342a5a', SILK = '#e0305a', BRASS = '#e8b040', BRASS_D = '#a87020';
@@ -1226,16 +1405,15 @@ export function createBossesA(ctx) {
         floorY: -14,
         palette: { top: '#6a3450', side: '#46223a', under: '#301830', trim: '#ffc860', pattern: 'wood' },
         pieces: [
-          { k: 'disc', x: 0, y: 0, z: 2, r: 11.4, thick: 1 },
+          { k: 'disc', x: 0, y: 0, z: 2, r: 11.4, r0: HOLE, thick: 1 },
+          ...[0, 1, 2, 3, 4].map(i => ({ k: 'deck', id: 'k' + i, x: keyX(i), y: -.015, z: 2, w: KW - .02, d: keyD(i), thick: .9, hide: true, dynamic: true })),
           { k: 'block', x: 0, z: MZ, w: 6.4, d: 3.6, y0: -6, y1: PY, hide: true },
           ...SLOTS.map(([x, z], k) => ({ k: 'column', id: 'i' + k, x, z, r: 1.05, y0: -.4, y1: 2, hide: true, dynamic: true }))
         ],
-        start: [0, 0, 5], checkpoints: [[0, 0, 5]], marks: { start: [0, 0, 5], boss: [0, PY, MZ] }, zones: [],
+        start: [0, 0, 10], checkpoints: [[0, 0, 10], [-8.6, 0, 2], [8.6, 0, 2]], marks: { start: [0, 0, 10], boss: [0, PY, MZ] }, zones: [],
         art(a) {
-          // the stage: a stave of five gold lines curving round, and a sunburst at its heart
-          for (const [r, n] of [[2.6, 30], [4.2, 44], [5.8, 60], [9.4, 92], [10.7, 104]]) ringBoxes(n, r, (x, z, t) => a.box(x, .006 + (r % 1) * .006, 2 + z, TAU * r / n * .92, .012, r > 9 ? .16 : .09, r > 9 ? '#ffc860' : '#c89850', 'metal', 0, t, 0));
-          for (let i = 0; i < 16; i++) { const t = i / 16 * TAU; a.box(Math.sin(t) * 1.05, .019 + (i % 2) * .002, 2 + Math.cos(t) * 1.05, .2, .012, i % 2 ? 1.3 : 2, '#ffc860', 'metal', 0, t, 0); }
-          a.box(0, .024, 2, .8, .012, .8, '#e0305a', 'cloth', 0, .785, 0);
+          // the stage: gold stave lines round the rim; the middle belongs to the keys
+          for (const [r, n] of [[5.7, 58], [9.4, 92], [10.7, 104]]) ringBoxes(n, r, (x, z, t) => a.box(x, .006 + (r % 1) * .006, 2 + z, TAU * r / n * .92, .012, r > 9 ? .16 : .09, r > 9 ? '#ffc860' : '#c89850', 'metal', 0, t, 0));
           // a drum-like skirt under the stage with footlights
           ringBoxes(52, 11.2, (x, z, t, i) => { a.box(x, -2.4, 2 + z, 1.36, 2.8, .4, i % 2 ? '#8a2448' : '#a83058', 'cloth', 0, t, 0); a.box(x, -3.95, 2 + z, .9, .4, .5, '#ffc860', 'metal', 0, t, 0); a.glow(x * 1.025, -1.15, 2 + z * 1.025, .34, .3, .2, i % 2 ? '#fff0c0' : '#ffc860', 0, t, 0); });
           for (let i = 0; i < 6; i++) a.box(0, -4.6 - i * 1.5, 2, 15 - i * 2.2, 1.5, 15 - i * 2.2, i % 2 ? '#3a1c3e' : '#4a2448', 'stone', 0, i * .4, 0);
@@ -1317,6 +1495,19 @@ export function createBossesA(ctx) {
 
     function build(F) {
       const P = F.P = {};
+      P.keys = [0, 1, 2, 3, 4].map(i => {
+        const d = keyD(i), g = group(F.root, keyX(i), 0, 2);
+        model(g, (b, l) => {
+          b.box(0, -.47, 0, KW - .1, .9, d - .1, i % 2 ? '#e8dcc8' : '#f8f0e0', 'bone');
+          b.box(0, -1.1, 0, KW - .5, .4, d - 1, '#3a1c3e', 'wood');
+          for (const s of [-1, 1]) b.box(s * (KW / 2 - .09), -.02, 0, .08, .04, d - .1, '#1c1636', 'metal');
+          b.box(0, -.008, -d / 2 + .5, KW - .4, .02, .3, '#c89850', 'metal'); b.box(0, -.008, d / 2 - .5, KW - .4, .02, .3, '#c89850', 'metal');
+          if (i < 4) b.box(KW / 2 - .06, .02, -d / 4, .7, .06, d * .34, '#241a34', 'wood');
+          l.box(0, .012, d / 2 - 1.2, .4, .02, .4, INST[i][1], 'plain', 0, .785);
+        });
+        const lamp = F.mesh(g, F.geo.box, F.soft('#ff5a8a', .35), 0, .07, 0); lamp.scale.set(KW - .3, .03, d - .3); lamp.visible = false;
+        return { g, lamp };
+      });
       P.inst = INST.map((_, k) => {
         const g = instrument(F, k), mark = icon(F, k), ring = F.cue(INST[k][1], 1.55), beam = F.mesh(F.root, F.geo.box, F.soft(INST[k][1], .22));
         mark.visible = beam.visible = false;
@@ -1376,16 +1567,25 @@ export function createBossesA(ctx) {
       model(P.baton, (b, l) => { b.box(0, 0, -.3, .26, .26, .8, '#5a2a1a', 'wood'); l.box(0, 0, 1.7, .11, .11, 3.4, '#fff8ee'); l.box(0, 0, 3.55, .42, .42, .42, '#fff27a', 'plain', .785, 0, .785); l.box(0, 0, 3.55, .7, .16, .16, '#fff27a'); l.box(0, 0, 3.55, .16, .7, .16, '#fff27a'); }, { shadow: false });
       P.halo = F.mesh(P.baton, F.geo.disc, F.soft('#fff27a', .3), 0, 0, 3.55); P.halo.scale.setScalar(.8);
       // the score over her head: one gem per note of the phrase
-      P.gems = Array.from({ length: 5 }, () => ({ hue: -1, views: [...INST.map(([, c]) => model(F.root, (b, l) => { l.box(0, 0, 0, .66, .66, .24, c, 'plain', 0, 0, .785); b.box(0, 0, -.14, .9, .9, .14, '#20142c', 'metal', 0, 0, .785); }, { shadow: false })), model(F.root, (b, l) => { l.box(0, 0, -.1, .92, .92, .12, '#fff0c0', 'plain', 0, 0, .785); b.box(0, 0, 0, .66, .66, .12, '#2a1c40', 'metal', 0, 0, .785); l.box(0, 0, .09, .18, .18, .04, '#c8b8ff', 'plain', 0, 0, .785); }, { shadow: false })] }));
+      P.gems = Array.from({ length: 6 }, () => ({ hue: -1, views: [...INST.map(([, c]) => model(F.root, (b, l) => { l.box(0, 0, 0, .66, .66, .24, c, 'plain', 0, 0, .785); b.box(0, 0, -.14, .9, .9, .14, '#20142c', 'metal', 0, 0, .785); }, { shadow: false })), model(F.root, (b, l) => { l.box(0, 0, -.1, .92, .92, .12, '#fff0c0', 'plain', 0, 0, .785); b.box(0, 0, 0, .66, .66, .12, '#2a1c40', 'metal', 0, 0, .785); l.box(0, 0, .09, .18, .18, .04, '#c8b8ff', 'plain', 0, 0, .785); }, { shadow: false })] }));
       // footlights that keep the beat
       P.lamps = [0, 1].map(odd => model(F.root, (b, l) => ringBoxes(28, 11.15, (x, z, a, i) => { if (i % 2 === odd) l.box(x, .06, z + 2, .42, .12, .2, odd ? '#fff0c0' : '#ff9ad0', 'plain', 0, a); }), { shadow: false }));
       P.roses = Array.from({ length: 26 }, () => { const g = model(F.root, (b, l) => { b.box(0, 0, 0, .1, .1, .7, '#3a8a3a'); l.box(0, 0, .42, .3, .3, .3, SILK, 'plain', .785, .785); l.box(0, 0, .42, .36, .14, .14, '#ff6a8a'); }, { shadow: false }); g.visible = false; return g; });
     }
 
     const phaseOf = F => F.S.pips >= 4 ? 1 : F.S.pips >= 2 ? 2 : 3;
-    const BEAT = [0, .82, .7, .62], LEN = [0, 3, 4, 5];
-    const hitsNeed = F => 2 + Math.floor((F.players() - 1) / 2);
+    const BEAT = [0, .74, .64, .56], LEN = [0, 4, 4, 5];
+    const hitsNeed = F => 3 + Math.floor((F.players() - 1) / 2);
     const slot = (S, k) => SLOTS[S.pips <= 1 ? (k + S.rot) % 5 : k];
+    // the keyboard plays itself: in each bar some keys glow, then strike down (and later some also rise)
+    function keyBar(F) {
+      const ph = phaseOf(F), age = F.since('keys', ph > 1);
+      if (F.dead || F.b.intro > 0 || ph < 2 || age < 3) return null;
+      const len = ph === 2 ? 3.4 : 2.8, warn = ph === 2 ? 1.5 : 1.2, bar = Math.floor(F.S.t / len), u = F.S.t - bar * len, R = seeded(bar * 31 + 5);
+      const order = [0, 1, 2, 3, 4].map(k => [R(), k]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+      const move = ease((u - warn) / .22) * (1 - ease((u - (len - .45)) / .4));
+      return { bar, u, warn, move, down: order.slice(0, 2), up: ph === 3 ? order.slice(2, 3) : [] };
+    }
     function phrase(S, ph) {
       const R = seeded(S.round * 13 + 3), n = ph === 3 ? 5 : 4, out = [];
       while (out.length < LEN[ph]) { const k = Math.floor(R() * n); if (k !== out[out.length - 1]) out.push(k); }
@@ -1400,15 +1600,15 @@ export function createBossesA(ctx) {
       // attacks fall on the beat
       if (S.st < 2) {
         S.atk += dt;
-        const every = beat * (ph === 1 ? 8 : ph === 2 ? 7 : 6);
+        const every = beat * (ph === 1 ? 7 : ph === 2 ? 7 : 6);
         if (S.atk > every && alive.length) {
           S.atk = 0; S.turn++;
           const p = alive[S.turn % alive.length], kind = [1, 2, 1, 3][S.turn % (ph === 1 ? 2 : 4)];
           S.kind = kind; S.ax = r1(p.x); S.az = r1(p.z);
           const time = Math.max(1.15, beat * 2);
-          if (kind === 1) F.warn({ x: 0, z: -9.4, dir: r2(angle(p.x, p.z + 9.4)), len: 24, width: 2.6, time, color: '#fff27a', dmg: 12, knock: 9 });
-          else if (kind === 2) { F.warn({ x: 0, z: -9, r: 10, width: 6.4, time: time + .2, color: '#ff7ad0', fx: 'wave', dmg: 11, knock: 9 }); }
-          else for (const s of [-1, 1]) F.warn({ x: s * 11, z: r1(p.z + s * 1.4), dir: r2(-s * Math.PI / 2), len: 22, width: 2, time: time + .25, color: '#c87aff', dmg: 11, knock: 8 });
+          if (kind === 1) for (const a of ph === 3 && S.turn % 8 === 0 ? [-.3, .3] : [0]) F.warn({ x: 0, z: -9.4, dir: r2(angle(p.x, p.z + 9.4) + a), len: 24, width: 2.6, time, color: '#fff27a', dmg: 15, knock: 9 });
+          else if (kind === 2) { F.warn({ x: 0, z: -9, r: 10, width: 6.4, time: time + .2, color: '#ff7ad0', fx: 'wave', dmg: 14, knock: 9 }); if (ph > 2) F.warn({ x: 0, z: -9, r: 17, width: 13.6, time: time + 1.1, color: '#ff7ad0', fx: 'wave', dmg: 13, knock: 9 }); }
+          else for (const s of [-1, 1]) F.warn({ x: s * 11, z: r1(p.z + s * 1.4), dir: r2(-s * Math.PI / 2), len: 22, width: 2.2, time: time + .25, color: '#c87aff', dmg: 14, knock: 8 });
         }
       }
       if (S.st === 0) {                               // she points, the instruments answer
@@ -1425,13 +1625,13 @@ export function createBossesA(ctx) {
           if (want[S.prog] === k) { S.prog++; S.stT = 0; if (S.prog >= want.length) { S.st = 2; S.stT = 0; S.claw = 0; S.miss = 0; } }
           else if (!(S.prog > 0 && want[S.prog - 1] === k)) {
             S.st = 3; S.stT = 0; S.miss++;
-            F.warn({ x, z, r: 4.6, width: 1.4, time: 1.2, color: INST[k][1], fx: 'wave', dmg: 9, knock: 10 });
+            F.warn({ x, z, r: 4.6, width: 1.4, time: 1.2, color: INST[k][1], fx: 'wave', dmg: 13, knock: 10 });
           }
         }
-        if (S.st === 1 && S.stT > 14) newRound(F, true);
+        if (S.st === 1 && S.stT > 16) newRound(F, true);
       } else if (S.st === 2) {                        // she swoons over the podium
         if (F.hits && ++S.claw >= hitsNeed(F)) { F.pip(1); newRound(F); }
-        else if (S.stT > 7.5) newRound(F);
+        else if (S.stT > 6) newRound(F);
       } else if (S.stT > 1.8) newRound(F, true);
     }
 
@@ -1459,8 +1659,23 @@ export function createBossesA(ctx) {
       if (F.changed('st', S.st) && !dead && intro <= 0) {
         if (S.st === 1) { ctx.callout?.('YOUR TURN!'); F.tone(880, 880, .14, 'square', .12); F.tone(1320, 1320, .2, 'square', .12, .16); }
         if (S.st === 2) { F.say('Maestro Mantis', 'Perfect pitch... from GOBLINS? I feel faint...', '#ff9ad0'); ctx.callout?.('SHE SWOONS! BONK HER!'); F.shake(.4); [523, 659, 784].forEach(v => F.tone(v, v, .8, 'triangle', .1)); }
-        if (S.st === 3) { F.say('Maestro Mantis', S.miss >= 2 ? '*Sigh.* Fine. The next one glows. Try to keep up.' : 'WRONG! From the top, and with FEELING!', '#ff9ad0'); F.tone(1400, 100, .7, 'sawtooth', .18); F.shake(.45); }
+        if (S.st === 3) { F.say('Maestro Mantis', S.miss >= 2 ? '*Sigh.* Fine. The next one glows. Try to keep up.' : 'WRONG! From the top, and with FEELING!', '#ff9ad0'); F.tone(1400, 100, .7, 'sawtooth', .18); F.shake(.45); F.status('dance', 2.2); }
       }
+      // the keys
+      const kb = keyBar(F);
+      P.keys.forEach((q, i) => {
+        const down = !!kb && kb.down.includes(i), up = !!kb && kb.up.includes(i);
+        const y = down ? -1.9 * kb.move : up ? 1.15 * kb.move : 0;
+        F.floor('k' + i, { y: r2(y - .015) });
+        q.g.position.y = y - .015;
+        const glow = (down || up) && kb.u < kb.warn;
+        q.lamp.visible = glow && Math.sin(kb.u * (10 + kb.u * 9)) > -.3; if (glow) q.lamp.material.color.set(down ? '#ff3a6a' : '#5affd0');
+        if (down && kb.u >= kb.warn && kb.u < kb.warn + .3) {
+          F.touch('key' + kb.bar + ':' + i, g => Math.abs(g.x - keyX(i)) < KW / 2 && hyp(g.x, g.z - 2) < HOLE - .1, { dmg: 12, knock: 0 });
+          if (F.changed('plink' + i, kb.bar)) { const f = INST[i][2]; F.tone(f / 2, f / 2, .5, 'triangle', .2); F.shake(.25); F.emit(keyX(i), .2, 2 + rand(-3, 3), [INST[i][1], '#ffffff'], { n: 14, speed: 4, up: 4, life: .6, size: .16 }); }
+        }
+      });
+      F.playing = kb && kb.u < kb.warn;
       // instruments leap to their new places
       if (F.changed('bell', ph === 3) && ph === 3) { P.bellT = t; F.tone(311, 311, 1.6, 'triangle', .2); F.shake(.3); }
       P.inst.forEach((q, k) => {
@@ -1535,7 +1750,7 @@ export function createBossesA(ctx) {
       P.lamps.forEach((l, i) => { l.scale.y = 1 + pulse * ((i + Math.floor(t / beat)) % 2 ? 4 : 1.4); });
       if (F.changed('beat', Math.floor(t / beat)) && intro <= 0 && !dead && S.st === 1) F.tone(1600, 1500, .03, 'square', .04);
       if (F.changed('ph', ph) && !dead) {
-        if (ph === 2) { F.say('Maestro Mantis', 'Allegro! Four notes, and DO try not to drag.', '#ff9ad0'); F.shake(.4); }
+        if (ph === 2) { F.say('Maestro Mantis', 'Now the STAGE plays too! Mind your feet!', '#ff9ad0'); ctx.banner?.('THE STAGE IS A PIANO', 'Get off a glowing key before it plays', '#ff7ad0'); F.shake(.6); [262, 294, 330, 349, 392].forEach((v, i) => F.tone(v, v, .4, 'triangle', .14, i * .08)); }
         if (ph === 3) { F.say('Maestro Mantis', 'The finale! Five notes, and the band will not sit still!', '#ff9ad0'); F.shake(.6); ctx.flash?.('#ff7ad0'); }
       }
       if (intro <= 2.6 && F.changed('hello', intro <= 2.6)) F.say('Maestro Mantis', 'Listen. Then play it back. In MY order.', '#ff9ad0');
@@ -1558,6 +1773,7 @@ export function createBossesA(ctx) {
 
     function hud(F) {
       const S = F.S, ph = phaseOf(F), n = LEN[ph];
+      if (F.playing) return 'Get off the glowing keys!';
       if (S.st === 0) return 'Watch her baton...';
       if (S.st === 1) return 'Bonk the instruments in her order ' + S.prog + '/' + n;
       if (S.st === 2) return 'She swoons! Bonk her! ' + S.claw + '/' + hitsNeed(F);
@@ -1581,6 +1797,10 @@ export function createBossesA(ctx) {
      ===================================================================== */
   const bloat = (() => {
     const SPIRES = [[-8, -4.2], [8, -4.2], [-8, 7.6], [8, 7.6]], HOME = [0, -4], MID = [0, 2];
+    // half way through the barge breaks into three rafts: the outer two drift apart and bob, then clap back
+    const SEAM = 2.8, APART = 1.7, RAFTS = [[-6.9, 8.2], [0, 5.6], [6.9, 8.2]];
+    // [raft, dx, dz, w, d]: rails keep goblins in at the outer edges, so only the seams are open water
+    const RAILS = [[0, -4.1, 0, .3, 18], [2, 4.1, 0, .3, 18], ...[0, 1, 2].flatMap(i => [[i, 0, -9, RAFTS[i][1], .3], [i, 0, 9, RAFTS[i][1], .3]])];
     const SKIN = '#ffb03a', SKIN_D = '#e07a1c', BELLY = '#fff0c8', STEEL = '#b8c4e0', STEEL_D = '#6a7496', PLUME = '#e0305a', CRUST = '#e8a048', CRUST_D = '#b86c28', CHERRY = '#d0204a', TIN = '#c8d0e8';
     const code = (x, z) => Math.round((clamp(x, -19, 19) + 20) * 10) * 401 + Math.round((clamp(z, -19, 19) + 20) * 10) + 1;
     const spot = c => { const v = Math.round(c) - 1; return [Math.floor(v / 401) / 10 - 20, (v % 401) / 10 - 20]; };
@@ -1592,14 +1812,13 @@ export function createBossesA(ctx) {
         floorY: -7,
         palette: { top: '#a87048', side: '#70442c', under: '#48281c', trim: '#f0c068', pattern: 'wood' },
         pieces: [
-          { k: 'deck', x: 0, y: 0, z: 2, w: 22, d: 18, thick: .9, look: 'plank' },
+          { k: 'deck', id: 'hull', x: 0, y: 0, z: 2, w: 22, d: 18, thick: .9, look: 'plank', dynamic: true },
+          ...RAFTS.map(([x, w], i) => ({ k: 'deck', id: 'raft' + i, x, y: -.01, z: 2, w: w - .02, d: 18, thick: .9, hide: true, dynamic: true, on: false, open: true })),
+          ...RAILS.map(([i, dx, dz, w, d], k) => ({ k: 'block', id: 'rail' + k, x: RAFTS[i][0] + dx, z: 2 + dz, w, d, y0: -.3, y1: .9, hide: true, dynamic: true, on: false })),
           ...SPIRES.map(([x, z]) => ({ k: 'column', x, z, r: .75, y0: -.3, y1: 3.4, hide: true }))
         ],
         start: [0, 0, 7], checkpoints: [[0, 0, 7]], marks: { start: [0, 0, 7], boss: [HOME[0], 0, HOME[1]] }, zones: [],
         art(a) {
-          // the hull, riding low in the river, with brass bands and portholes
-          for (const [w, d, y, h, c] of [[23, 19, -2, 2.2, '#8a5434'], [22, 18, -4, 2, '#74442a'], [20, 16, -5.8, 1.8, '#5e3622'], [17, 13.4, -7.4, 1.6, '#48281c']]) { a.box(0, y, 2, w, h, d, c, 'wood'); a.box(0, y + h / 2 - .08, 2, w + .3, .22, d + .3, '#f0c068', 'metal'); }
-          for (let x = -9; x <= 9; x += 3) for (const [z, s] of [[11.55, 1], [-7.55, -1]]) { a.box(x, -2, z, .9, .9, .1, '#f0c068', 'metal'); a.glow(x, -2, z + s * .06, .5, .5, .06, '#ffe0a0'); }
           // the prow: a great carved fish curling up at the north end
           for (let i = 0; i < 7; i++) { a.box(0, -2.6 + i * .2, -8.3 - i * .55, 8 - i * 1.1, 1.2, .8, i % 2 ? '#8a5434' : '#74442a', 'wood'); a.box(0, -2 + i * .2, -8.3 - i * .55, 8.2 - i * 1.1, .2, .85, '#f0c068', 'metal'); }
           // gunwales outside the deck, with posts and strings of lanterns
@@ -1622,8 +1841,6 @@ export function createBossesA(ctx) {
             a.glow(x, 4.5, z, .3, .7, .3, '#ffffff', 0, .785, 0);
             ringBoxes(10, .98, (px, pz, t) => a.box(x + px, .03, z + pz, .5, .05, .26, '#f0c068', 'metal', 0, t, 0));
           });
-          // a pie painted in the middle of the deck
-          for (const [r, n, c] of [[3.4, 36, '#f0c068'], [2.9, 30, '#c88848']]) ringBoxes(n, r, (x, z, t) => a.box(MID[0] + x, .008, MID[1] + z, TAU * r / n * .9, .012, .2, c, 'wood', 0, t, 0));
           // banks with lantern towns, a great bridge ahead, the setting sun
           const R = seeded(44);
           for (const s of [-1, 1]) for (let i = 0; i < 11; i++) {
@@ -1653,6 +1870,27 @@ export function createBossesA(ctx) {
     function build(F) {
       const P = F.P = {};
       const ghost = (parent, make, o = {}) => model(parent, make, { ...o, see: true });
+      P.hull = group(F.root);
+      model(P.hull, (b, l) => {
+          // the hull, riding low in the river, with brass bands and portholes
+          for (const [w, d, y, h, c] of [[23, 19, -2, 2.2, '#8a5434'], [22, 18, -4, 2, '#74442a'], [20, 16, -5.8, 1.8, '#5e3622'], [17, 13.4, -7.4, 1.6, '#48281c']]) { b.box(0, y, 2, w, h, d, c, 'wood'); b.box(0, y + h / 2 - .08, 2, w + .3, .22, d + .3, '#f0c068', 'metal'); }
+          for (let x = -9; x <= 9; x += 3) for (const [z, s] of [[11.55, 1], [-7.55, -1]]) { b.box(x, -2, z, .9, .9, .1, '#f0c068', 'metal'); l.box(x, -2, z + s * .06, .5, .5, .06, '#ffe0a0'); }
+          // a pie painted in the middle of the deck
+          for (const [r, n, c] of [[3.4, 36, '#f0c068'], [2.9, 30, '#c88848']]) ringBoxes(n, r, (x, z, t) => b.box(MID[0] + x, .008, MID[1] + z, TAU * r / n * .9, .012, .2, c, 'wood', 0, t, 0));
+      }, { shadow: false });
+      P.rafts = RAFTS.map(([x, w], i) => {
+        const g = group(F.root, x, 0, 2);
+        model(g, (b, l) => {
+          b.box(0, -.47, 0, w - .06, .9, 17.96, '#a87048', 'wood'); b.box(0, -1.2, 0, w - .7, .7, 16.6, '#70442c', 'wood');
+          for (let k = 0; k < 12; k++) b.box(0, -.008, -8.2 + k * 1.5, w - .1, .02, .14, '#70442c', 'wood');
+          for (const s of [-1, 1]) { b.box(s * (w / 2 - .14), .004, 0, .24, .02, 17.9, '#f0c068', 'metal'); for (let k = 0; k < 4; k++) l.box(s * (w / 2 - .14), .05, -7 + k * 4.7, .22, .1, .22, '#ffd878'); }
+          for (const [r, dx, dz, rw, rd] of RAILS) if (r === i) {
+            b.box(dx, .5, dz, rw > 1 ? rw - .1 : .14, .12, rd > 1 ? rd - .1 : .14, '#f0c068', 'metal');
+            for (let n = 0, many = rd > 1 ? 13 : 5; n < many; n++) { const u = (n + .5) / many - .5; b.box(dx + (rw > 1 ? u * rw : 0), .25, dz + (rd > 1 ? u * rd : 0), .14, .5, .14, '#8a5434', 'wood'); }
+          }
+        });
+        g.visible = false; return g;
+      });
       const body = P.body = group(F.root);             // position is the middle of the fish
       const ball = P.ball = group(body);
       ghost(ball, b => {
@@ -1724,25 +1962,37 @@ export function createBossesA(ctx) {
       P.rainPies = Array.from({ length: 8 }, () => { const g = pie(F, 1.1); g.visible = false; return g; });
     }
 
-    const phaseOf = F => F.S.pips >= 3 ? 1 : F.S.pips === 2 ? 2 : 3;
-    const piesNeed = F => 3 + Math.floor((F.players() - 1) / 2);
-    const hitsNeed = F => 2 + Math.floor((F.players() - 1) / 2);
+    const phaseOf = F => F.S.pips >= 4 ? 1 : F.S.pips >= 2 ? 2 : 3;
+    const piesNeed = F => 4 + Math.floor((F.players() - 1) / 2);
+    const hitsNeed = F => 3 + Math.floor((F.players() - 1) / 2);
+    // how far the rafts stand apart, and how high each side rides
+    function river(F) {
+      if (F.dead || phaseOf(F) < 2) return { split: false, open: 0, tip: 0 };
+      const age = F.since('split', true), u = F.S.t % 9, k = ease((age - 2.4) / 1.5);
+      const open = k * (u < 3 ? 0 : u < 4 ? ease(u - 3) : u < 8 ? 1 : 1 - ease(u - 8));
+      return { split: age > 2, open: open * APART, tip: open * Math.sin(F.S.t * 1.9) * (phaseOf(F) === 3 ? .55 : .38) };
+    }
+    // pies are remembered where they lay on the closed deck, and ride along with their raft
+    const rideX = (R, x) => x < -SEAM ? x - R.open : x > SEAM ? x + R.open : x;
+    const homeX = (R, x) => x < -SEAM - R.open / 2 ? x + R.open : x > SEAM + R.open / 2 ? x - R.open : x;
+    const deckY = (R, x) => x < -SEAM - R.open / 2 ? R.tip : x > SEAM + R.open / 2 ? -R.tip : 0;
     const SIZE = F => 1 + Math.min(1, F.S.swell / piesNeed(F)) * .34;
 
     const moves = {
-      lance: { dur: 3.4, at: F => { const [x, z] = spot(F.S.pos), [ax, az] = spot(F.S.aim), d = angle(ax - x, az - z); return [[.05, { x: r1(x), z: r1(z), dir: r2(d), len: 15, width: 3.4, time: 1.35, color: '#ff5a7a', dmg: 16, knock: 14 }]]; } },
+      lance: { dur: 3.4, at: F => { const [x, z] = spot(F.S.pos), [ax, az] = spot(F.S.aim), d = angle(ax - x, az - z); return (phaseOf(F) === 3 ? [-.3, .3] : [0]).map(a => [.05, { x: r1(x), z: r1(z), dir: r2(d + a), len: 15, width: 3.4, time: 1.25, color: '#ff5a7a', dmg: 19, knock: 14 }]); } },
       spines: { dur: 3, at: () => [] },
-      bounce: { dur: 3, at: F => { const [x, z] = spot(F.S.pos), o = { x: r1(x), z: r1(z), color: '#ffb03a', fx: 'wave', dmg: 11, knock: 11 }; return [[.1, { ...o, r: 7.5, width: 3.4, time: 1.2 }], [1.1, { ...o, r: 13, width: 9, time: 1.15 }]]; } }
+      bounce: { dur: 3, at: F => { const [x, z] = spot(F.S.pos), o = { x: r1(x), z: r1(z), color: '#ffb03a', fx: 'wave', dmg: 14, knock: 11, tag: ['balloon', 3] }; return [[.1, { ...o, r: 7.5, width: 3.4, time: 1.15 }], [1.05, { ...o, r: 13, width: 9, time: 1.1 }]]; } }
     };
 
     function host(F, dt) {
       const S = F.S, ph = phaseOf(F), alive = F.alive(), need = piesNeed(F);
       S.stT += dt;
       let [x, z] = spot(S.pos);
-      // the pie in the air lands; landed pies go stale
+      const R = river(F);
+      // the skating pie comes to rest; resting pies go stale
       if (S.thr) {
         S.thrT += dt;
-        if (S.thrT >= 1.3) {
+        if (S.thrT >= 1.15) {
           let k = [0, 1, 2, 3].find(i => !S['p' + i]);
           if (k === undefined) k = F.bornAt.indexOf(Math.min(...F.bornAt));
           S['p' + k] = S.thr; F.bornAt[k] = S.t; S.thr = 0;
@@ -1750,9 +2000,9 @@ export function createBossesA(ctx) {
       }
       for (let i = 0; i < 4; i++) {
         if (!S['p' + i]) continue;
-        if (S.t - F.bornAt[i] > 9) { S['p' + i] = 0; continue; }
-        const [px, pz] = spot(S['p' + i]);
-        if (S.st === 0 && !S.ret && F.struck(px, 0, pz, .8, 1.7).length) { S.ret = S['p' + i]; S.retT = 0; S['p' + i] = 0; }
+        if (S.t - F.bornAt[i] > 8) { S['p' + i] = 0; continue; }
+        const [cx, pz] = spot(S['p' + i]), px = rideX(R, cx);
+        if (S.st === 0 && !S.ret && F.struck(px, deckY(R, px), pz, .8, 1.7).length) { S.ret = S['p' + i]; S.retT = 0; S['p' + i] = 0; }
       }
       if (S.ret) { S.retT += dt; if (S.retT >= .7) { S.ret = 0; S.swell++; } }
       if (S.st === 0) {
@@ -1761,16 +2011,16 @@ export function createBossesA(ctx) {
           const near = F.nearest(x, z), goal = near ? clamp(near.x * .6, -5, 5) : 0;
           x += clamp(goal - x, -1.6 * dt, 1.6 * dt); z += clamp(HOME[1] - z, -3 * dt, 3 * dt);
           S.gap += dt; S.pieT += dt;
-          if (S.pieT > (ph === 1 ? 2.3 : ph === 2 ? 1.9 : 1.5) && !S.thr && alive.length && S.swell < need) {
+          if (S.pieT > (ph === 1 ? 1.9 : ph === 2 ? 1.6 : 1.3) && !S.thr && alive.length && S.swell < need) {
             S.pieT = 0; S.turn++;
             const p = alive[S.turn % alive.length];
             const tx = clamp(p.x + Math.sin(S.turn * 2.1) * 1.6, -9, 9), tz = clamp(p.z + Math.cos(S.turn * 1.7) * 1.6, -1, 9);
             const clearOf = SPIRES.every(s => hyp(s[0] - tx, s[1] - tz) > 1.8);
-            S.thr = code(clearOf ? tx : tx * .7, tz); S.thrT = 0;
-            const [lx, lz] = spot(S.thr);
-            F.warn({ x: lx, z: lz, r: 1.6, time: 1.3, color: '#ff5a7a', dmg: 10, knock: 7 });
+            const wx = clearOf ? tx : tx * .7, d = angle(wx - x, tz - z - 1.6);
+            S.thr = code(homeX(R, wx), tz); S.thrT = 0;
+            F.warn({ x: r1(x), z: r1(z + 1.6), dir: r2(d), len: r1(hyp(wx - x, tz - z - 1.6) + .8), width: 1.6, time: 1.15, color: '#ff5a7a', dmg: 13, knock: 7 });
           }
-          if (S.gap > (ph === 1 ? 6 : ph === 2 ? 4 : 3.2) && alive.length) {
+          if (S.gap > (ph === 1 ? 4.5 : ph === 2 ? 3 : 2.2) && alive.length) {
             S.gap = 0; S.kind++;
             const key = ph === 1 ? 'lance' : ph === 2 ? ['spines', 'lance'][S.kind % 2] : ['bounce', 'spines', 'lance'][S.kind % 3];
             const p = alive[S.kind % alive.length];
@@ -1787,14 +2037,15 @@ export function createBossesA(ctx) {
         let lx = 0, lz = 0;
         for (const q of alive) { lx += clamp((q.x - MID[0]) / 6, -1, 1); lz += clamp((q.z - MID[1]) / 4.5, -1, 1); }
         if (alive.length) { lx /= alive.length; lz /= alive.length; }
-        const gust = ph > 1 ? Math.sin(S.t * 1.3) * (ph === 3 ? .5 : .32) : 0;
+        const gust = ph > 1 ? Math.sin(S.t * 1.3) * (ph === 3 ? .7 : .48) : 0;
         F.vx = (F.vx ?? 0) + ((lx + gust) * 3.4 - (F.vx ?? 0)) * Math.min(1, dt * 1.6);
         F.vz = (F.vz ?? 0) + (lz * 3.4 - (F.vz ?? 0)) * Math.min(1, dt * 1.6);
         if (S.stT > 1) { x = clamp(x + F.vx * dt, -8.6, 8.6); z = clamp(z + F.vz * dt, -5, 8.4); }
-        if (ph > 1) { S.pieT += dt; if (S.pieT > 2.4) { S.pieT = 0; const p = alive[S.turn++ % Math.max(1, alive.length)]; if (p) F.warn({ x: r1(p.x), z: r1(p.z), r: 1.5, time: 1.2, color: '#ff5a7a', dmg: 9, knock: 6 }); } }
+        S.pieT += dt;                                 // while he floats he sheds spines all round
+        if (S.stT > 1.2 && S.pieT > (ph === 1 ? 3 : 2.3)) { S.pieT = 0; S.turn++; for (let i = 0; i < 7; i++) F.bolt(x, 1, z, i / 7 * TAU + S.turn * .4, 5.5, '#ffd878', 10, .3); }
         const k = SPIRES.findIndex(s => hyp(s[0] - x, s[1] - z) < 2.2);
         if (S.stT > 1.4 && k >= 0) { S.st = 2; S.stT = 0; S.pin = k; S.swell = 0; }
-        else if (S.stT > 18) { S.st = 3; S.stT = 0; S.swell = need - 1; }
+        else if (S.stT > 16) { S.st = 3; S.stT = 0; S.swell = need - 2; }
       } else if (S.st === 2) {
         // stuck on the spire, sagging
         const s = SPIRES[S.pin % 10], tx = s[0] * .8, tz = s[1] + (s[1] < 0 ? .8 : -.8);
@@ -1802,16 +2053,16 @@ export function createBossesA(ctx) {
         // the count rides along with the spire number, so guests see it too
         if (F.hits) S.pin += 10;
         if (F.hits && Math.floor(S.pin / 10) >= hitsNeed(F)) { F.pip(1); S.st = 3; S.stT = 0; }
-        else if (S.stT > 7.5) { S.st = 3; S.stT = 0; }
+        else if (S.stT > 6.5) { S.st = 3; S.stT = 0; }
       } else {
         x += clamp(HOME[0] - x, -7 * dt, 7 * dt); z += clamp(HOME[1] - z, -7 * dt, 7 * dt);
-        if (S.stT > 1.6) { S.st = 0; S.stT = 0; S.gap = 2; S.pieT = 0; if (ph > 1) S.kind = -1; F.warn({ x: HOME[0], z: HOME[1], r: 4.6, time: 1.1, color: '#ffb03a', fx: 'boom', dmg: 11, knock: 13 }); }
+        if (S.stT > 1.6) { S.st = 0; S.stT = 0; S.gap = 2; S.pieT = 0; if (ph > 1) S.kind = -1; F.warn({ x: HOME[0], z: HOME[1], r: 5, time: 1.1, color: '#ffb03a', fx: 'boom', dmg: 15, knock: 13 }); }
       }
       S.pos = code(x, z);
     }
 
     const stuckAt = S => { const s = SPIRES[S.pin % 10]; return [s[0] * .8, s[1] + (s[1] < 0 ? .8 : -.8)]; };
-    const weak = F => { if (F.S.st !== 2 || F.S.stT < .7) return null; const [x, z] = stuckAt(F.S); return { x, y: 0, z, r: 2, height: 3 }; };
+    const weak = F => { if (F.S.st !== 2 || F.S.stT < .7) return null; const [x, z] = stuckAt(F.S); return { x, y: deckY(river(F), x), z, r: 2, height: 3 }; };
 
     function view(F, dt) {
       const S = F.S, P = F.P, t = S.t, mv = F.move(), mt = S.mt, ph = phaseOf(F), intro = F.b.intro, dead = F.dead;
@@ -1820,6 +2071,19 @@ export function createBossesA(ctx) {
       const k = dt ? Math.min(1, dt * 14) : 1;
       P.at[0] += (x - P.at[0]) * k; P.at[1] += (z - P.at[1]) * k; [x, z] = P.at;
       const rise = intro > 0 ? 1 - ease((3.4 - intro) / 2.4) : 0;
+      // the deck: one barge, then three rafts
+      const R = river(F), age = F.since('split', ph > 1 && !dead), split = R.split || (dead > 0 && ph > 1);
+      F.floor('hull', { on: !R.split });
+      P.hull.visible = !R.split && !(ph > 1 && !dead && age > 2);
+      P.hull.position.y = ph > 1 && !dead && age < 2 ? Math.sin(t * 38) * .06 : 0;
+      P.rafts.forEach((g, i) => {
+        const x = RAFTS[i][0] + (i - 1) * R.open, ry = (i === 0 ? R.tip : i === 2 ? -R.tip : 0) - .01;
+        F.floor('raft' + i, { on: split, x: r2(x), y: r2(ry) });
+        g.visible = split && !dead; g.position.set(x, ry, 2);
+      });
+      RAILS.forEach(([i, dx, dz], k) => F.floor('rail' + k, { on: split && !dead, x: r2(RAFTS[i][0] + (i - 1) * R.open + dx), y: r2((i === 0 ? R.tip : i === 2 ? -R.tip : 0) + .9) }));
+      if (dead) P.hull.visible = true;
+      if (F.changed('break', R.split) && R.split) { F.shake(1); F.tone(200, 40, 1.2, 'sawtooth', .22); for (const s of [-SEAM, SEAM]) for (let k = 0; k < 8; k++) F.emit(s, .2, -6 + k * 2.3, ['#a87048', '#f0c068', '#bfe8ff'], { n: 12, speed: 6, up: 6, life: 1, size: .22 }); }
       let size = SIZE(F) * (1 + Math.sin(t * 2.3) * .02), y = 2.75 * size + Math.sin(t * 2) * .2, pitch = 0, roll = Math.sin(t * 1.3) * .05, yaw = 0, sag = 1;
       const full = S.st === 0 ? S.swell / piesNeed(F) : 0;
       if (S.st === 1) { const up = ease(S.stT / 1.1); size = lerp(1.34, 1.24, up); y += up * 2.8; roll = clamp(-(F.vx ?? Math.sin(t)) * .12, -.4, .4) + Math.sin(t * 3) * .08; pitch = Math.sin(t * 2.2) * .12; }
@@ -1849,7 +2113,7 @@ export function createBossesA(ctx) {
         }
       }
       P.body.position.set(x, y, z); P.body.rotation.set(pitch, yaw, roll, 'YXZ'); P.body.scale.set(size * (2 - sag), size * sag, size * (2 - sag));
-      P.shadow.visible = !dead && intro <= 0 && (S.st === 1 || charge > .05); P.shadow.position.set(x, .06, z); P.shadow.scale.setScalar(2.4 + Math.sin(t * 8) * .1);
+      P.shadow.visible = !dead && intro <= 0 && (S.st === 1 || charge > .05); P.shadow.position.set(x, .06 + deckY(R, x), z); P.shadow.scale.setScalar(2.4 + Math.sin(t * 8) * .1);
       // face
       const dizzy = S.st === 2 || dead > 1.2;
       const gulp = S.ret ? 1 : 0, open = gulp ? 1 : S.thr && S.thrT < .5 ? .8 : dead && dead < 1.2 ? 1 : S.st === 1 ? .4 + Math.sin(t * 6) * .2 : charge > .2 ? .8 : .12 + Math.max(0, Math.sin(t * 2.4)) * .1;
@@ -1891,25 +2155,27 @@ export function createBossesA(ctx) {
       for (let i = 0; i < 4; i++) {
         const q = P.pies[i], c = dead ? 0 : S['p' + i];
         q.g.visible = !!c; q.ring.visible = !!c && S.st === 0;
-        if (F.changed('pie' + i, c) && c) { const [px, pz] = spot(c); q.born = t; F.emit(px, .4, pz, [CHERRY, CRUST, '#fff0c8'], { n: 24, speed: 5, up: 3, life: .6, size: .18 }); F.tone(180, 70, .18, 'square', .11); }
+        if (F.changed('pie' + i, c) && c) { const [cx, pz] = spot(c), px = rideX(R, cx); q.born = t; F.emit(px, .4, pz, [CHERRY, CRUST, '#fff0c8'], { n: 24, speed: 5, up: 3, life: .6, size: .18 }); F.tone(180, 70, .18, 'square', .11); }
         if (!c) continue;
-        const [px, pz] = spot(c), squash = Math.max(0, .5 - (t - q.born)) * 1.2;
-        q.g.position.set(px, 0, pz); q.g.scale.set(1 + squash, 1 - squash, 1 + squash); q.g.rotation.y = i * 1.3;
-        q.ring.position.set(px, .06, pz); q.ring.scale.setScalar(1.25 + Math.sin(t * 7 + i) * .1);
-        if (Math.random() < dt * 3) F.emit(px, .9, pz, ['#ffffff', '#ffe0c0'], { n: 1, speed: .2, up: 1.4, g: -.4, life: .9, size: .12 });
+        const [cx, pz] = spot(c), px = rideX(R, cx), squash = Math.max(0, .5 - (t - q.born)) * 1.2;
+        q.g.position.set(px, deckY(R, px), pz); q.g.scale.set(1 + squash, 1 - squash, 1 + squash); q.g.rotation.y = i * 1.3;
+        q.ring.position.set(px, .06 + deckY(R, px), pz); q.ring.scale.setScalar(1.25 + Math.sin(t * 7 + i) * .1);
+        if (Math.random() < dt * 3) F.emit(px, .9 + deckY(R, px), pz, ['#ffffff', '#ffe0c0'], { n: 1, speed: .2, up: 1.4, g: -.4, life: .9, size: .12 });
       }
       const mouth = () => [x + Math.sin(yaw) * 2.2 * size, y - .5 * size, z + Math.cos(yaw) * 2.2 * size];
       P.thrown.visible = !!S.thr && !dead;
       if (P.thrown.visible) {
-        const [px, pz] = spot(S.thr), u = clamp(S.thrT / 1.3, 0, 1), from = mouth();
-        P.thrown.position.set(lerp(from[0], px, u), lerp(from[1], .1, u) + Math.sin(u * Math.PI) * 4.5, lerp(from[2], pz, u)); P.thrown.rotation.set(u * TAU * 2, 0, u * 3);
+        // it skates across the boards, spinning like a puck
+        const [cx, pz] = spot(S.thr), px = rideX(R, cx), u = clamp(S.thrT / 1.15, 0, 1), k = u * u * (3 - 2 * u), qx = lerp(x, px, k);
+        P.thrown.position.set(qx, deckY(R, qx) + .1, lerp(z + 1.6, pz, k)); P.thrown.rotation.set(0, u * TAU * 3, 0);
         if (F.changed('lob', S.thr)) F.tone(300, 700, .3, 'sine', .1);
+        if (Math.random() < dt * 30) F.emit(qx, .2, lerp(z + 1.6, pz, k), ['#fff0c8', '#ffffff'], { n: 1, speed: 1, up: .5, life: .4, size: .12 });
       }
       P.sent.visible = !!S.ret && !dead;
       if (P.sent.visible) {
-        const [px, pz] = spot(S.ret), u = clamp(S.retT / .7, 0, 1), to = mouth();
+        const [cx, pz] = spot(S.ret), px = rideX(R, cx), u = clamp(S.retT / .7, 0, 1), to = mouth();
         P.sent.position.set(lerp(px, to[0], u), lerp(.4, to[1], u) + Math.sin(u * Math.PI) * 3, lerp(pz, to[2], u)); P.sent.rotation.set(-u * TAU, u * 4, 0);
-        if (F.changed('ret', S.ret)) { F.tone(500, 1100, .25, 'square', .12); F.float(px, 1.8, pz, 'RETURN!', '#ffe66a'); }
+        if (F.changed('ret', S.ret) && S.ret) { F.tone(500, 1100, .25, 'square', .12); F.float(px, 1.8, pz, 'RETURN!', '#ffe66a'); }
       }
       if (F.changed('swell', S.swell) && S.swell > 0 && S.st === 0 && !dead) {
         const m = mouth(); F.emit(m[0], m[1], m[2], [CHERRY, CRUST, '#ffffff'], { n: 30, speed: 6, up: 3, life: .7, size: .2 }); F.tone(120, 320, .4, 'sine', .2); F.float(x, y + 3, z, ['MMF!', 'OOF...', 'SO FULL!', 'BURP!'][(S.swell - 1) % 4], '#ffd878'); F.shake(.3);
@@ -1925,7 +2191,7 @@ export function createBossesA(ctx) {
       if (mv === 'lance' && F.changed('lanceSay', S.seq) && !dead) { F.say('Sir Bloat', 'CHAAARGE! For pastry and honour!', '#ffc86a'); F.tone(200, 500, .9, 'sawtooth', .12); }
       if (mv === 'bounce' && !dead && F.changed('boing', S.seq + ':' + Math.floor(mt))) { F.tone(110, 300, .3, 'sine', .2); F.shake(.4); }
       if (F.changed('ph', ph) && !dead) {
-        if (ph === 2) { F.say('Sir Bloat', 'The wind joins my side! And so do my SPINES!', '#ffc86a'); F.shake(.4); }
+        if (ph === 2) { F.say('Sir Bloat', 'The wind joins my side! Break, my barge, BREAK!', '#ffc86a'); ctx.banner?.('THE BARGE BREAKS UP', 'Roll to hop between the rafts', '#ffb03a'); F.shake(.6); }
         if (ph === 3) { F.say('Sir Bloat', 'Rock the barge! If I sink, we all sink!', '#ff8a8a'); F.shake(.7); F.tone(80, 40, 1.4, 'sawtooth', .2); }
       }
       if (intro <= 2.5 && F.changed('hello', intro <= 2.5)) F.say('Sir Bloat', 'Sir Bloat, at your service! Prepare to be dessert!', '#ffc86a');
@@ -1942,15 +2208,15 @@ export function createBossesA(ctx) {
       if (S.st === 1) return 'Lean him onto a spire! Walk that way';
       if (S.st === 2) return 'Stuck! Bonk him! ' + Math.floor(S.pin / 10) + '/' + hitsNeed(F);
       if (S.st === 3) return 'Here he bounces back...';
-      return 'Bonk fallen pies back at him ' + S.swell + '/' + piesNeed(F);
+      return 'Bonk resting pies back at him ' + S.swell + '/' + piesNeed(F) + (phaseOf(F) > 1 ? ' · Roll over gaps' : '');
     }
 
     return boss({
-      name: 'Sir Bloat', title: 'Knight of the Overstuffed', color: '#ffb03a', radius: 2.8, height: 6, pips: 4,
+      name: 'Sir Bloat', title: 'Knight of the Overstuffed', color: '#ffb03a', radius: 2.8, height: 6, pips: 5,
       at: [HOME[0], 0, HOME[1]], keys: ['st', 'stT', 'pos', 'aim', 'swell', 'p0', 'p1', 'p2', 'p3', 'thr', 'thrT', 'ret', 'retT', 'pin'],
       map, moves, build, host, view, death, weak, hud,
       init(F) { Object.assign(F.S, { pos: code(HOME[0], HOME[1]), gap: 2, pieT: 1, turn: 0, kind: -1 }); F.bornAt = [0, 0, 0, 0]; },
-      cheer: ['A PALPABLE HIT!', 'HIS ARMOUR CRACKS!', 'ONE MORE HELPING!'], finish: 'UNSTUFFED!',
+      cheer: ['A PALPABLE HIT!', 'HIS ARMOUR CRACKS!', 'HE LOOKS QUEASY!', 'ONE MORE HELPING!'], finish: 'UNSTUFFED!',
       pipAt: F => [F.P.body.position.x, F.P.body.position.y + 5.6 * F.P.body.scale.y * .9, F.P.body.position.z - 1],
       cam: { dist: 14.5, pitch: .56, lift: 2.8 },
       shot: { near: 11, far: 22, look: () => [0, 3, -3] }
@@ -1961,9 +2227,16 @@ export function createBossesA(ctx) {
      5. OLD KNOT, the lantern eel without an end
      ===================================================================== */
   const knot = (() => {
-    const POSTS = [[-5.8, -2.4], [5.8, -2.4], [0, 6.4]], SEGS = 26, GAP = .82;
+    const POSTS = [[-5.8, -2.4], [5.8, -2.4], [0, 7.6]], SEGS = 26, GAP = .82;
+    const HOLE = 3.4, CZ = 1;                      // the middle of the stone falls into a whirlpool; later the posts set sail
+    const postAt = (S, k) => {
+      const [hx, hz] = POSTS[k];
+      if (!(S.orb > 0)) return [hx, hz];
+      const a = Math.atan2(hx, hz - CZ) + S.orb, r = lerp(hyp(hx, hz - CZ), 6.8, clamp(S.orb / .7, 0, 1));
+      return [Math.sin(a) * r, CZ + Math.cos(a) * r];
+    };
     const HIDE = '#2cc0c8', HIDE_D = '#1878a0', BELLY = '#e8ffe0', GLOW = '#ffd05a', AQUA = '#5affe0', PINK = '#ff7ab8';
-    const need = () => TAU * .86;
+    const need = () => TAU * .9;
 
     function map() {
       return {
@@ -1972,8 +2245,9 @@ export function createBossesA(ctx) {
         floorY: -8,
         palette: { top: '#8c8ca0', side: '#4a5a72', under: '#2a3850', trim: '#c8e0d0', pattern: 'stone' },
         pieces: [
-          { k: 'disc', x: 0, y: 0, z: 1, r: 13, thick: 1.2 },
-          ...POSTS.map(([x, z]) => ({ k: 'column', x, z, r: .7, y0: -.3, y1: 2.6, hide: true }))
+          { k: 'disc', x: 0, y: 0, z: CZ, r: 13, r0: HOLE, thick: 1.2 },
+          { k: 'disc', id: 'mid', x: 0, y: -.01, z: CZ, r: HOLE + .04, thick: 1.1, hide: true, dynamic: true },
+          ...POSTS.map(([x, z], i) => ({ k: 'column', id: 'p' + i, x, z, r: .7, y0: -.3, y1: 2.6, hide: true, dynamic: true }))
         ],
         start: [0, 0, 11], checkpoints: [[0, 0, 11]], marks: { start: [0, 0, 11], boss: [0, 0, -9] }, zones: [],
         art(a) {
@@ -1981,9 +2255,6 @@ export function createBossesA(ctx) {
           // the old mooring stone everyone stands on, ringed with moss and rope
           ringBoxes(56, 13.15, (x, z, t, i) => { a.box(x, -.42, 1 + z, 1.55, .5, .55, i % 2 ? '#35506a' : '#2c445c', 'stone', 0, t, 0); if (i % 4 === 0) a.box(x * 1.02, -.14, 1 + z * 1.02, .8, .16, .4, '#3a8a5a', 'leaf', 0, t, 0); if (i % 8 === 3) { a.box(x * 1.03, -1.2, 1 + z * 1.03, .3, 1.8, .3, '#8a7a5a', 'cloth'); a.glow(x * 1.04, -2.2, 1 + z * 1.04, .5, .6, .5, '#ffd05a'); } });
           for (let i = 0; i < 6; i++) a.box(0, -2 - i * 1.3, 1, 22 - i * 3, 1.3, 22 - i * 3, i % 2 ? '#1c2a3c' : '#243448', 'stone', 0, i * .5, 0);
-          // carved rings around each post and a coiled pattern in the middle
-          for (const [x, z] of POSTS) { for (const [r, n] of [[1.7, 20], [3.4, 36]]) ringBoxes(n, r, (px, pz, t, i) => a.box(x + px, .006 + (r > 2 ? .002 : 0), z + pz, TAU * r / n * (r > 2 ? .5 : .9), .012, .14, r > 2 ? '#6a98a0' : '#8ac8c0', 'metal', 0, t, 0)); }
-          for (let i = 0; i < 70; i++) { const t = i * .27, r = .4 + i * .034; a.box(Math.sin(t) * r, .012, 1 + Math.cos(t) * r, .34, .012, .12, '#7ab8b0', 'metal', 0, t, 0); }
           // cavern walls, high at the back, low at the front
           for (let i = 0; i < 46; i++) {
             const t = i / 46 * TAU, south = Math.cos(t) > .35, r = 29 + R() * 7, x = Math.sin(t) * r, z = 1 + Math.cos(t) * r;
@@ -2008,22 +2279,40 @@ export function createBossesA(ctx) {
     function build(F) {
       const P = F.P = {};
       const ghost = (parent, make, o = {}) => model(parent, make, { ...o, see: true });
+      // the middle of the stone, which will not last
+      P.mid = group(F.root, 0, -.01, CZ);
+      model(P.mid, b => {
+        for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI; b.box(0, -.4 - k * .001, 0, 6.6, .8, 1.75, '#8c8ca0', 'stone', 0, a); }
+        for (let i = 0; i < 60; i++) { const t = i * .27, r = .4 + i * .045; b.box(Math.sin(t) * r, .012, Math.cos(t) * r, .34, .012, .12, '#7ab8b0', 'metal', 0, t, 0); }
+        ringBoxes(30, HOLE - .1, (x, z, t) => b.box(x, .014, z, .5, .012, .12, '#c8e0d0', 'metal', 0, t, 0));
+      }, { shadow: false });
+      // and the water under it
+      P.pool = group(F.root, 0, -3.4, CZ);
+      P.swirls = [0, 1, 2].map(k => {
+        const g = group(P.pool, 0, k * .5, 0);
+        model(g, (b, l) => { const r = 1 + k; for (let i = 0; i < 10 + k * 8; i++) { const a = i / (10 + k * 8) * TAU; if (i % 3) l.box(Math.sin(a) * r, 0, Math.cos(a) * r, .7, .06, .22, i % 2 ? '#6ae8d8' : '#bff8ff', 'plain', 0, a); } }, { shadow: false });
+        return g;
+      });
+      ringBoxes(40, HOLE + .06, (x, z, t) => model(F.root, b => b.box(0, -.7, 0, .56, 1.3, .2, '#4a5a72', 'stone', 0, t), { x, y: -.02, z: CZ + z, shadow: false }));
+      P.pool.visible = false;
       // lantern posts that light when the eel must go round them
       P.posts = POSTS.map(([x, z], i) => {
-        model(F.root, b => {
+        const post = group(F.root, x, 0, z);
+        model(post, (b) => {
+          ringBoxes(20, 1.7, (px, pz, t) => b.box(px, .008, pz, .48, .012, .14, '#8ac8c0', 'metal', 0, t, 0));
           b.box(0, .2, 0, 1.6, .4, 1.6, '#3a5268', 'stone'); b.box(0, .5, 0, 1.2, .3, 1.2, '#4a6a80', 'stone');
           b.box(0, 1.5, 0, .62, 2, .62, '#6a4a3a', 'wood'); for (const y of [1, 1.9]) b.box(0, y, 0, .8, .16, .8, '#c8a050', 'metal');
           b.box(0, 2.56, 0, 1.3, .14, 1.3, '#2a2438', 'metal'); b.box(0, 3.56, 0, 1.4, .18, 1.4, '#c8506a', 'roof'); b.box(0, 3.78, 0, .9, .3, .9, '#c8506a', 'roof'); b.box(0, 4.05, 0, .28, .3, .28, '#c8a050', 'metal');
           for (const s of [-1, 1]) for (const q of [-1, 1]) b.box(s * .52, 3.05, q * .52, .1, .9, .1, '#2a2438', 'metal');
-        }, { x, z, see: true });
-        const dim = model(F.root, (b, l) => l.box(0, 3.05, 0, .84, .8, .84, '#3a4a68'), { x, z, shadow: false, see: true });
-        const lit = model(F.root, (b, l) => { l.box(0, 3.05, 0, .88, .84, .88, GLOW); l.box(0, 3.05, 0, .98, .34, .6, '#fff4c0'); l.box(0, 3.05, 0, .6, .34, .98, '#fff4c0'); }, { x, z, shadow: false, see: true });
+        }, { see: true });
+        const dim = model(post, (b, l) => l.box(0, 3.05, 0, .84, .8, .84, '#3a4a68'), { shadow: false, see: true });
+        const lit = model(post, (b, l) => { l.box(0, 3.05, 0, .88, .84, .88, GLOW); l.box(0, 3.05, 0, .98, .34, .6, '#fff4c0'); l.box(0, 3.05, 0, .6, .34, .98, '#fff4c0'); }, { shadow: false, see: true });
         lit.visible = false;
         const ring = F.cue(GLOW, 3.4); ring.position.set(x, .07, z);
         const beads = Array.from({ length: 16 }, (_, k) => { const t = k / 16 * TAU, g = model(F.root, (b, l) => l.box(0, 0, 0, .42, .16, .42, '#fff27a', 'plain', 0, .785), { x: x + Math.sin(t) * 2.35, y: .16, z: z + Math.cos(t) * 2.35, shadow: false }); g.visible = false; return g; });
         const arrow = model(F.root, (b, l) => { l.box(0, 0, 0, .34, .34, .34, '#fff27a', 'plain', 0, .785); l.box(0, .42, 0, .2, .55, .2, '#fff27a'); }, { x, z, shadow: false });
         arrow.visible = false;
-        return { dim, lit, ring, beads, arrow, x, z };
+        return { post, dim, lit, ring, beads, arrow, x, z };
       });
       // the eel: head, jaw, lure lantern, whiskers, then a very long body
       const head = P.head = group(F.root);
@@ -2085,8 +2374,8 @@ export function createBossesA(ctx) {
       for (let i = 1; i < 80; i++) P.trail.push([Math.sin(i * .09) * 9, -9 + (1 - Math.cos(i * .09)) * 4]);
     }
 
-    const phaseOf = F => F.S.pips >= 4 ? 1 : F.S.pips >= 2 ? 2 : 3;
-    const hitsNeed = F => 2 + Math.floor((F.players() - 1) / 2);
+    const phaseOf = F => F.S.pips >= 5 ? 1 : F.S.pips >= 3 ? 2 : 3;
+    const hitsNeed = F => 3 + Math.floor((F.players() - 1) / 2);
     function light(F) {
       const S = F.S, ph = phaseOf(F);
       S.turn++; S.wrap = 0; S.w0 = S.w1 = S.w2 = 0;
@@ -2094,17 +2383,23 @@ export function createBossesA(ctx) {
       S.lit = ph === 1 ? 1 << a : ph === 2 ? (1 << a) | (1 << ((a + 1) % 3)) : 7;
     }
     // his head flops out on the near side of the post, where everyone can see and reach it
-    const knotSpot = k => [POSTS[k][0] * .9, POSTS[k][1] + 3.1];
+    const knotSpot = (S, k) => {
+      if (!(S.orb > 0)) return [POSTS[k][0] * .9, POSTS[k][1] + 3.1];
+      const [x, z] = postAt(S, k), d = hyp(x, z - CZ) || 1;
+      return [x + x / d * 3, z + (z - CZ) / d * 3];
+    };
 
     function host(F, dt) {
       const S = F.S, ph = phaseOf(F), alive = F.alive(), list = F.sorted();
       S.stT += dt;
       let x = S.hx, z = S.hz;
-      const speed = ph === 1 ? 3.5 : ph === 2 ? 3.75 : 3.95;
+      const speed = ph === 1 ? 3.85 : ph === 2 ? 4.2 : 4.5;
+      if (ph === 3 && S.st !== 1) S.orb = r2(S.orb + dt * (S.st === 2 ? .45 : S.orb < .7 ? .2 : .05));
+      if (S.orb > TAU * 8) S.orb = r2(S.orb - TAU * 7);              // same bearing, smaller number
       const move = (tx, tz, v) => { const dx = tx - x, dz = tz - z, d = hyp(dx, dz); if (d > .01) { const s = Math.min(d, v * dt); x += dx / d * s; z += dz / d * s; S.hd = r2(S.hd + wrap(angle(dx, dz) - S.hd) * Math.min(1, dt * 8)); } return d; };
       if (S.st === 0) {
         // who is he after? a bonk on the nose steals his attention
-        let lured = list[S.lure];
+        let lured = list[S.lure ?? 0];
         const bonk = F.struck(x, 0, z, 1.2, 1.7)[0];
         if (bonk) { const k = list.findIndex(q => q.peer === bonk.peer); if (k >= 0) { if (k !== S.lure) F.crumbs.length = 0; S.lure = k; lured = list[k]; S.bite = Math.max(S.bite, .8); } }
         if (!lured || !lured.alive) { const n = F.nearest(x, z); S.lure = Math.max(0, list.indexOf(n)); lured = n; F.crumbs.length = 0; }
@@ -2118,18 +2413,18 @@ export function createBossesA(ctx) {
           const gap = hyp(lured.x - x, lured.z - z);
           if (S.lunge > 0) { S.lunge -= dt; if (S.lunge < .35) move(F.aim[0], F.aim[1], 12); }
           else if (gap > 1.5) { const c = F.crumbs[0] ?? [lured.x, lured.z]; move(c[0], c[1], speed * (gap > 9 ? 1.5 : 1)); }
-          if (S.bite > (ph === 3 ? 5 : 6.5) && gap < 4.2 && !(S.lunge > 0)) {
-            S.bite = 0; S.lunge = 1.25; const d = angle(lured.x - x, lured.z - z); F.aim = [x + Math.sin(d) * 4.6, z + Math.cos(d) * 4.6];
-            F.warn({ x: r1(x), z: r1(z), dir: r2(d), len: 5.8, width: 1.9, time: .95, color: '#5affe0', dmg: 12, knock: 10 });
+          if (S.bite > (ph === 1 ? 4.8 : ph === 2 ? 4 : 3.3) && gap < 4.6 && !(S.lunge > 0)) {
+            S.bite = 0; S.lunge = 1.25; const d = angle(lured.x - x, lured.z - z); F.aim = [x + Math.sin(d) * 5.4, z + Math.cos(d) * 5.4];
+            F.warn({ x: r1(x), z: r1(z), dir: r2(d), len: 6.8, width: 2.2, time: .95, color: '#5affe0', dmg: 17, knock: 10 });
           }
         }
         // winding him round the lit posts
-        POSTS.forEach(([px, pz], k) => {
-          const key = 'w' + k, d = hyp(x - px, z - pz);
+        POSTS.forEach((_, k) => {
+          const [px, pz] = postAt(S, k), key = 'w' + k, d = hyp(x - px, z - pz);
           if (!(S.lit & (1 << k)) || (S.wrap & (1 << k))) return;
           const a = angle(x - px, z - pz), was = F.ang[k];
           if (d < 5.6 && was !== null) S[key] = r2(S[key] + wrap(a - was));
-          else if (d > 7.5) S[key] = r2(S[key] * Math.exp(-dt * .5));
+          else if (d > 7.5) S[key] = r2(S[key] * Math.exp(-dt * .7));
           F.ang[k] = d < 5.6 ? a : null;
           if (Math.abs(S[key]) >= need(F)) { S.wrap |= 1 << k; S.pin += k - S.pin % 10; }
         });
@@ -2139,15 +2434,15 @@ export function createBossesA(ctx) {
           S.spark += dt;
           if (S.spark > (ph === 2 ? 8 : 6.5)) {
             S.spark = 0; S.pin = S.pin % 10 + ((Math.floor(S.pin / 10) + 1) % 99) * 10;
-            for (const i of [6, 12, 18]) { const q = F.P.segs[i].g.position; F.warn({ x: r1(q.x), z: r1(q.z), r: 1.6, time: 1.25, color: '#aef8ff', dmg: 10, knock: 8 }); }
+            for (const i of [6, 12, 18]) { const q = F.P.segs[i].g.position; F.warn({ x: r1(q.x), z: r1(q.z), r: 1.8, time: 1.2, color: '#aef8ff', dmg: 13, knock: 8, tag: ['heavy', 3] }); }
           }
         }
       } else if (S.st === 1) {
-        const [tx, tz] = knotSpot(S.pin % 10);
+        const [tx, tz] = knotSpot(S, S.pin % 10);
         move(tx, tz, 11);
         if (S.stT > .8) {
-          if (F.hits && ++S.claw >= hitsNeed(F)) { F.pip(1); if (S.pips > 0) { S.st = 2; S.stT = 0; S.lit = 0; F.warn({ x: r1(tx), z: r1(tz), r: 4.4, time: 1.1, color: '#ff7ab8', fx: 'boom', dmg: 11, knock: 14 }); } }
-          else if (S.stT > 8) { S.st = 2; S.stT = 0; S.lit = 0; }
+          if (F.hits && ++S.claw >= hitsNeed(F)) { F.pip(1); if (S.pips > 0) { S.st = 2; S.stT = 0; S.lit = 0; F.warn({ x: r1(tx), z: r1(tz), r: 4.8, time: 1.1, color: '#ff7ab8', fx: 'boom', dmg: 15, knock: 14 }); } }
+          else if (S.stT > 6) { S.st = 2; S.stT = 0; S.lit = 0; }
         }
       } else {
         // off he goes, round the far side of the lake, then comes back hungry
@@ -2159,7 +2454,7 @@ export function createBossesA(ctx) {
       if (ph === 3 && S.st === 0 && S.lit === 0) light(F);
     }
 
-    const weak = F => { if (F.S.st !== 1 || F.S.stT < .8) return null; const [x, z] = knotSpot(F.S.pin % 10); return { x, y: 0, z, r: 1.8, height: 2.4 }; };
+    const weak = F => { if (F.S.st !== 1 || F.S.stT < .8) return null; const [x, z] = knotSpot(F.S, F.S.pin % 10); return { x, y: 0, z, r: 1.8, height: 2.4 }; };
 
     function view(F, dt) {
       const S = F.S, P = F.P, t = S.t, ph = phaseOf(F), intro = F.b.intro, dead = F.dead;
@@ -2178,12 +2473,35 @@ export function createBossesA(ctx) {
         const a = tr[j], b = tr[Math.min(tr.length - 1, j + 1)], d = hyp(b[0] - a[0], b[1] - a[1]) || 1, u = clamp((want - have) / d, 0, 1);
         along.push([lerp(a[0], b[0], u), lerp(a[1], b[1], u)]); want += GAP;
       }
+      // the floor: the middle drops out, and later the lantern posts sail round the hole
+      const holed = ph > 1 && !dead, age = F.since('hole', holed), open = holed && age > 2.6;
+      F.floor('mid', { on: !open });
+      P.mid.visible = !holed || age < 3.8;
+      P.mid.position.y = -.01 - (open ? (age - 2.6) ** 2 * 8 : 0) + (holed && !open ? Math.sin(t * 36) * .05 : 0);
+      P.mid.rotation.y = open ? (age - 2.6) * 2.4 : 0;
+      P.pool.visible = holed; P.swirls.forEach((g, i) => g.rotation.y = -t * (2.4 - i * .6));
+      if (holed && F.changed('sink', open) && open) { F.shake(.9); F.tone(120, 30, 1.4, 'sawtooth', .22); F.emit(0, -.5, CZ, ['#bff8ff', '#6ae8d8', '#8c8ca0'], { n: 120, speed: 7, up: 7, life: 1.2, size: .26 }); }
+      if (holed && F.changed('warnSink', holed) ) ctx.callout?.('THE MIDDLE IS GIVING WAY!');
+      if (open && intro <= 0) {
+        const me = F.me();
+        if (me) {
+          const d = hyp(me.x, me.z - CZ) || 1;
+          if (d < 9) ctx.push?.(-me.x / d * .9, -(me.z - CZ) / d * .9);
+          if (d < HOLE + .75) F.touch('pool' + Math.floor(t / 1.1), () => true, { dmg: 7, from: [0, CZ], knock: 0 });
+          if (Math.random() < dt * 20) { const a = rand(0, TAU); F.emit(Math.sin(a) * (HOLE - .4), -.4, CZ + Math.cos(a) * (HOLE - .4), ['#bff8ff', '#6ae8d8'], { n: 1, speed: .5, up: 1.4, g: 2, life: .7, size: .14 }); }
+        }
+      }
+      P.posts.forEach((p, i) => {
+        const [x2, z2] = dead ? POSTS[i] : postAt(S, i);
+        F.floor('p' + i, { x: r2(x2), z: r2(z2) });
+        p.x = x2; p.z = z2; p.post.position.set(x2, 0, z2); p.ring.position.set(x2, .07, z2); p.arrow.position.x = x2; p.arrow.position.z = z2;
+      });
       const tied = S.st === 1 && !dead ? ease(S.stT / .9) : 0;
-      const [px, pz] = POSTS[S.pin % 10];
+      const px = P.posts[S.pin % 10].x, pz = P.posts[S.pin % 10].z;
       const pos = P.segs.map((q, i) => {
         let sx = along[i][0], sz = along[i][1], sy = 1.1 + Math.sin(t * 4 - i * .55) * .32;
         if (tied) {                                    // wound round and round the post, with a fat knot in front
-          const [kx, kz] = knotSpot(S.pin % 10), turn = (i - 3) * .44 + angle(kx - px, kz - pz), r = 1.9 + (i % 2) * .06;
+          const [kx, kz] = knotSpot(S, S.pin % 10), turn = (i - 3) * .44 + angle(kx - px, kz - pz), r = 1.9 + (i % 2) * .06;
           const coil = [px + Math.sin(turn) * r, 0, pz + Math.cos(turn) * r];
           coil[1] = .45 + i * .085 + Math.sin(t * 9 + i) * .05;
           if (i < 3) { coil[0] = lerp(kx, coil[0], i / 3); coil[1] = lerp(.8, coil[1], i / 3); coil[2] = lerp(kz, coil[2], i / 3); }
@@ -2205,7 +2523,7 @@ export function createBossesA(ctx) {
       });
       // head
       let hy = 1.45 + Math.sin(t * 3.4) * .16 + rise * 10, pitch = Math.sin(t * 3.4 + 1) * .06, roll = Math.sin(t * 2) * .05, yaw = S.hd, hx = x, hz = z;
-      if (tied) { const [kx, kz] = knotSpot(S.pin % 10); yaw = angle(kx - px, kz - pz) + Math.sin(t * 2.2) * .35; hy = lerp(hy, 1.3, tied); pitch = -.34; roll = Math.sin(t * 5) * .22 * tied; hx = lerp(x, kx, tied); hz = lerp(z, kz, tied); }
+      if (tied) { const [kx, kz] = knotSpot(S, S.pin % 10); yaw = angle(kx - px, kz - pz) + Math.sin(t * 2.2) * .35; hy = lerp(hy, 1.3, tied); pitch = -.34; roll = Math.sin(t * 5) * .22 * tied; hx = lerp(x, kx, tied); hz = lerp(z, kz, tied); }
       const biting = S.st === 0 && S.lunge > 0;
       if (biting && S.lunge > .35) { pitch = -.3 * clamp((1.25 - S.lunge) / .5, 0, 1); hy += .5; }
       P.head.position.set(hx, hy, hz); P.head.rotation.set(pitch, yaw, roll, 'YXZ');
@@ -2227,13 +2545,13 @@ export function createBossesA(ctx) {
         if (lit && !done && F.changed('quarter' + i, Math.floor(u * 4)) && u > .2) F.tone(300 + u * 500, 320 + u * 500, .12, 'sine', .12);
       });
       if (F.changed('st', S.st) && !dead) {
-        if (S.st === 1) { F.say('Old Knot', 'Oh no. Oh no no. I appear to be a shoelace.', '#5affe0'); ctx.callout?.('KNOTTED! BONK HIS HEAD!'); F.shake(.55); F.tone(700, 100, .8, 'sawtooth', .16); const [kx, kz] = knotSpot(S.pin % 10); F.emit(kx, 1.5, kz, [AQUA, GLOW, '#ffffff'], { n: 60, speed: 8, up: 5, life: .9, size: .22 }); }
+        if (S.st === 1) { F.say('Old Knot', 'Oh no. Oh no no. I appear to be a shoelace.', '#5affe0'); ctx.callout?.('KNOTTED! BONK HIS HEAD!'); F.shake(.55); F.tone(700, 100, .8, 'sawtooth', .16); const [kx, kz] = knotSpot(S, S.pin % 10); F.emit(kx, 1.5, kz, [AQUA, GLOW, '#ffffff'], { n: 60, speed: 8, up: 5, life: .9, size: .22 }); }
         if (S.st === 2) { F.tone(100, 400, .9, 'sawtooth', .14); F.say('Old Knot', 'Unknotted! Now where were we? Ah yes. Supper.', '#5affe0'); F.shake(.4); }
       }
       if (biting && F.changed('biteSay', Math.floor(t * .8))) F.tone(150, 500, .5, 'square', .1);
       if (F.changed('ph', ph) && !dead) {
-        if (ph === 2) { F.say('Old Knot', 'Two lanterns now. And mind the sparkles on my back.', '#5affe0'); F.shake(.4); }
-        if (ph === 3) { F.say('Old Knot', 'ALL the lanterns! The whole lake shall spin!', '#ff7ab8'); F.shake(.7); F.tone(60, 30, 2, 'sawtooth', .22); }
+        if (ph === 2) { F.say('Old Knot', 'Two lanterns now. And oh dear, there goes the floor.', '#5affe0'); ctx.banner?.('THE STONE CAVES IN', 'Stay out of the whirlpool', '#5affe0'); F.shake(.4); }
+        if (ph === 3) { F.say('Old Knot', 'ALL the lanterns! Round and round they sail!', '#ff7ab8'); ctx.banner?.('THE LANTERNS SET SAIL', 'The posts are moving', '#ff7ab8'); F.shake(.7); F.tone(60, 30, 2, 'sawtooth', .22); }
       }
       if (ph === 3 && !dead && intro <= 0 && S.st === 0) {
         const me = F.me();
@@ -2261,11 +2579,12 @@ export function createBossesA(ctx) {
     }
 
     return boss({
-      name: 'Old Knot', title: 'The Eel Without End', color: '#5affe0', radius: 2.2, height: 3.4, pips: 5,
-      at: [0, 0, -9], keys: ['st', 'stT', 'hx', 'hz', 'hd', 'lure', 'lit', 'wrap', 'w0', 'w1', 'w2', 'pin', 'claw', 'lunge'],
+      name: 'Old Knot', title: 'The Eel Without End', color: '#5affe0', radius: 2.2, height: 3.4, pips: 6,
+      at: [0, 0, -9], keys: ['st', 'stT', 'hx', 'hz', 'hd', 'lit', 'wrap', 'w0', 'w1', 'w2', 'pin', 'claw', 'lunge', 'orb'],
       map, build, host, view, death, weak, hud,
-      init(F) { Object.assign(F.S, { hz: -9, hd: 0, turn: 1, bite: 0, spark: 2 }); F.crumbs = []; F.ang = [null, null, null]; F.aim = [0, 0]; light(F); },
-      cheer: ['A GRANNY KNOT!', 'A SHEEPSHANK!', 'A BOWLINE!', 'ONE LAST TWIST!'], finish: 'TIED FOR GOOD!',
+      restore(F) { F.floor('mid', { on: true }); },
+      init(F) { Object.assign(F.S, { hz: -9, hd: 0, turn: 1, bite: 0, spark: 2, lure: 0 }); F.crumbs = []; F.ang = [null, null, null]; F.aim = [0, 0]; light(F); },
+      cheer: ['A GRANNY KNOT!', 'A SHEEPSHANK!', 'A BOWLINE!', 'A HALF HITCH!', 'ONE LAST TWIST!'], finish: 'TIED FOR GOOD!',
       pipAt: F => [F.P.head.position.x, F.P.head.position.y + 5.4, F.P.head.position.z - 2],
       cam: { dist: 14.5, pitch: .72, lift: 1.3 },
       shot: { near: 11, far: 21, look: () => [0, 3, -6] }
@@ -2277,6 +2596,9 @@ export function createBossesA(ctx) {
      ===================================================================== */
   const undertow = (() => {
     const EGG = [0, 3], STONES = [[-7.3, -.6], [7.3, -.6], [0, 10.6]], NOTES = [262, 330, 392], HUES = ['#5ad8ff', '#ff8ac8', '#b8ff6a'];
+    // half way, the landing splits into an inner nest and an outer ring that turn against each other; then the tide pulls the ring under
+    const CORE = 5.2, RIM = 11.2, CZ = 3, DIP = 1.15;
+    const turnBy = (x, z, a) => [x * Math.cos(a) + (z - CZ) * Math.sin(a), CZ - x * Math.sin(a) + (z - CZ) * Math.cos(a)];
     const BACK = -15.6, BIG = 1.34, SKIN = '#8468d0', SKIN_D = '#543c98', SKIN_L = '#c8b0ff', BELLY = '#ffeede', LIP = '#ff7aa8', FIN = '#30d0c8', FIN_D = '#1c90a0', GOLD = '#ffc83d';
 
     function map() {
@@ -2286,14 +2608,12 @@ export function createBossesA(ctx) {
         floorY: -6,
         palette: { top: '#a8b0cc', side: '#6a74a0', under: '#444c74', trim: '#ffd8e8', pattern: 'stone' },
         pieces: [
-          { k: 'disc', x: 0, y: 0, z: 3, r: 11.2, thick: 1.4 },
+          { k: 'disc', id: 'core', x: 0, y: 0, z: CZ, r: CORE, thick: 1.4, hide: true, dynamic: true },
+          { k: 'disc', id: 'ring', x: 0, y: 0, z: CZ, r: RIM, r0: CORE, thick: 1.4, hide: true, dynamic: true },
           { k: 'column', x: EGG[0], z: EGG[1], r: 1.35, y0: -.4, y1: 1.2, hide: true }
         ],
         start: [0, 0, 8], checkpoints: [[0, 0, 8]], marks: { start: [0, 0, 8], boss: [0, 0, BACK] }, zones: [],
         art(a) {
-          // an old temple landing: coral-pink bands set flush, and lotus petals round the nest
-          for (const [r, n, c] of [[2.9, 30, '#e890b0'], [6.2, 60, '#7ac8c8'], [9.6, 92, '#e890b0']]) ringBoxes(n, r, (x, z, t) => a.box(EGG[0] + x, .007 + (r % 1) * .004, EGG[1] + z, TAU * r / n * .9, .012, .2, c, 'stone', 0, t, 0));
-          for (let i = 0; i < 12; i++) { const t = i / 12 * TAU; a.box(Math.sin(t) * 2.1, .016, 3 + Math.cos(t) * 2.1, .7, .012, 1.0, i % 2 ? '#f8b8d0' : '#ffd8e8', 'snow', 0, t, 0); }
           // the drum of the landing, down into the water, with carved pillars
           ringBoxes(48, 11, (x, z, t, i) => { a.box(x, -2.4, 3 + z, 1.45, 2.2, .5, i % 2 ? '#6a74a0' : '#7a84b0', 'brick', 0, t, 0); a.box(x * 1.02, -1.3, 3 + z * 1.02, 1.5, .24, .4, '#ffd8e8', 'stone', 0, t, 0); if (i % 4 === 0) { a.box(x * 1.05, -3.6, 3 + z * 1.05, .9, 5, .9, '#8a94c0', 'stone', 0, t, 0); a.glow(x * 1.1, -2, 3 + z * 1.1, .34, .5, .34, '#8affe0'); } });
           for (let i = 0; i < 5; i++) a.box(0, -3.6 - i * .9, 3, 17 - i * 2.4, .9, 17 - i * 2.4, i % 2 ? '#4a547c' : '#56608a', 'stone', 0, i * .4, 0);
@@ -2321,6 +2641,22 @@ export function createBossesA(ctx) {
 
     function build(F) {
       const P = F.P = {};
+      // the landing in two turning parts: the nest in the middle and the ring round it
+      P.core = group(F.root, 0, 0, CZ);
+      model(P.core, b => {
+        for (let k = 0; k < 8; k++) b.box(0, -.7 - k * .001, 0, CORE * 1.9, 1.39, CORE * .78, '#a8b0cc', 'stone', 0, k / 8 * Math.PI);
+        for (let i = 0; i < 12; i++) { const t = i / 12 * TAU; b.box(Math.sin(t) * 2.3, .012, Math.cos(t) * 2.3, .8, .012, 1.2, i % 2 ? '#f8b8d0' : '#ffd8e8', 'snow', 0, t, 0); }
+        for (let i = 0; i < 4; i++) { const t = i * 1.5708 + .4; b.box(Math.sin(t) * 3.9, .016, Math.cos(t) * 3.9, .34, .012, 1.9, '#7ac8c8', 'stone', 0, t, 0); }
+        ringBoxes(44, CORE - .2, (x, z, t, i) => b.box(x, .02, z, .7, .012, .22, i % 4 ? '#e890b0' : '#ffd86a', 'metal', 0, t, 0));
+      });
+      P.ring = group(F.root, 0, 0, CZ);
+      model(P.ring, (b, l) => {
+        ringBoxes(36, (CORE + RIM) / 2, (x, z, t, i) => b.box(x, -.7, z, TAU * (CORE + RIM) / 2 / 36 * 1.02, 1.39 + (i % 2) * .006, RIM - CORE - .1, i % 6 < 3 ? '#a8b0cc' : '#8890b4', 'stone', 0, t, 0));
+        ringBoxes(64, RIM - .16, (x, z, t, i) => b.box(x * .99, -.6, z * .99, 1.08, 1.2, .34, i % 2 ? '#6a74a0' : '#7a84b0', 'brick', 0, t, 0));
+        for (let i = 0; i < 12; i++) { const t = i / 12 * TAU; b.box(Math.sin(t) * 8.2, .012, Math.cos(t) * 8.2, .3, .012, 3.4, '#e890b0', 'stone', 0, t, 0); l.box(Math.sin(t) * 10.4, .03, Math.cos(t) * 10.4, .34, .05, .34, '#8affe0', 'plain', 0, t + .785); }
+      });
+      P.tide = F.mesh(F.root, new THREE.RingGeometry(CORE + .1, RIM, 48), F.soft('#5ad8ff', .3), 0, .1, CZ); P.tide.rotation.x = -Math.PI / 2; P.tide.visible = false;
+      F.tideGeo = P.tide.geometry;
       // the head: broad, flat, tiny eyes, a mouth like a garage door
       const head = P.head = group(F.root, 0, -1, BACK);
       model(head, (b, l) => {
@@ -2405,21 +2741,26 @@ export function createBossesA(ctx) {
       F.rainer = rainField(F, '#a8d8ff', 200);
     }
 
-    const phaseOf = F => F.S.pips >= 4 ? 1 : F.S.pips >= 2 ? 2 : 3;
-    const hitsNeed = F => 3 + Math.floor((F.players() - 1) / 2);
+    const phaseOf = F => F.S.pips >= 5 ? 1 : F.S.pips >= 3 ? 2 : 3;
+    const hitsNeed = F => 4 + Math.floor((F.players() - 1) / 2);
+    const tideDip = F => F.move() === 'tide' && !F.dead ? ease((F.S.mt - 1.9) / .45) * (1 - ease((F.S.mt - 4.9) / .6)) : 0;
+    const floorAt = (F, x, z) => hyp(x, z - CZ) > CORE ? -DIP * tideDip(F) : 0;
+    const stoneAt = (F, k) => turnBy(STONES[k][0], STONES[k][1], F.P.spin ?? 0);
     const songOf = S => { const v = Math.floor(S.song / 100); const R = seeded(v * 7 + 2), pool = [0, 1, 2], out = []; while (pool.length) out.push(pool.splice(Math.floor(R() * pool.length), 1)[0]); return out; };
     const songSt = S => Math.floor(S.song / 10) % 10, songAt = S => S.song % 10;
     const setSong = (S, st, at) => S.song = Math.floor(S.song / 100) * 100 + st * 10 + at;
 
     const moves = {
-      slam: { dur: 7.2, at: F => { const x0 = F.S.side * 3.4, z0 = -9, d = angle(F.S.ax - x0, F.S.az - z0), len = clamp(hyp(F.S.ax - x0, F.S.az - z0) + .8, 6, 20); return [[.1, { x: x0, z: z0, dir: r2(d), len: r1(len), width: 2.3, time: 1.45, color: '#5ad8ff', dmg: 16, knock: 13 }]]; } },
-      tail: { dur: 4.2, at: F => { const s = F.S.side; return [[.2, { x: s * 12.5, z: r1(F.S.az), dir: r2(-s * Math.PI / 2), len: 25, width: 3.2, time: 1.6, color: '#8a7aff', dmg: 15, knock: 14 }]]; } },
-      wave: { dur: 3.8, at: () => [[.2, { x: 0, z: -12, r: 17, width: 12.5, time: 1.5, color: '#bfe8ff', fx: 'wave', dmg: 12, knock: 12 }], [1.3, { x: 0, z: -12, r: 27, width: 21, time: 1.4, color: '#bfe8ff', fx: 'wave', dmg: 12, knock: 12 }]] },
-      pull: { dur: 5, at: F => [0, 1, 2, 3].map(k => { const R = seeded(F.S.seq * 5 + k); return [.4 + k * .8, { x: r1((R() - .5) * 15), z: r1(-2 + R() * 12), r: 1.6, time: 1.3, color: '#8affe0', dmg: 10, knock: 7 }]; }) },
-      gulp: { dur: 7, at: () => [[.1, { x: EGG[0], z: EGG[1], r: 3, time: 2, color: '#ff5a9a', dmg: 14, knock: 12 }]] },
-      leap: { dur: 4.4, at: F => [[.2, { x: r1(F.S.ax), z: r1(F.S.az), r: 4.6, time: 2, color: '#ff5a7a', fx: 'boom', dmg: 20, knock: 16 }], [2.3, { x: r1(F.S.ax), z: r1(F.S.az), r: 10, width: 6, time: 1.1, color: '#bfe8ff', fx: 'wave', dmg: 11, knock: 10 }]] }
+      slam: { dur: 6.6, at: F => { const x0 = F.S.side * 3.4, z0 = -9, d = angle(F.S.ax - x0, F.S.az - z0), len = clamp(hyp(F.S.ax - x0, F.S.az - z0) + .8, 6, 20); return [[.1, { x: x0, z: z0, dir: r2(d), len: r1(len), width: 2.5, time: 1.35, color: '#5ad8ff', dmg: 19, knock: 13, tag: ['swallow', 3] }]]; } },
+      twin: { dur: 5.4, at: F => [1, -1].map((m, i) => { const [ax, az] = twinAim(F.S, m), x0 = F.S.side * m * 3.4, d = angle(ax - x0, az + 9), len = clamp(hyp(ax - x0, az + 9) + .8, 6, 20); return [.1 + i * .7, { x: r1(x0), z: -9, dir: r2(d), len: r1(len), width: 2.5, time: 1.3, color: '#5ad8ff', dmg: 17, knock: 13, tag: ['swallow', 3] }]; }) },
+      tail: { dur: 4.2, at: F => { const s = F.S.side; return [[.2, { x: s * 12.5, z: r1(F.S.az), dir: r2(-s * Math.PI / 2), len: 25, width: 3.4, time: 1.5, color: '#8a7aff', dmg: 19, knock: 14 }]]; } },
+      wave: { dur: 3.8, at: () => [0, 1, 2].map(k => [.2 + k * 1, { x: 0, z: -12, r: 15 + k * 6, width: 10.6 + k * 5.4, time: 1.4, color: '#bfe8ff', fx: 'wave', dmg: 15, knock: 12 }]) },
+      pull: { dur: 5, at: F => [0, 1, 2, 3, 4, 5].map(k => { const R = seeded(F.S.seq * 5 + k); return [.4 + k * .55, { x: r1((R() - .5) * 15), z: r1(-2 + R() * 12), r: 1.7, time: 1.25, color: '#8affe0', dmg: 13, knock: 7 }]; }) },
+      gulp: { dur: 6.4, at: () => [[.1, { x: EGG[0], z: EGG[1], r: 3, time: 1.9, color: '#ff5a9a', dmg: 17, knock: 12 }]] },
+      tide: { dur: 6 }
     };
-    const PLAN = [null, ['slam', 'tail', 'slam', 'gulp', 'wave'], ['slam', 'pull', 'gulp', 'slam', 'tail', 'wave'], ['leap', 'slam', 'gulp', 'wave', 'slam', 'pull']];
+    const PLAN = [null, ['slam', 'tail', 'gulp', 'wave', 'slam', 'pull'], ['slam', 'pull', 'gulp', 'twin', 'tide', 'tail', 'slam', 'wave'], ['twin', 'slam', 'tide', 'gulp', 'wave', 'slam', 'tail', 'pull']];
+    const twinAim = (S, m) => m > 0 ? [S.ax, S.az] : [-S.ax, S.az > 3 ? S.az - 4.5 : S.az + 4.5];
 
     // the whisker tip lands here
     const tipAt = S => { const x0 = S.side * 3.4, z0 = -9, d = angle(S.ax - x0, S.az - z0), len = clamp(hyp(S.ax - x0, S.az - z0) + .8, 6, 20) - .8; let x = x0 + Math.sin(d) * len, z = z0 + Math.cos(d) * len; const k = hyp(x, z - 3); if (k > 10.2) { x *= 10.2 / k; z = 3 + (z - 3) * 10.2 / k; } return [x, z]; };
@@ -2429,14 +2770,16 @@ export function createBossesA(ctx) {
       const S = F.S, ph = phaseOf(F), alive = F.alive(), list = F.sorted();
       S.stT += dt;
       S.stones = F.has('lullaby_stones') ? 1 : 0;
+      if (ph > 1) S.spin = r2((S.spin + dt * (ph === 2 ? .2 : .3) * ease((F.since('split', true) - 2) / 2)) % (TAU * 40));
       const hurt = (how) => { F.pip(1); if (S.pips <= 0) S.out = how; };
       // warmth: dancing beside the egg, and the hatching
       const dancers = alive.filter(q => q.emote === 1 && hyp(q.x - EGG[0], q.z - EGG[1]) < 4).length;
       // 0..1 is warmth; 2 means hatched, which waits for the fight to be under way
       if (S.st !== 2 && S.warm < 2) S.warm = clamp(S.warm + (dancers ? dt * (.1 + dancers * .03) : -dt * .006), 0, 1);
-      if (S.warm >= 1 && S.pips <= 4) S.warm = 2;
+      if (S.warm >= 1 && S.pips <= 5) S.warm = 2;
       // riding the hatchling into his forehead
-      if (S.ride > 0) { S.ride += dt; if (S.ride > 1.5 && S.ride - dt <= 1.5) hurt(2); if (S.ride > 4) S.ride = 0; }
+      if (S.ride > 0) { S.ride += dt; if (S.ride > 1.5 && S.ride - dt <= 1.5) hurt(2); if (S.ride > 4) S.ride = -10; }
+      else if (S.ride < 0) S.ride = Math.min(0, S.ride + dt);        // the little one needs its breath back
       else if (S.warm >= 2 && S.pips > 0) {
         const [hx, hz] = spiritHome(S.t);
         const rider = alive.find(q => hyp(q.x - hx, q.z - hz) < 1.7);
@@ -2451,9 +2794,10 @@ export function createBossesA(ctx) {
         else if (state === 2) {
           const order = songOf(S), at = songAt(S);
           F.on = F.on ?? [0, 0, 0];
-          STONES.forEach(([x, z], k) => {
+          STONES.forEach((_, k) => {
+            const [x, z] = stoneAt(F, k);
             const stood = alive.some(q => hyp(q.x - x, q.z - z) < 1.15);
-            const struck = F.struck(x, 0, z, .9, 1.2).length;
+            const struck = F.struck(x, floorAt(F, x, z), z, .9, 1.2).length;
             F.on[k] = stood ? F.on[k] + dt : 0;
             if (songSt(S) !== 2 || !(struck || (F.on[k] > .45 && F.on[k] - dt <= .45))) return;
             if (order[songAt(S)] === k) {
@@ -2467,7 +2811,8 @@ export function createBossesA(ctx) {
       // his own business
       if (!S.mv && S.st !== 2) {
         S.gap += dt;
-        if (S.gap > (ph === 3 ? .7 : 1.3) && alive.length && S.pips > 0) {
+        if (F.was !== ph) { if (F.was) S.gap = -3; F.was = ph; }
+        if (S.gap > [0, .9, .6, .4][ph] && alive.length && S.pips > 0) {
           const key = PLAN[ph][S.turn % PLAN[ph].length]; S.turn++; S.gap = 0;
           const p = alive[S.seq % alive.length];
           S.side = p.x < -1 ? -1 : p.x > 1 ? 1 : (S.turn % 2 ? 1 : -1);
@@ -2477,19 +2822,19 @@ export function createBossesA(ctx) {
       }
       const mv = F.move();
       // the windows where he can be hurt
-      if (S.st === 0 && ((mv === 'slam' && S.mt > 1.7) || (mv === 'gulp' && S.mt > 1.2)) && S.claw === 0) { S.st = 1; S.stT = 0; F.got = 0; }
+      if (S.st === 0 && ((mv === 'slam' && S.mt > 1.6) || (mv === 'gulp' && S.mt > 1.2)) && S.claw === 0) { S.st = 1; S.stT = 0; F.got = 0; }
       if (S.st === 1) {
-        if (F.hits && ++F.got >= hitsNeed(F)) { hurt(1); S.claw = 1; S.st = 3; S.stT = 0; if (mv === 'gulp') S.mt = Math.max(S.mt, 6); else S.mt = Math.max(S.mt, 6.2); }
-        else if (mv === 'slam' && S.mt > 6.4) { S.st = 0; S.claw = 1; }
-        else if (mv === 'gulp' && S.mt > 6.3) {
+        if (F.hits && ++F.got >= hitsNeed(F)) { hurt(1); S.claw = 1; S.st = 3; S.stT = 0; if (mv === 'gulp') S.mt = Math.max(S.mt, 5.7); else S.mt = Math.max(S.mt, 5.5); }
+        else if (mv === 'slam' && S.mt > 5.4) { S.st = 0; S.claw = 1; }
+        else if (mv === 'gulp' && S.mt > 5.6) {
           // nobody stopped him: a crack in the shell, or the egg itself
           S.claw = 1; S.st = 0; S.egg++;
-          if (S.egg >= 3) { S.st = 2; S.stT = 0; S.mv = 0; F.got = 0; }
+          if (S.egg >= 2) { S.st = 2; S.stT = 0; S.mv = 0; F.got = 0; }
         }
         else if (!mv) S.st = 0;
       } else if (S.st === 2) {
         if (F.hits && ++F.got >= hitsNeed(F) + 1) { S.st = 3; S.stT = 0; S.egg = 1; S.gap = -1; }
-        else if (S.stT > 14) { S.st = 3; S.stT = 0; S.egg = 1; S.gap = -1; }
+        else if (S.stT > 12) { S.st = 3; S.stT = 0; S.egg = 1; S.gap = -1; }
       } else if (S.st === 3 && S.stT > 1.6) S.st = 0;
     }
 
@@ -2498,13 +2843,34 @@ export function createBossesA(ctx) {
       if (S.st === 2 && S.stT > .8) return { x: 0, y: 0, z: -6.6, r: 2.4, height: 3 };
       if (S.st !== 1) return null;
       if (F.move() === 'gulp') return S.mt > 2.2 ? { x: 0, y: 0, z: -6.6, r: 2.4, height: 3 } : null;
-      if (S.mt < 1.7 || S.mt > 6.2) return null;
-      const [x, z] = tipAt(S); return { x, y: 0, z, r: 1.6, height: 1.6 };
+      if (S.mt < 1.6 || S.mt > 5.4) return null;
+      const [x, z] = tipAt(S); return { x, y: floorAt(F, x, z), z, r: 1.6, height: 1.6 };
     };
 
     function view(F, dt) {
       const S = F.S, P = F.P, t = S.t, mv = F.move(), mt = S.mt, ph = phaseOf(F), intro = F.b.intro, dead = F.dead, out = Math.max(0, S.out);
       const rise = intro > 0 ? 1 - ease((3.4 - intro) / 2.4) : 0;
+      S.stones = F.has('lullaby_stones') ? 1 : 0;
+      // the floor turns, and the tide takes the outer ring under
+      const split = ph > 1 && !dead, since = F.since('split', ph > 1);
+      P.spin = P.spin ?? S.spin;
+      if (split) P.spin += dt * (ph === 2 ? .2 : .3) * ease((since - 2) / 2);
+      if (!dead) P.spin += (S.spin - P.spin) * Math.min(1, dt * (F.host ? 30 : 3));
+      const dip = tideDip(F);
+      F.floor('core', { yaw: r2(-P.spin * 1.4) }); F.floor('ring', { yaw: r2(P.spin), y: r2(-DIP * dip) });
+      P.core.rotation.y = -P.spin * 1.4; P.ring.rotation.y = P.spin; P.ring.position.y = -DIP * dip;
+      if (split && F.changed('split', since > 2) && since > 2) { F.shake(.8); F.tone(70, 40, 2, 'sawtooth', .22); for (let i = 0; i < 20; i++) F.emit(Math.sin(i / 20 * TAU) * CORE, .2, CZ + Math.cos(i / 20 * TAU) * CORE, ['#bfe8ff', '#ffffff'], { n: 6, speed: 3, up: 5, life: .9, size: .18 }); }
+      P.tide.visible = mv === 'tide' && !dead && mt < 5.5;
+      if (P.tide.visible) {
+        P.tide.material.opacity = mt < 1.9 ? (Math.sin(mt * (8 + mt * 7)) > 0 ? .45 : .12) : .5; P.tide.position.y = mt < 1.9 ? .1 : -.12;
+        if (F.changed('tideSay', S.seq)) { ctx.callout?.('THE TIDE! GET TO THE NEST!'); F.tone(300, 90, 1.8, 'sine', .2); F.say('Undertow', 'Tide is coming IN, little fish!', '#8ac8ff'); }
+        if (mt > 2.2 && mt < 4.8) {
+          const me = F.me();
+          if (me && me.y < -.35 && hyp(me.x, me.z - CZ) > CORE) { const d = hyp(me.x, me.z - CZ); ctx.push?.((me.z - CZ) / d * 2.4, -me.x / d * 2.4); }
+          F.touch('tide' + S.seq, q => q.y < -.35 && hyp(q.x, q.z - CZ) > CORE, { dmg: 13, knock: 0 });
+          if (Math.random() < dt * 60) { const a = rand(0, TAU), rr = rand(CORE + .4, RIM); F.emit(Math.sin(a) * rr, -.1, CZ + Math.cos(a) * rr, ['#bfe8ff', '#ffffff', '#5ad8ff'], { n: 2, speed: 2, up: 1.5, life: .5, size: .16 }); }
+        }
+      }
       // where his head is
       let hx = Math.sin(t * .5) * .8, hy = .2 + Math.sin(t * 1.2) * .3, hz = BACK, pitch = Math.sin(t * .9) * .025, roll = Math.sin(t * .6) * .02, yaw = 0, jaw = .14 + Math.max(0, Math.sin(t * 1.4)) * .14, sc = BIG;
       let lids = .18;
@@ -2514,13 +2880,6 @@ export function createBossesA(ctx) {
       if (stun) { hz -= stun * 2.5; roll += Math.sin(t * 26) * .09 * stun; pitch -= stun * .18; jaw = .5 * stun; lids = .8; }
       if (mv === 'wave' && !dead) { pitch -= bump(mt, 0, 1.4, .6) * .22; hy += bump(mt, 0, 1.4, .6) * 2.4 - bump(mt, 1.4, 2.4, .3) * 1.6; jaw = lerp(jaw, .5, bump(mt, .2, 2.6, .4)); }
       if (mv === 'pull' && !dead) { const k = bump(mt, .2, 4.6, .6); jaw = lerp(jaw, .85 + Math.sin(t * 9) * .05, k); hz += k * 2.6; pitch += k * .08; }
-      if (mv === 'leap' && !dead) {
-        // under he goes, up and over, and back again
-        const down = ramp(mt, .2, .9), fly = clamp((mt - 1.2) / 2, 0, 1), back = ramp(mt, 3.3, 4.2);
-        if (mt < 1.2) hy -= down * 12;
-        else if (mt < 3.3) { hx = lerp(0, S.ax, Math.sin(fly * Math.PI / 2)); hz = lerp(BACK, S.az - 4, fly); hy = -10 + Math.sin(fly * Math.PI * .86) * 20; pitch = -.7 + fly * 1.6; jaw = .6; if (fly >= .99) hy = -12; }
-        else { hy = lerp(-12, hy, back); }
-      }
       hy -= rise * 12; if (S.ride > 1.45 && S.ride < 2.4) { lids = .85; roll += Math.sin(t * 30) * .06; hz -= .8; }
       const singing = songSt(S) === 2 && songAt(S) > 0; if (singing) lids = Math.max(lids, songAt(S) * .24);
       if (S.stones && S.pips < 5 && !dead) lids = Math.max(lids, (5 - S.pips) * .11);
@@ -2543,20 +2902,24 @@ export function createBossesA(ctx) {
       P.whisk.forEach(w => {
         const root = [hx + w.s * 4.1 * BIG, hy + .5 * BIG, hz + 4.6 * BIG];
         let tip = [w.s * (8.6 + Math.sin(t * 1.1 + w.s) * 1.4), 3.2 + Math.sin(t * 1.7 + w.s * 2) * 1.6 - rise * 10, -7.6 + Math.cos(t * .9) * 1.2], lift = 3.4, lie = 0;
-        if (mv === 'slam' && w.s === S.side && !dead) {
-          const [x, z] = tipAt(S), up = ramp(mt, .1, 1.2), down = clamp((mt - 1.4) / .15, 0, 1) ** 2, back = ramp(mt, 6.3, 7.2);
+        const hits = (mv === 'slam' && w.s === S.side) || mv === 'twin';
+        if (hits && !dead) {
+          let x, z, lag = 0, out = 5.5;
+          if (mv === 'slam') [x, z] = tipAt(S);
+          else { const m = w.s === S.side ? 1 : -1; [x, z] = twinAim(S, m); lag = m > 0 ? 0 : .7; out = 4.6; }
+          const up = ramp(mt - lag, .1, 1.1), down = clamp((mt - lag - 1.3) / .15, 0, 1) ** 2, back = ramp(mt, out, out + .9);
           const high = [w.s * 5, 9.5, -5];
-          tip = mixAll(mixAll(mixAll(tip, high, up), [x, .42 + (S.st === 1 && F.weakOpen ? Math.sin(t * 14) * .1 : 0), z], down), tip, back);
+          tip = mixAll(mixAll(mixAll(tip, high, up), [x, floorAt(F, x, z) + .42 + (S.st === 1 && F.weakOpen ? Math.sin(t * 14) * .1 : 0), z], down), tip, back);
           lie = down * (1 - back); lift = lerp(3.4, 1.4, lie);
         }
-        if (stun) tip = mixAll(tip, [w.s * 10, 7, -9], stun * (mv === 'slam' && w.s === S.side ? 0 : 1));
+        if (stun) tip = mixAll(tip, [w.s * 10, 7, -9], stun * (hits ? 0 : 1));
         if (dead) { const k = ramp(dead, .3, 1.6); tip = mixAll(tip, [w.s * 9, hy - 2, -8], k); lift = 3.4 * (1 - k); }
         const mid = [(root[0] + tip[0]) / 2 + w.s * (2.6 - lie * 1.6), Math.max(root[1], tip[1]) + lift - lie * 1.1, (root[2] + tip[2]) / 2];
         const at = u => { const v = 1 - u; return [v * v * root[0] + 2 * v * u * mid[0] + u * u * tip[0], v * v * root[1] + 2 * v * u * mid[1] + u * u * tip[1] + Math.sin(u * 9 - t * 3) * .25 * (1 - lie) * u, v * v * root[2] + 2 * v * u * mid[2] + u * u * tip[2]]; };
         let a = at(0);
         w.segs.forEach((g, i) => { const b = at((i + 1) / 14); span(g, ...a, ...b); g.scale.z *= 1.12; a = b; g.visible = hy > -8; });
       });
-      if (mv === 'slam' && !dead && mt > 1.55 && F.changed('slam', S.seq)) { const [x, z] = tipAt(S); F.shake(.55); F.tone(130, 45, .6, 'square', .18); F.emit(x, .4, z, ['#bfe8ff', '#ffffff', '#5ad8ff'], { n: 60, speed: 8, up: 6, life: .8, size: .22 }); F.ring(x, .2, z, '#5ad8ff', 3.4, .4); }
+      if (mv === 'slam' && !dead && mt > 1.45 && F.changed('slam', S.seq)) { const [x, z] = tipAt(S); F.shake(.55); F.tone(130, 45, .6, 'square', .18); F.emit(x, .4, z, ['#bfe8ff', '#ffffff', '#5ad8ff'], { n: 60, speed: 8, up: 6, life: .8, size: .22 }); F.ring(x, .2, z, '#5ad8ff', 3.4, .4); }
       // the tail
       P.tail.visible = mv === 'tail' && !dead;
       if (P.tail.visible) {
@@ -2566,12 +2929,8 @@ export function createBossesA(ctx) {
         if (mt > 1.8 && F.changed('tail', S.seq)) { F.shake(.5); F.tone(100, 400, .4, 'sawtooth', .14); for (let i = -8; i <= 8; i += 2) F.emit(i, .4, S.az, ['#bfe8ff', '#ffffff'], { n: 7, speed: 4, up: 4, life: .6, size: .18 }); }
       }
       if (mv === 'pull' && !dead && mt > .8 && mt < 4.4) {
-        ctx.push?.(0, -1.9);
+        ctx.push?.(0, -2.7);
         if (Math.random() < dt * 40) F.emit(rand(-10, 10), rand(.2, 2), rand(0, 13), ['#8affe0', '#ffffff'], { n: 2, speed: .5, up: 0, g: 0, life: .5, size: .12 });
-      }
-      if (mv === 'leap' && !dead) {
-        if (mt > .5 && F.changed('dive', S.seq)) { F.emit(0, -5.5, BACK, ['#bfe8ff', '#ffffff'], { n: 90, speed: 7, up: 12, life: 1.2, size: .3 }); F.tone(300, 60, .8, 'sawtooth', .16); F.say('Undertow', 'BELLY FLOP!', '#8ac8ff'); }
-        if (mt > 2.2 && F.changed('flop', S.seq)) { F.shake(.9); F.tone(90, 30, 1.1, 'sawtooth', .24); F.emit(S.ax, .4, S.az, ['#bfe8ff', '#ffffff', '#5ad8ff'], { n: 160, speed: 11, up: 9, life: 1.2, size: .3 }); for (let i = 0; i < 3; i++) F.ring(S.ax, .2, S.az, '#bfe8ff', 5 + i * 3, .4 + i * .2); }
       }
       // the egg
       const gone = S.st === 2 && !dead;
@@ -2583,7 +2942,7 @@ export function createBossesA(ctx) {
       P.egg.rotation.z = Math.sin(t * (2 + S.warm * 3)) * (.03 + Math.min(1, S.warm) * .09); P.egg.scale.setScalar(1 + Math.sin(t * 3) * .02);
       P.egg.visible = !(hatched && dead && out === 2);
       P.cracks.forEach((g, k) => g.visible = k < S.egg || (hatched && k < 2));
-      if (F.changed('egg', S.egg) && S.egg > 0 && !dead) { F.shake(.4); F.tone(900, 300, .25, 'square', .16); F.emit(EGG[0], 2, EGG[1], ['#fff6e8', '#8affe0'], { n: 30, speed: 5, up: 4, life: .8, size: .18 }); F.float(EGG[0], 3, EGG[1], S.egg >= 3 ? 'SNATCHED!' : 'CRACK!', '#ff9ac8'); }
+      if (F.changed('egg', S.egg) && S.egg > 0 && !dead) { F.shake(.4); F.tone(900, 300, .25, 'square', .16); F.emit(EGG[0], 2, EGG[1], ['#fff6e8', '#8affe0'], { n: 30, speed: 5, up: 4, life: .8, size: .18 }); F.float(EGG[0], 3, EGG[1], S.egg >= 2 ? 'SNATCHED!' : 'CRACK!', '#ff9ac8'); }
       P.warm.visible = !dead && !hatched; P.warm.userData.fill.material.opacity = .04 + Math.min(1, S.warm) * .3; P.warm.userData.rim.material.opacity = .25 + Math.min(1, S.warm) * .7;
       P.warmGems.forEach((g, i) => { g.visible = !dead && !hatched && i < Math.round(Math.min(1, S.warm) * 10); if (g.visible) g.position.y = .3 + Math.abs(Math.sin(t * 4 + i)) * .14; });
       if (!dead && !hatched && F.changed('warmth', Math.floor(S.warm * 5)) && S.warm > F.lastWarm) { F.tone(400 + S.warm * 500, 500 + S.warm * 500, .15, 'sine', .14); F.emit(EGG[0], 2.6, EGG[1], ['#ffd86a', '#ff9a3a'], { n: 12, speed: 2, up: 3, g: -1, life: 1, size: .14 }); }
@@ -2616,14 +2975,16 @@ export function createBossesA(ctx) {
       const order = songOf(S), state = songSt(S), at = songAt(S);
       const humming = state === 1 && S.songT > .3 ? Math.floor((S.songT - .3) / 1) : -1;
       if (humming >= 0 && humming < 3 && (S.songT - .3) % 1 < .8 && F.changed('hum', S.song + humming * 1000)) { const f = NOTES[order[humming]]; F.tone(f, f, .8, 'sine', .22); F.tone(f * 2, f * 2, .5, 'sine', .07); }
-      if (F.changed('sung', at + Math.floor(S.song / 100) * 10) && at > 0) { const k = order[at - 1]; P.stones[k].flash = .7; F.tone(NOTES[k], NOTES[k], .9, 'sine', .24); F.emit(STONES[k][0], 1, STONES[k][1], [HUES[k], '#ffffff'], { n: 30, speed: 4, up: 5, life: 1, size: .18 }); }
+      if (F.changed('sung', at + Math.floor(S.song / 100) * 10) && at > 0) { const k = order[at - 1]; P.stones[k].flash = .7; F.tone(NOTES[k], NOTES[k], .9, 'sine', .24); F.emit(stoneAt(F, k)[0], 1, stoneAt(F, k)[1], [HUES[k], '#ffffff'], { n: 30, speed: 4, up: 5, life: 1, size: .18 }); }
       P.stones.forEach((st, k) => {
         const on = S.stones && !dead && intro <= 0;
+        const [kx, kz] = stoneAt(F, k), ky = floorAt(F, kx, kz);
+        st.g.position.x = kx; st.g.position.z = kz; st.beam.position.set(kx, 3 + ky, kz); st.ring.position.set(kx, .28 + ky, kz);
         st.flash = Math.max(0, st.flash - dt);
         const lit = (humming >= 0 && humming < 3 && order[humming] === k && (S.songT - .3) % 1 < .8) || st.flash > 0;
         st.beam.visible = !!on && lit; st.beam.rotation.y = t * 2;
         st.ring.visible = !!on && (state === 2 || lit); st.ring.scale.setScalar(1.3 + (lit ? .4 : Math.sin(t * 3) * .05)); st.ring.userData.rim.material.opacity = lit ? 1 : .45;
-        st.g.position.y = lit ? .14 : 0;
+        st.g.position.y = (lit ? .14 : 0) + ky;
       });
       if (F.changed('songOpen', state) && state === 2 && S.stones && !dead) ctx.callout?.('SING IT BACK!');
       if (F.changed('songOn', state === 1) && state === 1 && Math.floor(S.song / 100) === 1) F.say('Undertow', 'Stop that humming... it makes my whiskers droop...', '#8ac8ff');
@@ -2634,8 +2995,8 @@ export function createBossesA(ctx) {
       }
       if (mv === 'gulp' && F.changed('gulpSay', S.seq) && !dead) { F.say('Undertow', 'Just ONE little omelette...', '#8ac8ff'); F.tone(80, 500, 2, 'sine', .2); ctx.callout?.('STOP HIM! BONK HIS LIP!'); }
       if (F.changed('ph', ph) && !dead) {
-        if (ph === 2) { F.say('Undertow', 'Round and round the water goes! In you come!', '#8ac8ff'); F.shake(.5); }
-        if (ph === 3) { F.say('Undertow', 'I AM SO HUNGRY I COULD EAT THE SEA!', '#ff9ac8'); F.shake(.8); F.tone(55, 30, 2, 'sawtooth', .24); ctx.flash?.('#8ac8ff'); }
+        if (ph === 2) { F.say('Undertow', 'Round and round the water goes! In you come!', '#8ac8ff'); ctx.banner?.('THE LANDING TURNS', 'The nest and the ring spin against each other', '#8ac8ff'); F.shake(.8); }
+        if (ph === 3) { F.say('Undertow', 'I AM SO HUNGRY I COULD EAT THE SEA!', '#ff9ac8'); ctx.banner?.('FASTER, AND DEEPER', 'Run for the nest when the tide flashes', '#8ac8ff'); F.shake(.8); F.tone(55, 30, 2, 'sawtooth', .24); ctx.flash?.('#8ac8ff'); }
       }
       if (intro <= 2.4 && F.changed('hello', intro <= 2.4)) F.say('Undertow', 'What a lovely egg. I have the butter ready.', '#8ac8ff');
       if (F.changed('tip', t > 11) && t > 11 && !dead && !hatched) F.say('Undertow', 'No dancing by the egg! Warm eggs hatch and ruin breakfast.', '#8ac8ff');
@@ -2664,21 +3025,24 @@ export function createBossesA(ctx) {
 
     function hud(F) {
       const S = F.S;
+      if (F.move() === 'tide') return 'Get to the middle! The ring is sinking';
       if (S.st === 2) return 'He has the egg! Bonk his lip!';
       if (S.st === 1) return F.move() === 'gulp' ? (S.pips === 1 ? 'Break his jaw grip! Bonk!' : 'Stop the gulp! Bonk his lip!') : 'Bonk his whisker!';
       if (S.ride > 0) return 'Wheee!';
-      if (S.warm >= 2) return 'Ride the hatchling! (walk into it)';
+      if (S.warm >= 2 && S.ride === 0) return 'Ride the hatchling! (walk into it)';
       if (songSt(S) === 1 && S.stones) return 'Listen to the stones...';
       if (songSt(S) === 2 && S.stones) return 'Step on the stones in order ' + songAt(S) + '/3';
       return 'Guard the egg' + (S.warm > .05 ? ' · warmth ' + Math.round(Math.min(1, S.warm) * 100) + '%' : ' · dancing warms it');
     }
 
     return boss({
-      name: 'Undertow', title: 'A Catfish Who Wants an Omelette', color: '#8ab8ff', radius: 3, height: 7, pips: 5, final: true, outcomes: ['lullaby', 'battle', 'earlyhatch'],
-      at: [0, 0, BACK], keys: ['st', 'stT', 'ax', 'az', 'side', 'egg', 'warm', 'song', 'songT', 'stones', 'ride', 'rider', 'rx', 'rz'],
+      name: 'Undertow', title: 'A Catfish Who Wants an Omelette', color: '#8ab8ff', radius: 3, height: 7, pips: 6, final: true, outcomes: ['lullaby', 'battle', 'earlyhatch'],
+      at: [0, 0, BACK], keys: ['st', 'stT', 'ax', 'az', 'side', 'egg', 'warm', 'song', 'songT', 'spin', 'ride', 'rider', 'rx', 'rz'],
       map, moves, build, host, view, death, weak, hud,
-      init(F) { Object.assign(F.S, { gap: 0, turn: 0, claw: 0, side: 1, song: 0, songT: 0 }); F.got = 0; F.lastWarm = 0; },
-      cheer: ['A WHISKER SPRAINED!', 'HE IS GETTING DIZZY!', 'HIS JAW WOBBLES!', 'ONE MORE!'], finish: 'THE EGG IS SAFE!',
+      init(F) { Object.assign(F.S, { gap: 0, turn: 0, claw: 0, side: 1, song: 0, songT: 0, stones: 0 }); F.got = 0; F.lastWarm = 0; },
+      restore(F) { F.floor('ring', { y: 0 }); },
+      free(F) { F.tideGeo.dispose(); },
+      cheer: ['A WHISKER SPRAINED!', 'HE IS GETTING DIZZY!', 'HIS JAW WOBBLES!', 'HE IS SEEING STARS!', 'ONE MORE!'], finish: 'THE EGG IS SAFE!',
       pipAt: F => [0, Math.max(7, F.P.head.position.y + 7.4), -10],
       cam: { dist: 15, pitch: .56, lift: 2.6 },
       shot: { near: 15, far: 28, look: () => [0, 2, -11] }
@@ -2690,6 +3054,7 @@ export function createBossesA(ctx) {
      ===================================================================== */
   const grumble = (() => {
     const OUT = -2.6, IN = -10.6, SPOOLS = [[-7.6, 3.2], [7.6, 3.2]], TOOTH_Z = -17.4;
+    const PALM = 8.6;                              // half way, the ledge goes and two great stone hands catch everyone
     const ROCK = '#7a6488', ROCK_D = '#564468', ROCK_L = '#9c84a4', GUM = '#d8607a', GUM_D = '#a83a5c', TONGUE = '#ff7a8a', ENAMEL = '#fff6e0', ENAMEL_D = '#e0d0b0', ROT = '#6a5a28', MOSS = '#5a9a5a';
 
     function map() {
@@ -2700,13 +3065,14 @@ export function createBossesA(ctx) {
         palette: { top: '#b09c94', side: '#7a6488', under: '#564468', trim: '#e0c8b0', pattern: 'stone' },
         skins: { gum: { top: '#c84c6c', side: '#a83a5c', under: '#80284a', trim: '#e87890', pattern: 'fur' } },
         pieces: [
-          { k: 'deck', x: 0, y: 0, z: 6.5, w: 20, d: 13, thick: 1.4 },
+          { k: 'deck', id: 'ledge', x: 0, y: 0, z: 6.5, w: 20, d: 13, thick: 1.4, dynamic: true },
+          ...[-1, 1].map((s, i) => ({ k: 'deck', id: 'hand' + i, x: s * PALM / 2, y: -.01, z: 6.5, w: PALM, d: 13, thick: 1.4, hide: true, dynamic: true, on: false })),
           { k: 'deck', x: -4.6, y: -.02, z: -9.4, w: 3.2, d: 8.8, skin: 'gum', thick: .8 },
           { k: 'deck', x: 4.6, y: -.02, z: -9.4, w: 3.2, d: 8.8, skin: 'gum', thick: .8 },
           { k: 'deck', id: 'tongue', x: 0, y: .04, z: OUT, w: 6, d: 11, thick: .7, hide: true, dynamic: true },
           ...SPOOLS.map(([x, z]) => ({ k: 'column', x, z, r: .75, y0: -.3, y1: 1.7, hide: true }))
         ],
-        start: [0, 0, 9], checkpoints: [[0, 0, 9]], marks: { start: [0, 0, 9], boss: [0, 0, -13] }, zones: [],
+        start: [0, 0, 9], checkpoints: [[0, 0, 9], [-6, 0, 9], [6, 0, 9]], marks: { start: [0, 0, 9], boss: [0, 0, -13] }, zones: [],
         art(a) {
           const R = seeded(77);
           // the mountain face: rocky shoulders either side of the gaping mouth, and a brow above
@@ -2727,11 +3093,7 @@ export function createBossesA(ctx) {
           for (let i = 0; i < 6; i++) a.box(0, -7 - i * 1.6, -10, 17 - i * 2.4, 1.7, 12 - i * 1.4, i % 2 ? ROCK : ROCK_D, 'stone', 0, i * .08, 0);
           // lower molars along the outer gums
           for (const s of [-1, 1]) for (let k = 0; k < 6; k++) { const z = -5.6 - k * 1.6; a.box(s * 6.75, .35, z, 1.0, 1.5 - (k % 2) * .3, 1.2, k % 2 ? ENAMEL_D : ENAMEL, 'bone'); a.box(s * 6.75, -.6, z, 1.3, .8, 1.5, GUM_D, 'fur'); }
-          // the ledge's underside and its mossy, pebbled rim
-          for (let i = 0; i < 4; i++) a.box(0, -2.2 - i * 1.7, 6.8 - i * .4, 19 - i * 3.4, 1.8, 12 - i * 2, i % 2 ? ROCK_D : ROCK, 'stone', 0, i * .1, 0);
-          for (const s of [-1, 1]) for (let k = 0; k < 10; k++) { const z = .6 + k * 1.34; a.box(s * 10.25, -.25 + (k % 3) * .07, z, .7, .6, 1.2, k % 2 ? ROCK_L : ROCK, 'stone'); if (k % 3 === 0) a.box(s * 10.2, .14, z + .4, .6, .2, .7, MOSS, 'leaf'); }
-          // carved path marks and a little dentist's camp, off the walking floor
-          for (let k = 0; k < 6; k++) a.box(0, .008, 4.2 + k * 1.2, 2.2 - k * .16, .012, .24, '#e8d4bc', 'stone');
+          // a little dentist's camp, off the walking floor
           for (const s of [-1, 1]) {
             a.box(s * 13, -1.4, 7, 4.6, 1.2, 6, ROCK_D, 'stone'); a.box(s * 13, -.7, 7, 4.4, .24, 5.8, ROCK_L, 'stone'); for (let i = 0; i < 4; i++) a.box(s * 13, -2.8 - i * 1.6, 7, 3.6 - i * .8, 1.6, 4.6 - i, ROCK, 'stone');
             for (let i = 0; i < 4; i++) a.box(s * 13.4, .1 + i * .7, 6, 3 - i * .74, .72, 3.2 - i * .7, i % 2 ? '#ff9a6a' : '#e8e0f0', 'cloth');
@@ -2753,6 +3115,26 @@ export function createBossesA(ctx) {
 
     function build(F) {
       const P = F.P = {};
+      P.ledgeArt = group(F.root);
+      model(P.ledgeArt, (b, l) => {
+          // the ledge's underside and its mossy, pebbled rim
+          for (let i = 0; i < 4; i++) b.box(0, -2.2 - i * 1.7, 6.8 - i * .4, 19 - i * 3.4, 1.8, 12 - i * 2, i % 2 ? ROCK_D : ROCK, 'stone', 0, i * .1, 0);
+          for (const s of [-1, 1]) for (let k = 0; k < 10; k++) { const z = .6 + k * 1.34; b.box(s * 10.25, -.25 + (k % 3) * .07, z, .7, .6, 1.2, k % 2 ? ROCK_L : ROCK, 'stone'); if (k % 3 === 0) b.box(s * 10.2, .14, z + .4, .6, .2, .7, MOSS, 'leaf'); }
+          for (let k = 0; k < 6; k++) b.box(0, .008, 4.2 + k * 1.2, 2.2 - k * .16, .012, .24, '#e8d4bc', 'stone');
+      }, { shadow: false });
+      // the mountain's own two hands: palms to stand on, fingers curled over the far edge
+      P.hands = [-1, 1].map(s => {
+        const g = group(F.root, s * PALM / 2, 0, 6.5);
+        model(g, b => {
+          b.box(0, -.72, 0, PALM - .06, 1.42, 12.96, '#b09c94', 'stone');
+          for (let k = 0; k < 4; k++) { const x = -3.15 + k * 2.1; b.box(x, -.75, 7.2, 1.9, 1.3, 1.6, ROCK_L, 'stone'); b.box(x, -1.7, 7.9, 1.7, 1.4, 1.2, ROCK, 'stone', .4); b.box(x, -.008, 2.6, .16, .02, 7.4, ROCK_D, 'stone'); }
+          b.box(s * 3.6, -1.6, -4.6, 2.4, 1.6, 3.4, ROCK_L, 'stone', 0, s * .5);
+          b.box(s * 1.2, -2.2, -1, 5.4, 1.8, 7.6, ROCK, 'stone', 0, s * .2); b.box(s * 3.6, -3.6, -3.5, 4, 2.4, 6, ROCK_D, 'stone', .3, s * .35); b.box(s * 5.8, -5.6, -7, 3.4, 3, 6, ROCK_D, 'stone', .5, s * .5);
+          for (let k = 0; k < 7; k++) b.box(-s * (PALM / 2 - .12), -.02, -5.4 + k * 1.8, .24, .06, 1.2, k % 2 ? MOSS : '#e8d4bc', 'stone');
+        });
+        const edge = F.mesh(g, F.geo.box, F.soft('#ff3b4f', .6), -s * (PALM / 2 - .2), .06, 0); edge.scale.set(.4, .05, 12.8); edge.visible = false;
+        g.visible = false; return { g, edge, s };
+      });
       // the tongue, drawn exactly over its walking deck
       const tg = P.tongue = group(F.root, 0, .04, OUT);
       model(tg, b => {
@@ -2795,14 +3177,14 @@ export function createBossesA(ctx) {
       P.cracks = Array.from({ length: 4 }, (_, k) => { const g = model(bad, (b, l) => { for (let i = 0; i < 6; i++) l.box([-1.3, 1.3, -.5, .7][k] + (i % 2 ? .12 : -.12), 3.9 - i * .42 - (k > 1 ? .4 : 0), 1.08, .1, .5, .04, '#5a3818', 'plain', 0, 0, i % 2 ? .6 : -.6); }, { shadow: false }); g.visible = false; return g; });
       // two great spools of floss, and the string to the teeth
       P.spools = SPOOLS.map(([x, z]) => {
-        model(F.root, b => { b.box(0, .2, 0, 1.6, .4, 1.6, '#6a4a3a', 'wood'); b.box(0, 1.5, 0, 1.5, .24, 1.5, '#8a6a4a', 'wood'); }, { x, z, see: true });
+        const base = model(F.root, b => { b.box(0, .2, 0, 1.6, .4, 1.6, '#6a4a3a', 'wood'); b.box(0, 1.5, 0, 1.5, .24, 1.5, '#8a6a4a', 'wood'); }, { x, z, see: true });
         const reel = model(F.root, (b, l) => { b.box(0, 0, 0, 1.0, 1.1, 1.0, '#ffffff', 'cloth'); b.box(0, 0, 0, 1.0, 1.1, 1.0, '#e8f4ff', 'cloth', 0, .785); for (let i = -2; i <= 2; i++) l.box(0, i * .2, .72, .5, .05, .05, '#7ad8ff'); b.box(.8, 0, 0, .5, .2, .2, '#c8a050', 'metal'); b.box(1.0, .3, 0, .2, .6, .2, '#c8a050', 'metal'); }, { x, y: .9, z, see: true });
         const hint = F.cue('#8ae8ff', 1.35); hint.position.set(x, .08, z);
         const strand = model(F.root, (b, l) => l.box(0, 0, .5, .11, .11, 1, '#ffffff'), { shadow: false });
-        return { x, z, reel, hint, strand, spin: 0 };
+        return { x, z, base, reel, hint, strand, spin: 0 };
       });
       P.spit = Array.from({ length: 5 }, () => { const g = model(F.root, (b, l) => { blob(l, 0, 0, 0, .7, .6, .9, '#bfe8ff', 'plain', 4); l.box(-.2, .34, .5, .2, .2, .1, '#ffffff'); }, { shadow: false }); g.visible = false; return g; });
-      P.rocks = Array.from({ length: 6 }, (_, i) => { const g = model(F.root, b => { blob(b, 0, 0, 0, .9, .8, .9, ROCK, 'stone', 4); b.box(.4, .5, .3, .7, .6, .6, ROCK_L, 'stone', .4, i, .2); }); g.visible = false; return g; });
+      P.rocks = Array.from({ length: 3 }, (_, i) => { const g = model(F.root, b => { blob(b, 0, 0, 0, .9, .8, .9, ROCK, 'stone', 4); b.box(.4, .5, .3, .7, .6, .6, ROCK_L, 'stone', .4, i, .2); }); g.visible = false; return g; });
       P.tears = Array.from({ length: 2 }, () => { const g = model(F.root, (b, l) => { for (let i = 0; i < 12; i++) l.box((i % 2 ? .12 : -.12), -i * .9, 0, .9 - i * .02, .92, .24, i % 3 ? '#8ad8ff' : '#d8f4ff'); }, { shadow: false }); g.visible = false; return g; });
       P.blooms = Array.from({ length: 16 }, (_, i) => { const c = ['#ff8ac0', '#ffffff', '#ffd23d', '#8ac8ff'][i % 4], g = model(F.root, (b, l) => { b.box(0, .25, 0, .1, .5, .1, MOSS); for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; b.box(Math.sin(a) * .28, .55, Math.cos(a) * .28, .28, .1, .34, c, 'cloth', 0, a); } l.box(0, .6, 0, .2, .12, .2, '#ffb02e'); }, { x: (i % 2 ? 1 : -1) * (8.4 + (i % 3) * .5), z: .8 + Math.floor(i / 2) * 1.5 }); g.visible = false; return g; });
       P.bow = group(F.root, 0, 4, -34);
@@ -2810,19 +3192,31 @@ export function createBossesA(ctx) {
       P.bow.visible = false;
     }
 
-    const phaseOf = F => F.S.pips >= 4 ? 1 : F.S.pips >= 2 ? 2 : 3;
-    const hitsNeed = F => 2 + Math.floor((F.players() - 1) / 2);
-    const flossNeed = F => 4 + Math.floor((F.players() - 1) / 2) * 2;
+    const phaseOf = F => F.S.pips >= 5 ? 1 : F.S.pips >= 3 ? 2 : 3;
+    const hitsNeed = F => 3 + Math.floor((F.players() - 1) / 2);
+    const flossNeed = F => 6 + Math.floor((F.players() - 1) / 2) * 2;
     // closed, dock, in, chew, chomp, out
-    const DUR = [99, 4.6, 2.2, 6.2, 1.4, 1.8];
-    const CHOMP_WARN = 4.4;
+    const DUR = [99, 3.8, 2.2, 5.2, 1.4, 1.8];
+    const CHOMP_WARN = 3.6;
+    // the hands: how far apart they are pulled, how high each rides, and the shiver before they part
+    function hands(F) {
+      if (F.dead || phaseOf(F) < 2) return { on: false, open: 0, tip: 0, warn: false };
+      const age = F.since('hands', true), S = F.S, u = S.t % 10, k = ease((age - 2.6) / 1.5);
+      const open = k * (u < 3 ? 0 : u < 4 ? ease(u - 3) : u < 8 ? 1 : 1 - ease(u - 8));
+      const still = S.st === 1 || S.st === 5 ? 0 : 1;            // they hold level to let everyone board the tongue
+      F.P.level = F.P.level === undefined ? still : F.P.level + (still - F.P.level) * Math.min(1, F.dt * 3);
+      return { on: age > 2.2, open: open * (phaseOf(F) === 3 ? 2.2 : 1.8), tip: Math.sin(S.t * 1.3) * (phaseOf(F) === 3 ? .65 : .4) * k * F.P.level, warn: k > .9 && u > 1.6 && u < 3.6 };
+    }
+    const palmY = (H, x) => !H.on ? 0 : x < -H.open ? H.tip : x > H.open ? -H.tip : 0;
     const tongueZ = S => S.st === 2 ? lerp(OUT, IN, ease(S.stT / DUR[2])) : S.st === 3 || S.st === 4 || S.st === 0 ? IN : S.st === 5 ? lerp(IN, OUT, ease(S.stT / DUR[5])) : OUT;
-    const rockSpots = S => { const R = seeded(S.turn * 3 + 9); return [[S.ax, S.az], ...[0, 1, 2].map(() => [r1((R() - .5) * 15), r1(2 + R() * 9)])]; };
+    // boulders bowl across the floor from alternate sides, one lane after another
+    const rolls = S => [0, 1, 2].map(k => ({ s: (S.kind + k) % 2 ? 1 : -1, z: r1(k ? clamp(S.az + (k === 1 ? 3.6 : -3.6), 1.4, 11.6) : S.az), t: 1.3 + k * .55 }));
 
     function host(F, dt) {
       const S = F.S, ph = phaseOf(F), alive = F.alive();
       S.stT += dt * (ph === 3 && (S.st === 1 || S.st === 3) ? 1.15 : 1);
       const next = st => { S.st = st; S.stT = 0; };
+      if (F.was !== ph) { if (F.was) S.gap = -2.5; F.was = ph; }
       if (S.st === 0) {
         // clamped shut: floss him open
         const tugs = SPOOLS.reduce((n, [x, z]) => n + F.struck(x, 0, z, 1, 1.5).length, 0);
@@ -2834,7 +3228,7 @@ export function createBossesA(ctx) {
         if (S.stT > DUR[2]) { next(3); S.claw = 0; }
       } else if (S.st === 3) {
         if (S.claw === 0 && F.hits && ++F.got >= hitsNeed(F)) { F.pip(1); S.claw = 1; F.got = 0; }
-        if (S.stT > CHOMP_WARN && !F.warned) { F.warned = true; F.warn({ x: 0, z: -16.2, dir: 0, len: 11.4, width: 6, time: (DUR[3] - S.stT) / (ph === 3 ? 1.15 : 1), color: '#ff3b4f', dmg: 14, knock: 8 }); }
+        if (S.stT > CHOMP_WARN && !F.warned) { F.warned = true; F.warn({ x: 0, z: -16.2, dir: 0, len: 11.4, width: 6, time: (DUR[3] - S.stT) / (ph === 3 ? 1.15 : 1), color: '#ff3b4f', dmg: 22, knock: 8 }); }
         if (S.stT > DUR[3]) { next(4); S.turn++; }
       } else if (S.st === 4) {
         if (S.stT > DUR[4] && S.pips > 0) next(ph > 1 ? 0 : 5);
@@ -2843,13 +3237,13 @@ export function createBossesA(ctx) {
       }
       // the mountain makes trouble on the ledge
       S.gap += dt;
-      if ((S.st === 1 || S.st === 3 || S.st === 0) && S.gap > (ph === 1 ? 4.6 : ph === 2 ? 3.8 : 2.8) && alive.length && S.pips > 0) {
+      if ((S.st === 1 || S.st === 3 || S.st === 0) && S.gap > (ph === 1 ? 3.2 : ph === 2 ? 2.7 : 2.1) && alive.length && S.pips > 0) {
         S.gap = 0; S.kind++;
         const p = alive[S.kind % alive.length], kind = ph === 1 ? (S.kind % 2) : S.kind % 3;
         S.ax = r1(clamp(p.x, -8.6, 8.6)); S.az = r1(clamp(p.z, 1.6, 11.4)); S.atk = kind + 1; S.atkT = 0;
-        if (kind === 0) rockSpots(S).forEach(([x, z], k) => F.warn({ x, z, r: 1.6, time: 1.3 + k * .18, color: '#e8a060', dmg: 11, knock: 8 }));
-        else if (kind === 1) { if (p.z > 0) F.warn({ x: 0, z: -5, dir: r2(angle(S.ax, S.az + 5)), len: 19, width: 2.6, time: 1.5, color: '#8ae8ff', dmg: 11, knock: 12 }); }
-        else F.warn({ x: 0, z: -4, r: 11.5, width: 6.6, time: 1.6, color: '#c8a0ff', fx: 'wave', dmg: 11, knock: 11 });
+        if (kind === 0) rolls(S).forEach(q => F.warn({ x: -q.s * 11, z: q.z, dir: r2(q.s * Math.PI / 2), len: 22, width: 2.2, time: q.t, color: '#e8a060', dmg: 14, knock: 9 }));
+        else if (kind === 1) { if (p.z > 0) for (const a of ph > 1 ? [-.3, .3] : [0]) F.warn({ x: 0, z: -5, dir: r2(angle(S.ax, S.az + 5) + a), len: 19, width: 2.6, time: 1.35, color: '#8ae8ff', dmg: 14, knock: 12, tag: ['fog', 3] }); }
+        else F.warn({ x: 0, z: -4, r: 11.5, width: 6.6, time: 1.45, color: '#c8a0ff', fx: 'wave', dmg: 14, knock: 11, tag: ['fog', 3] });
       }
       if (S.atk) { S.atkT += dt; if (S.atkT > 2.4) S.atk = 0; }
     }
@@ -2860,8 +3254,21 @@ export function createBossesA(ctx) {
       const S = F.S, P = F.P, t = S.t, ph = phaseOf(F), intro = F.b.intro, dead = F.dead;
       const z = dead ? lerp(tongueZ(S), IN, ramp(dead, 0, 1.2)) : tongueZ(S);
       // the walking deck goes first, so whoever stands on it is carried
-      L()?.set('tongue', { z: Math.round(z * 100) / 100 });
+      F.floor('tongue', { z: Math.round(z * 100) / 100 });
       P.tongue.position.z = z; P.tongue.position.y = .04;
+      // the ledge, then the hands
+      const H = hands(F), torn = ph > 1 && !dead, age = F.since('hands', ph > 1 && !dead), palms = H.on || (dead > 0 && ph > 1);
+      F.floor('ledge', { on: !H.on });
+      P.ledgeArt.visible = dead > 0 || !torn || age < 3.6;
+      P.ledgeArt.position.y = torn && age > 2.2 ? -((age - 2.2) ** 2) * 10 : torn ? Math.sin(t * 40) * .07 : 0;
+      P.hands.forEach((q, i) => {
+        const x = q.s * (PALM / 2 + H.open), y = (i ? -H.tip : H.tip) - .01;
+        F.floor('hand' + i, { on: palms, x: r2(x), y: r2(y) });
+        q.g.visible = palms && !dead; q.g.position.set(x, y - (torn && age < 2.2 ? (2.2 - age) * 5 : 0), 6.5);
+        q.edge.visible = H.warn && Math.sin(t * 18) > -.3;
+      });
+      if (F.changed('grab', H.on) && H.on) { F.shake(1); F.tone(90, 30, 1.6, 'sawtooth', .24); for (let k = 0; k < 6; k++) F.emit(rand(-9, 9), .2, rand(1, 12), [ROCK_L, '#e8d4bc', '#ffffff'], { n: 20, speed: 6, up: 6, life: 1, size: .24 }); }
+      if (F.changed('part', H.warn) && H.warn) { ctx.callout?.('THE HANDS ARE PARTING!'); F.tone(120, 80, 1.2, 'square', .14); F.shake(.3); }
       const rise = intro > 0 ? 1 - ease((3.4 - intro) / 2.4) : 0;
       // the upper jaw: up when open, slammed when he chomps
       let drop = 0;
@@ -2878,7 +3285,7 @@ export function createBossesA(ctx) {
         F.spit = .25;
       }
       // whoever is still inside gets spat back onto the ledge
-      if (F.spit > 0) { F.spit -= dt; if (F.spit <= 0) { const me = F.me(); if (me && me.z < -3.6) { sendMe(clamp(me.x, -6, 6), 6); F.emit(me.x, 1.5, 6, ['#bfe8ff', '#ffffff'], { n: 30, speed: 5, up: 4, life: .7, size: .18 }); F.tone(200, 700, .35, 'sine', .16); } } }
+      if (F.spit > 0) { F.spit -= dt; if (F.spit <= 0) { const me = F.me(); if (me && me.z < -3.6) { const x = H.on ? (me.x < 0 ? -5.5 : 5.5) : clamp(me.x, -6, 6); ctx.place?.(x, 1.2, 6, Math.PI); F.emit(me.x, 1.5, 6, ['#bfe8ff', '#ffffff'], { n: 30, speed: 5, up: 4, life: .7, size: .18 }); F.tone(200, 700, .35, 'sine', .16); } } }
       // eyes
       const pain = S.st === 3 && S.claw ? 1 : 0;
       P.eyes.forEach(e => {
@@ -2907,10 +3314,11 @@ export function createBossesA(ctx) {
       if (F.weakOpen && Math.random() < dt * 9) F.emit(rand(-1, 1), 4, TOOTH_Z + 1.4, ['#a0e040', '#d8ff8a'], { n: 1, speed: .4, up: 1.6, g: -.6, life: 1, size: .2 });
       // floss
       P.spools.forEach((q, i) => {
-        const live = S.st === 0 && !dead && intro <= 0, tugged = F.changed('floss' + i, S.floss) && S.floss > 0 && F.me() && hyp(F.me().x - q.x, F.me().z - q.z) < 4;
+        const lift = palmY(H, q.x), live = S.st === 0 && !dead && intro <= 0, tugged = F.changed('floss' + i, S.floss) && S.floss > 0 && F.me() && hyp(F.me().x - q.x, F.me().z - q.z) < 4;
         if (tugged) { q.spin = .5; F.tone(300 + S.floss * 70, 500 + S.floss * 70, .14, 'square', .12); F.emit(q.x, 2, q.z, ['#ffffff', '#8ae8ff'], { n: 14, speed: 4, up: 3, life: .5, size: .14 }); }
         q.spin = Math.max(0, q.spin - dt);
-        q.reel.rotation.y += dt * q.spin * 24; q.reel.position.y = .9 + (live ? Math.abs(Math.sin(t * 4 + i)) * .08 : 0);
+        q.reel.rotation.y += dt * q.spin * 24; q.reel.position.y = .9 + lift + (live ? Math.abs(Math.sin(t * 4 + i)) * .08 : 0);
+        q.base.position.y = lift;
         q.hint.visible = live; q.hint.scale.setScalar(1.35 + Math.sin(t * 7) * .14);
         const end = dead > .9 ? [tx, ty + 3, tz] : [i ? 1.7 : -1.7, 3.6, TOOTH_Z + .6];
         const sag = live ? .2 : 1.4;
@@ -2925,14 +3333,16 @@ export function createBossesA(ctx) {
       }
       if (S.st === 3 && S.stT > CHOMP_WARN && F.changed('warnSay', S.turn) && !dead) { ctx.callout?.('CHOMP COMING! HOP ONTO THE GUMS!'); for (let i = 0; i < 3; i++) F.tone(700, 700, .1, 'square', .14, i * .3); }
       if (F.changed('claw', S.claw) && S.claw && !dead) { F.say('Grumbletooth', 'YEOWWW! My molar! My beautiful molar!', '#ffb08a'); F.tone(500, 100, 1.1, 'sawtooth', .2); F.shake(.8); F.emit(0, 3, TOOTH_Z + 1.5, ['#a0e040', '#ffffff', ENAMEL], { n: 80, speed: 9, up: 5, life: 1, size: .24 }); }
-      // falling rocks and spit
+      // rolling boulders and spit
       const atk = !dead && S.atk ? S.atk : 0;
-      const rocks = atk === 1 ? rockSpots(S) : null;
+      const bowl = atk === 1 ? rolls(S) : null;
       P.rocks.forEach((g, k) => {
-        g.visible = false; if (!rocks || k >= rocks.length) return;
-        const hit = 1.3 + k * .18, u = 1 - (hit - S.atkT) / 1.3;
-        if (u > 0 && u < 1) { g.visible = true; g.position.set(rocks[k][0], .6 + (1 - u * u) * 13, rocks[k][1]); g.rotation.set(u * 5, k, u * 3); }
-        if (u >= 1 && u < 1.14 && F.changed('rock' + k, S.turn * 100 + S.kind)) { F.shake(.25); F.tone(120, 50, .2, 'square', .14); F.emit(rocks[k][0], .4, rocks[k][1], [ROCK_L, ROCK, '#e8d4bc'], { n: 24, speed: 6, up: 3, life: .6, size: .2 }); }
+        g.visible = false; if (!bowl) return;
+        const q = bowl[k], u = (S.atkT - q.t + .3) / .65, x = lerp(-q.s * 11, q.s * 11, u);
+        if (u < 0 || u > 1) return;
+        g.visible = true; g.position.set(x, palmY(H, x) + .8, q.z); g.rotation.set(0, 0, -q.s * u * 16); g.scale.setScalar(1.35);
+        if (Math.random() < dt * 30) F.emit(x, .2, q.z, [ROCK_L, '#e8d4bc'], { n: 2, speed: 2, up: 2, life: .5, size: .16 });
+        if (F.changed('rock' + k, S.turn * 100 + S.kind)) { F.shake(.25); F.tone(90, 60, .5, 'square', .12); }
       });
       P.spit.forEach((g, k) => {
         const u = (S.atkT - 1.35 - k * .08) / .6; g.visible = atk === 2 && u > 0 && u < 1; if (!g.visible) return;
@@ -2940,7 +3350,7 @@ export function createBossesA(ctx) {
       });
       if (atk === 3 && S.atkT > 1.6 && F.changed('sneeze', S.kind)) { F.shake(.6); F.tone(400, 60, .7, 'sawtooth', .18); F.float(0, 4, 0, 'AH-CHOO!', '#ffffff'); F.emit(0, 2, -3, ['#bfe8ff', '#ffffff', '#c8a0ff'], { n: 90, speed: 11, up: 3, life: .9, size: .2 }); }
       if (F.changed('ph', ph) && !dead) {
-        if (ph === 2) { F.say('Grumbletooth', 'No no no. I am keeping my mouth SHUT.', '#ffb08a'); F.shake(.4); }
+        if (ph === 2) { F.say('Grumbletooth', 'Get OFF my chin! I will hold you, you little pests!', '#ffb08a'); ctx.banner?.('THE LEDGE GIVES WAY', 'The mountain catches you in both hands', '#ffd8a0'); F.shake(.8); }
         if (ph === 3) { F.say('Grumbletooth', 'It is LOOSE! I can feel it wobbling! AAAA!', '#ff8a8a'); F.shake(.8); F.tone(60, 30, 1.8, 'sawtooth', .24); }
       }
       if (intro <= 2.4 && F.changed('hello', intro <= 2.4)) F.say('Grumbletooth', 'OWWWW. Who goes there? Are you... a dentist?', '#ffb08a');
@@ -2967,11 +3377,11 @@ export function createBossesA(ctx) {
     }
 
     return boss({
-      name: 'Grumbletooth', title: 'The Mountain With a Toothache', color: '#ffa06a', radius: 3, height: 9, pips: 5,
+      name: 'Grumbletooth', title: 'The Mountain With a Toothache', color: '#ffa06a', radius: 3, height: 9, pips: 6,
       at: [0, 0, -13], keys: ['st', 'stT', 'floss', 'turn', 'claw', 'atk', 'atkT', 'ax', 'az', 'kind'],
       map, build, host, view, death, weak, hud,
       init(F) { Object.assign(F.S, { st: 5, stT: 0, gap: 0, kind: -1, turn: 0 }); F.got = 0; F.spit = 0; },
-      cheer: ['IT WOBBLES!', 'A CRACK!', 'NEARLY OUT!', 'ONE MORE YANK!'], finish: 'IT IS OUT!',
+      cheer: ['IT WOBBLES!', 'A CRACK!', 'IT IS SPLITTING!', 'NEARLY OUT!', 'ONE MORE YANK!'], finish: 'IT IS OUT!',
       pipAt: F => F.S.st === 3 || F.S.st === 2 ? [0, 6.6, -16] : [0, 8.6, -5],
       cam: { dist: 13.5, pitch: .54, lift: 3.3 },
       // inside the mouth the camera ducks in under the upper teeth

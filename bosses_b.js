@@ -1,5 +1,7 @@
 // Shadow and parlour bosses. Each fight is a game on a layered arena: pips instead of health, and every pose,
 // prop and danger is drawn from a short list of numbers, so guests see exactly what the host plays.
+// Part way through every fight the arena itself changes. Each device rebuilds it from the same numbers and
+// moves only its own goblin; hazards that sweep, spin or open are judged by each device for itself.
 
 export function createBossesB(ctx) {
   const { THREE, kit } = ctx, M = kit.MATS, TAU = Math.PI * 2, HALF = Math.PI / 2;
@@ -8,6 +10,8 @@ export function createBossesB(ctx) {
   const r2 = v => Math.round(v * 100) / 100, rand = (a, b) => a + Math.random() * (b - a), hyp = Math.hypot;
   const angle = (dx, dz) => Math.atan2(dx, dz), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   const seeded = s => { let v = (Math.abs(Math.floor(s * 9301 + 49297)) % 2147483646) + 1; return () => (v = v * 16807 % 2147483647) / 2147483647; };
+  const HARD = 1.3;                              // every hit from these bosses lands harder than the mobs'
+  const pack = (x, z) => Math.round((x + 45) * 10) * 1000 + Math.round((z + 45) * 10), unpack = v => [Math.floor(v / 1000) / 10 - 45, (v % 1000) / 10 - 45];
   const digit = (n, i, base) => Math.floor(n / base ** i) % base, setDigit = (n, i, base, d) => n + (d - digit(n, i, base)) * base ** i;
 
   /* ================= model helpers ================= */
@@ -94,8 +98,23 @@ export function createBossesB(ctx) {
     F.shake = a => ctx.shake?.(a);
     F.callout = t => ctx.callout?.(t);
     F.toast = t => ctx.toast?.(t);
-    F.warn = o => { if (F.host) ctx.warn({ y: 0, color: '#ff3b4f', ...o }); };
+    F.warn = o => { if (F.host) ctx.warn({ y: 0, color: '#ff3b4f', ...o, dmg: Math.round((o.dmg ?? 0) * HARD) }); };
     F.bolt = (...a) => { if (F.host) ctx.bolt(...a); };
+    // this device's own goblin, for dangers that are part of the arena
+    F.me = () => F.crew[0];
+    F.zap = (dmg, fx, fz, knock = 8) => {
+      const me = ctx.me, q = F.me(), now = F.S.t;
+      if (!me || !q?.alive || F.dead || now - (F.zapped ?? -9) < 1) return false;
+      F.zapped = now;
+      const dx = me.x - fx, dz = me.z - fz, d = hyp(dx, dz) || 1;
+      ctx.strike?.(Math.round(dmg * HARD), dx / d, dz / d, knock);
+      return true;
+    };
+    F.status = (key, opts) => ctx.status?.(key, opts);
+    F.put = (x, y, z, face) => ctx.place?.(x, y, z, face);
+    F.piece = (id, patch) => ctx.layers?.set?.(id, patch);
+    // true on the frame this device's arena has to change shape
+    F.shape = mode => { if (F.mode === mode) return false; F.was = F.mode; F.mode = mode; return true; };
     F.has = id => !!(ctx.has?.(id) || (Array.isArray(F.params.items) ? F.params.items.includes(id) : F.params.items?.[id]));
     F.alive = () => F.crew.filter(q => q.alive);
     // goblins in one order every device agrees on
@@ -115,7 +134,7 @@ export function createBossesB(ctx) {
       F.marks = spec.moves[key].at?.(F) ?? []; F.fired = 0;
     };
     F.move = () => F.S.mv ? spec.order[F.S.mv - 1] : null;
-    F.drop = n => { if (F.host) F.S.pips = Math.max(0, F.S.pips - (n ?? 1)); };
+    F.drop = n => { if (F.host) F.S.pips = clamp(F.S.pips - (n ?? 1), 0, F.spec.pips); };
     spec.build(F);
     buildPips(F);
     return F;
@@ -322,7 +341,12 @@ export function createBossesB(ctx) {
   const vell = (() => {
     const JARS = [[-9.4, -4.4], [9.4, -4.4], [-10.2, 2.2], [10.2, 2.2], [-9.4, 8.8], [9.4, 8.8]], DOOR = [0, 10.9], LECTERN = [-5.2, -6.6], SEAT = [0, -12.2], DROP = [0, -5.2], BIG = [[-5.2, -.6], [5.2, -.6], [0, 1.6]];
     const FUR = '#efe3c8', FUR_D = '#c8b69a', ROBE = '#8c2244', ROBE_D = '#561430', WING = '#a4548e', WING_D = '#3c1a4c', WING_L = '#d88aae', GOLD = '#ffc94a', GOLD_D = '#a87420', INK = '#160c26', EYE = '#2a1650', LID = '#d8c6a8', WOOD = '#5a3224', WOOD_L = '#8a5230', VIOLET = '#9a7cff', CYAN = '#7ae8ff';
-    const DOZE = 11.6, peeks = F => F.phase() === 1 || F.S.miss >= 2 ? [5] : [3.4, 8], peekLen = F => F.S.miss >= 2 ? 1.15 : 1.6, warnLen = F => F.S.miss >= 2 ? 1.3 : .85;
+    const DOZE = 11.6, peeks = F => F.S.miss >= 4 ? [5] : F.phase() === 1 ? [3.4, 8] : [2.6, 6, 9.2], peekLen = F => F.S.miss >= 4 ? 1.15 : 1.6, warnLen = F => F.S.miss >= 4 ? 1.3 : .75;
+    // the inside of his biggest jar, south of the court: where the team is "filed" twice a fight
+    const JZ = 30, JR = 9, FLASH = [1.3, 2.7, 4.1];
+    const shakeAt = S => { const n = Math.floor(S.stt / 3.2); return { at: S.stt - n * 3.2, dir: (S.seq * 1.7 + n * 2.4) % TAU }; };
+    const tongueAt = S => S.seq + .85 * S.stt + 1.1 * Math.sin(S.stt * .55);
+    const crackAt = S => { const a = S.seq * 1.9 + S.swap * 2.6; return [Math.sin(a) * 8.2, JZ + Math.cos(a) * 8.2]; };
     // is he peeking (2), about to (1), or asleep (0)?
     const peek = F => {
       if (F.S.st !== 1) return 0;
@@ -343,7 +367,7 @@ export function createBossesB(ctx) {
         theme: { sky: ['#0c0920', '#40265c'], fog: [34, 105], sun: '#c4b8ff', light: [.92, .86, 1.05], air: ['#c8a0ff', '#ffd08a'], abyss: { type: 'dark', colors: ['#0a0716', '#1a1033', '#ffb04a'] } },
         floorY: -16,
         palette: { top: '#51466e', side: '#342b4c', under: '#221a36', trim: '#d0a04e', pattern: 'stone' },
-        pieces: [{ k: 'deck', x: 0, y: 0, z: 2, w: 24, d: 20, thick: 1.2 }],
+        pieces: [{ k: 'deck', x: 0, y: 0, z: 2, w: 24, d: 20, thick: 1.2 }, { k: 'disc', x: 0, y: 0, z: JZ, r: JR, hide: true }],
         start: [0, 0, 8], checkpoints: [[0, 0, 8]], marks: { start: [0, 0, 8], boss: [0, 0, SEAT[1]] }, zones: [],
         art(a) {
           const R = seeded(41);
@@ -561,6 +585,38 @@ export function createBossesB(ctx) {
       P.dots = Array.from({ length: 16 }, () => { const m = F.mesh(F.root, F.geo.box, F.soft('#ffd84a', .9)); m.scale.set(.3, .1, .55); m.visible = false; return m; });
       // carried-jar markers and the lifting ring
       P.lifts = [0, 1, 2, 3].map(() => F.cue('#ffffff', .8));
+      // the inside of the jar: glass, a stopper far overhead, the sweeping tongue, ink, and the cracks
+      const jail = P.jail = group(F.root, 0, 0, JZ); jail.visible = false;
+      F.geo.cyl = new THREE.CylinderGeometry(1, 1, 1, 40);
+      const floor = new THREE.MeshLambertMaterial({ color: '#2c2048' }); F.own.push(floor);
+      F.mesh(jail, F.geo.cyl, floor, 0, -.42, 0).scale.set(JR + .35, .8, JR + .35);
+      model(jail, (b, l) => {
+        for (const [r, c, n] of [[JR, '#d0a04e', 60], [6.2, '#8a6a3a', 40], [3, '#6a50a0', 24]]) ringBoxes(n, r, (x, z, t) => b.box(x, .015, z, r * TAU / n, .014, .2, c, 'metal', 0, t, 0));
+        for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; b.box(Math.sin(a) * 4.6, .012, Math.cos(a) * 4.6, .22, .012, 3, '#47346e', 'plain', 0, a, 0); }
+        ringBoxes(32, JR + .55, (x, z, t) => { b.box(x, -.1, z, 1.9, .7, .5, GOLD_D, 'metal', 0, t, 0); b.box(x, -3.2, z, 1.9, 5.6, .4, '#241a3c', 'stone', 0, t, 0); });
+      });
+      model(jail, (b, l) => {
+        ringBoxes(18, JR + .5, (x, z, t, i) => { b.box(x, 3.6, z, .22, 7.2, .22, GOLD_D, 'metal', 0, t, 0); l.box(x * .985, 3.2, z * .985, .08, 5.6, .06, i % 3 ? '#9ad8ff' : '#e8faff', 'plain', 0, t, 0); });
+        ringBoxes(36, JR + .5, (x, z, t) => { b.box(x, 7.3, z, 1.66, .34, .4, GOLD, 'metal', 0, t, 0); });
+      }, { see: true });
+      P.tongues = [0, 1].map(n => {
+        const g = group(jail);
+        model(g, (b, l) => {
+          for (let i = 0; i < 20; i++) { const z = 1.3 + i * .39, w = .7 - i * .012; b.box(0, .42 + Math.sin(i * .9) * .08, z, w, w, .42, i % 2 ? '#c07a6a' : '#8a4a48', 'scale'); if (i % 3 === 0) l.box(0, .82, z, .2, .1, .2, '#ffd0a0'); }
+          b.box(0, .42, 9, .9, .9, .5, '#d88a7a', 'scale'); l.box(0, .42, 9.3, .5, .5, .1, '#ff5a8a');
+          if (!n) { for (let i = 0; i < 3; i++) b.box(0, .5 + i * .45, 1 - i * .4, .8 - i * .12, .5, .8 - i * .12, i % 2 ? '#c07a6a' : '#8a4a48', 'scale'); b.box(0, .25, 0, 1.5, .5, 1.5, GOLD_D, 'metal'); }
+        }, { see: true });
+        return g;
+      });
+      P.ink = group(jail);
+      model(P.ink, (b, l) => { for (let k = -7; k <= 7; k++) { const a = k * .135, h = .5 + (k & 1) * .45; b.box(Math.sin(a) * 8.6, h / 2, Math.cos(a) * 8.6, .55, h, .55, INK, 'plain', 0, a, 0); l.box(Math.sin(a) * 8.6, h + .08, Math.cos(a) * 8.6, .16, .16, .16, VIOLET); l.box(Math.sin(a) * 7.9, .03, Math.cos(a) * 7.9, 1.1, .02, 1.2, '#4a2a8a', 'plain', 0, a, 0); } });
+      P.wind = group(jail);
+      model(P.wind, (b, l) => { for (let k = 0; k < 3; k++) for (const s of [-1, 1]) l.box(s * .62, .05, k * 1.5 - 1.2, 1.7, .02, .34, k === 2 ? '#ffffff' : '#c8a0ff', 'plain', 0, s * .7, 0); }, { shadow: false });
+      P.crack = group(jail);
+      model(P.crack, (b, l) => { for (let k = 0; k < 7; k++) { l.box((k % 2 ? .2 : -.2), .3 + k * .32, 0, .12, .46, .12, '#ffffff', 'plain', 0, 0, k % 2 ? .6 : -.6); } for (let k = 0; k < 5; k++) l.box(0, .03, 0, .1, .02, 2.2, '#e8faff', 'plain', 0, k * 1.26, 0); b.box(0, .9, -.25, .14, 2, .14, GOLD_D, 'metal'); });
+      P.crackRing = F.cue('#ffffff', 1.3, P.crack);
+      // the squares of the court that the clerk can stamp, all of one colour at a time
+      P.squares = swarm(F.root, b => b.box(0, 0, 0, 2.3, .03, 2.3, '#b060ff'), 60, true);
       // the moth burst for the end
       P.moths = [-1, 1].map((s, n) => swarm(F.root, b => { b.box(s * .34, 0, 0, .6, .06, .5, n ? FUR : WING_L); b.box(s * .46, .04, -.1, .2, .05, .2, '#c8b4ff'); }, 36, true));
     }
@@ -568,12 +624,13 @@ export function createBossesB(ctx) {
     function host(F, dt) {
       const S = F.S, ph = F.phase(), list = F.sorted();
       if (!F.lift) F.lift = [0, 0, 0, 0];
-      S.orb = ph === 3 ? S.orb + dt * .1 : 0;
+      S.orb = ph === 3 ? S.orb + dt * .14 : 0;
       // finishing: count how each pip was won
       const pip = how => {
         if (!S.pips) return;
-        S.cnt += [1, 10, 100][how]; F.drop(1);
-        if (!S.pips) { const n = [S.cnt % 10, Math.floor(S.cnt / 10) % 10, Math.floor(S.cnt / 100)], best = Math.max(...n); S.out = n[how] === best ? how : n.indexOf(best); S.mv = 0; S.hold = 0; S.carry = 0; }
+        if (how >= 0) S.cnt += [1, 10, 100][how];
+        F.drop(1);
+        if (!S.pips) { const n = [S.cnt % 10, Math.floor(S.cnt / 10) % 10, Math.floor(S.cnt / 100)], best = Math.max(...n); S.out = how >= 0 && n[how] === best ? how : n.indexOf(best); S.mv = 0; S.hold = 0; S.carry = 0; }
       };
       const release = (k, snatched) => { if (digit(S.carry, k, 8)) { S.carry = setDigit(S.carry, k, 8, 0); if (snatched) S.miss = Math.min(9, S.miss + 1); } };
       if (!S.pips) return;
@@ -588,13 +645,15 @@ export function createBossesB(ctx) {
         const left = digit(S.jhp, i, 4) - 1;
         S.jhp = setDigit(S.jhp, i, 4, Math.max(0, left));
         if (left <= 0) { S.gone = setDigit(S.gone, i, 2, 1); S.jx = x; S.jz = z; S.mv = 0; F.go(4); }
-        else if (S.st === 0) F.warn({ x: hits[0].x, z: hits[0].z, r: 2, time: 1.3, dmg: 10, color: VIOLET });
+        else if (S.st === 0) F.warn({ x, z, r: 3.3, time: 1, dmg: 12, color: VIOLET, fx: 'ring' });
       }
 
+      // twice a fight he has had enough: the whole team goes into the jar
+      if (S.st === 0 && S.jail < 2 && S.pips <= [5, 2][S.jail] && S.stt > .7) { S.jail++; S.seq++; S.mv = 0; S.carry = 0; S.swap = 0; S.hold = 0; F.go(5); return; }
       if (S.st === 0) {                                      // court is in session
-        const deck = [['gavel', 'summons', 'gavel'], ['dust', 'gavel', 'beams', 'summons'], ['gale', 'dust', 'beams', 'gavel']][ph - 1];
-        if (S.stt > 8.5 && !S.mv) { F.go(1); F.nextMove = .8; }
-        else if (!S.mv && S.stt < 7.6 && S.stt > (F.nextMove ?? .8)) { F.start(deck[S.seq % deck.length]); F.nextMove = S.stt + [3.4, 3, 2.6][ph - 1]; }
+        const deck = [['gavel', 'summons', 'order'], ['order', 'gavel', 'beams', 'summons'], ['gale', 'order', 'beams', 'gavel']][ph - 1];
+        if (S.stt > 9.5 && !S.mv) { F.go(1); F.nextMove = .6; }
+        else if (!S.mv && S.stt < 8 && S.stt > (F.nextMove ?? .6)) { F.start(deck[S.seq % deck.length]); F.nextMove = S.stt + [3.1, 2.8, 2.4][ph - 1]; }
       } else if (S.st === 1) {                               // he dozes; now and then an eye opens
         const looking = peek(F) === 2, cloak = F.has('moth_cloak'), [bx, bz] = beamAt(S.t);
         list.forEach((q, k) => {
@@ -602,7 +661,7 @@ export function createBossesB(ctx) {
           const held = digit(S.carry, k, 8) - 1;
           if (held >= 0) {
             if (looking && (F.moving(q) || (!cloak && hyp(q.x - bx, q.z - bz) < 3))) {
-              release(k, true); F.warn({ x: q.x, z: q.z, r: 2.2, time: 1.1, dmg: 8, color: '#ffd84a' }); 
+              release(k, true);
             } else if (hyp(q.x - DOOR[0], q.z - DOOR[1]) < 1.9) {
               release(k); S.gone = setDigit(S.gone, held, 2, 1); pip(0);
             }
@@ -625,25 +684,30 @@ export function createBossesB(ctx) {
         if (S.st === 1 && S.stt > DOZE) { if (S.carry) S.miss = Math.min(9, S.miss + 1); S.carry = 0; F.go(0); F.nextMove = .5; }
       } else if (S.st === 2) {                               // reeling: bonk the monocle (or seal the jar)
         const how = Math.round(S.swap);
-        if (F.hit) { S.swap = 0; pip(how === 3 ? 1 : 2); if (S.pips) { F.go(0); F.nextMove = 1; } S.hold = 0; }
-        else if (S.stt > (S.miss >= 2 ? 6 : 4.6)) { S.swap = 0; S.hold = 0; S.miss = Math.min(9, S.miss + 1); F.go(0); F.nextMove = .6; }
+        if (F.hit) { S.swap = 0; pip(how === 3 ? 1 : how === 4 ? -1 : 2); if (S.pips) { F.go(0); F.nextMove = 1; } S.hold = 0; }
+        else if (S.stt > (S.miss >= 4 ? 6 : 3.6)) { S.swap = 0; S.hold = 0; S.miss = Math.min(9, S.miss + 1); F.go(0); F.nextMove = .6; }
       } else if (S.st === 3) {                               // he hunts the forger: lunges down a marked line
         let k = S.hold - 1;
         if (!list[k]?.alive) { k = list.findIndex(q => q.alive); S.hold = k + 1; }
         if (k < 0) { S.hold = 0; F.go(0); return; }
         const cycle = 3.3, n = Math.floor(S.stt / cycle), at = S.stt - n * cycle;
         if (at < 1.4 && (F.lunge ?? 0) <= n) {
-          F.lunge = n + 1; S.lx = list[k].x; S.lz = list[k].z;
-          const dir = angle(S.lx - 0, S.lz + 9), len = clamp(hyp(S.lx, S.lz + 9) + 3, 6, 22);
-          F.warn({ x: 0, z: -9, dir, len, width: 3, time: 1.55, dmg: 14, knock: 10, color: '#c86aff' });
+          F.lunge = n + 1; S.aim = pack(list[k].x, list[k].z);
+          const [lx, lz] = unpack(S.aim), dir = angle(lx, lz + 9), len = clamp(hyp(lx, lz + 9) + 3, 6, 22);
+          F.warn({ x: 0, z: -9, dir, len, width: 3.4, time: 1.55, dmg: 16, knock: 10, color: '#c86aff' });
         }
         if (at >= 1.55 && at - dt < 1.55) {
-          const dx = S.lx, dz = S.lz + 9, L = hyp(dx, dz) || 1, u = ((S.jx) * dx + (S.jz + 9) * dz) / L, v = Math.abs((S.jx) * dz - (S.jz + 9) * dx) / L;
-          if (u > 1 && u < L + .6 && v < 1.9 + (S.miss >= 2 ? .9 : 0)) { S.swap = 3; F.go(2); }
+          const [lx, lz] = unpack(S.aim), dx = lx, dz = lz + 9, L = hyp(dx, dz) || 1, u = ((S.jx) * dx + (S.jz + 9) * dz) / L, v = Math.abs((S.jx) * dz - (S.jz + 9) * dx) / L;
+          if (u > 1 && u < L + .6 && v < 1.8 + (S.miss >= 4 ? .9 : 0)) { S.swap = 3; F.go(2); }
           else if (n >= 2) { S.miss = Math.min(9, S.miss + 1); S.hold = 0; F.go(0); F.nextMove = .6; }
         }
       } else if (S.st === 4) {                               // a freed shadow marches up and clouts him
         if (S.stt > 2.2) { S.swap = 2; S.carry = 0; F.go(2); }
+      } else if (S.st === 5) {                               // sealed in: crack the glass three times
+        const [cx, cz] = crackAt(S);
+        if (S.stt > 1.5 && (F.jarCool2 ?? 0) <= S.t && F.struck(cx, cz, .9, 1.9).length) { F.jarCool2 = S.t + .5; S.swap++; }
+        if (S.swap >= 3) { S.swap = 4; F.go(2); }             // out, and he is reeling
+        else if (S.stt > 34) { S.swap = 0; F.go(0); F.nextMove = 1.5; }
       }
     }
 
@@ -655,11 +719,13 @@ export function createBossesB(ctx) {
       let bx = SEAT[0], by = Math.sin(t * 1.1) * .18 + (ph === 3 ? 1.6 : 0), bz = SEAT[1], lean = 0, scale = 1;
       if (intro) by -= ramp(intro, .6, 3) * 14;
       if (reel && S.swap === 2) { lean = .5 * ramp(stt, 0, .4); by -= 1.2 * ramp(stt, 0, .4); bz += 1.2 * ramp(stt, 0, .4); }
+      const sealed = st === 5 && !dead;
+      if (sealed) { bx = Math.sin(t * .7) * 1.5; by = -3.8 + Math.sin(t * 1.3) * .2; bz = 17.2; scale = 1.12; lean = .12; }
       let hunting = 0;
       if (st === 3 && !dead) {
         const at = stt % 3.3, go = ramp(at, 1.45, 1.75), back = ramp(at, 2.3, 3.1), k = go * (1 - back);
         hunting = k;
-        bx = lerp(SEAT[0], S.lx, k); bz = lerp(SEAT[1], S.lz - 1.5, k); by += k * -2 + Math.sin(k * Math.PI) * 3 + (at < 1.45 ? ramp(at, 0, 1.4) * 1.5 : 0); lean = .55 * k; scale = 1 - k * .45;
+        const [lx, lz] = unpack(S.aim); bx = lerp(SEAT[0], lx, k); bz = lerp(SEAT[1], lz - 1.5, k); by += k * -2 + Math.sin(k * Math.PI) * 3 + (at < 1.45 ? ramp(at, 0, 1.4) * 1.5 : 0); lean = .55 * k; scale = 1 - k * .45;
       }
       const trapped = reel && S.swap === 3;
       if (trapped) { const k = ramp(stt, 0, .35); bx = lerp(SEAT[0], S.jx, k); bz = lerp(SEAT[1], S.jz, k); by = lerp(by, .5, k); scale = lerp(1, .33, k); }
@@ -698,6 +764,7 @@ export function createBossesB(ctx) {
         if (mv === 'gale' || mv === 'dust') { const up = bump(mt, .1, 3); hx = lerp(hx, s * 8.5, up); hy = lerp(hy, 8 + Math.sin(t * 6 + s), up); if (s > 0) grx = lerp(grx, -1.2, up); }
         if (st === 3 && !dead) { hx = bx + s * 3.4 * scale; hy = by + 6 * scale; hz = bz + 2.5 * hunting; grx = -.4; }
         if (trapped) { hx = bx + s * 1.2; hy = by + 2.6 + Math.sin(t * 15 + s) * .4; hz = bz + 1.1; }
+        if (sealed) { const sh = shakeAt(S), on = sh.at < 2.3; hx = s * 6.4 + (on ? Math.sin(sh.dir) * Math.sin(t * 24) * .9 : 0); hy = 4.6 + (on ? Math.sin(t * 19 + s) * .5 : 0); hz = JZ - JR - .2; grx = 0; gry = -s * .3; }
         if (intro) hy -= ramp(intro, .6, 3) * 12;
         if (dead) { hx = s * (7 + Math.sin(dead * 9 + s) * 1.5); hy = 6 - ramp(dead, 1, 3.4) * 9; }
         const c = arm.cur, q = dt ? 1 - Math.exp(-(mv === 'gavel' ? 30 : 12) * dt) : 1;
@@ -759,7 +826,7 @@ export function createBossesB(ctx) {
       P.dots.forEach((d, i) => {
         d.visible = !!holder && stt % 3.3 < 1.5;
         if (!d.visible) return;
-        const at = stt % 3.3, aim = at > .1 ? [S.lx, S.lz] : [holder.x, holder.z], dx = aim[0], dz = aim[1] + 9, L = hyp(dx, dz) || 1, u = (i + (t * 3) % 1) / 16 * (L + 2);
+        const at = stt % 3.3, aim = at > .1 ? unpack(S.aim) : [holder.x, holder.z], dx = aim[0], dz = aim[1] + 9, L = hyp(dx, dz) || 1, u = (i + (t * 3) % 1) / 16 * (L + 2);
         d.position.set(dx / L * u, .14, -9 + dz / L * u); d.rotation.y = angle(dx, dz);
         const hot = hyp(S.jx - d.position.x, S.jz - d.position.z) < 2.2; d.scale.set(hot ? .55 : .3, .1, .55);
       });
@@ -771,6 +838,7 @@ export function createBossesB(ctx) {
         if (st === 2) { F.shake(.6); F.tone(200, 50, .7, 'square', .16); F.say('Vell', S.swap === 3 ? 'This is MY jar! Do not put the lid on! Do NOT!' : 'My monocle! Nobody touch my monocle!', '#c8a0ff'); }
         if (st === 3) { F.callout('FORGERY!'); F.shake(.5); F.tone(900, 200, .8, 'sawtooth', .16); F.say('Vell', '"Magistrate owes ONE SHADOW"?! WHO WROTE THIS?', '#c8a0ff'); if (F.once('con')) F.say('Nib', 'Run so his big jar is between you and him!', '#7dff8a'); }
         if (st === 4) { F.callout('A SHADOW BREAKS FREE!'); F.shake(.4); F.tone(80, 500, 1.6, 'sawtooth', .16); }
+        if (st === 5) { F.callout('FILED IN THE JAR!'); F.shake(1); F.tone(60, 700, 1.4, 'sawtooth', .22); F.say('Vell', 'ENOUGH. Every one of you is EVIDENCE. In the jar!', '#c8a0ff'); F.say('Nib', 'Hop over his tongue and bonk the cracks in the glass!', '#7dff8a'); }
         if (st === 0 && F.once('court')) { F.say('Vell', 'Court is in session. You are all very guilty. And shadowless.', '#c8a0ff'); F.say('Nib', 'Smash the jars, or wait for him to nod off...', '#7dff8a'); }
       }
       if (F.changed('pk', pk)) {
@@ -796,6 +864,55 @@ export function createBossesB(ctx) {
         sh.g.position.set(x, Math.abs(Math.sin(t * 7 + i)) * .4, z); sh.g.scale.setScalar(Math.max(.01, s)); sh.g.rotation.y = angle(-x, -12 - z);
         sh.fists.forEach((f, n) => f.position.set((n ? 1 : -1) * (2.3 - punch * 1.4), 2.6 + punch * 2.4, .6 + punch * (n ? 2.6 : 1.4)));
       });
+      // the stamped squares: a colour lights, then slams; stand on the other one
+      let used = 0;
+      if (mv === 'order' && !dead && st !== 5) {
+        const n = FLASH.findIndex(at => mt < at + .25);
+        if (n >= 0 && mt > FLASH[n] - 1.2) {
+          const lit = (S.seq + n) & 1, k = clamp((mt - FLASH[n] + 1.2) / 1.2, 0, 1), flare = mt > FLASH[n];
+          for (let i = -1; i <= 8; i++) for (let j = -1; j <= 7; j++) if (((i + j) & 1) === lit && used < 60) put(P.squares, used++, -8.75 + i * 2.5, flare ? .12 : .03, -5.5 + j * 2.5, 0, 0, 0, flare ? 1.06 : .25 + k * .7, flare ? 4 : 1, flare ? 1.06 : .25 + k * .7);
+        }
+        const passed = FLASH.filter(at => mt >= at).length;
+        if (F.changed('flash', S.seq * 10 + passed) && passed) {
+          F.shake(.35); F.tone(160, 60, .25, 'square', .16);
+          const me = ctx.me, i = me ? Math.floor((me.x + 10) / 2.5) : 0, j = me ? Math.floor((me.z + 6.75) / 2.5) : 0;
+          if (me && me.z < 13 && ((i + j) & 1) === ((S.seq + passed - 1) & 1)) F.zap(12, me.x, me.z + 1, 5);
+        }
+      }
+      P.squares.count = used; P.squares.instanceMatrix.needsUpdate = true;
+      // inside the jar or out of it: this device carries its own goblin across
+      const me = ctx.me;
+      if (me && !intro && F.me()?.alive !== false) {
+        const inside = me.z > 17;
+        if (sealed && !inside) { const k = Math.max(0, list.findIndex(q => q.peer === F.me()?.peer)); F.put((k - 1.5) * 1.6, 0, JZ + 3.5, Math.PI); ctx.flash?.('#c8a0ff'); }
+        else if (!sealed && inside) { F.put(clamp(me.x, -8, 8) * .6, 0, st === 2 ? .8 : 6, Math.PI); ctx.flash?.('#ffffff'); if (st === 0 && !dead) F.zap(16, 0, 0, 4); }
+      }
+      P.jail.visible = sealed;
+      if (sealed) {
+        const sh = shakeAt(S), shaking = stt > 1.5 && sh.at < 2.3, pushing = shaking && sh.at > 1.2;
+        P.ink.visible = shaking; P.ink.rotation.y = sh.dir; P.ink.scale.y = pushing ? 1 + Math.sin(t * 30) * .2 : .35;
+        P.wind.visible = shaking; P.wind.rotation.y = sh.dir; P.wind.position.set(Math.sin(sh.dir) * (pushing ? (t * 4) % 2 : 0), .02, Math.cos(sh.dir) * (pushing ? (t * 4) % 2 : 0));
+        const bars = S.jail > 1 ? 2 : 1, ang = tongueAt(S), live = stt > 1.8;
+        P.tongues.forEach((g, n) => { g.visible = n < bars; g.rotation.y = ang + n * Math.PI; g.position.y = live ? 0 : 2.4 * (1 - clamp(stt / 1.8, 0, 1)) + .5; });
+        const [cx, cz] = crackAt(S);
+        P.crack.position.set(cx, 0, cz - JZ); P.crack.rotation.y = angle(cx, cz - JZ); P.crackRing.visible = true; P.crackRing.scale.setScalar(1.3 + Math.sin(t * 7) * .15);
+        if (F.changed('crk', S.swap) && S.swap > 0 && S.swap < 4) { F.shake(.5); F.tone(1600, 500, .2, 'square', .16); F.float(cx, 3, cz, 'CRACK ' + Math.round(S.swap) + '/3', '#ffffff'); F.emit(cx, 1.2, cz, ['#ffffff', CYAN], { n: 30, speed: 7, up: 4 }); }
+        if (F.changed('shk', Math.floor(stt / 3.2)) && stt > 1) { F.tone(90, 200, 1.1, 'sawtooth', .14); F.callout('HE SHAKES THE JAR!'); }
+        if (pushing) { ctx.push?.(Math.sin(sh.dir) * 3.3, Math.cos(sh.dir) * 3.3); if (dt && Math.random() < dt * 40) F.emit(rand(-7, 7), rand(.3, 3), JZ + rand(-7, 7), ['#c8b4ff', '#ffffff'], { n: 1, speed: .3, up: 0, g: 0, life: .4, size: .12 }); }
+        if (me && me.z > 17) {
+          const dx = me.x, dz = me.z - JZ, r = hyp(dx, dz), a = angle(dx, dz);
+          if (pushing && r > 7.4 && Math.abs(wrap(a - sh.dir)) < 1.05) F.zap(11, Math.sin(sh.dir) * 10, JZ + Math.cos(sh.dir) * 10, 9);
+          // hop or roll over the tongue
+          for (let n = 0; live && n < bars; n++) {
+            const d = wrap(a - ang - n * Math.PI);
+            if (r > 1.3 && r < 9.3 && Math.cos(d) > 0 && Math.abs(Math.sin(d)) * r < .72 && me.y < .35 && !F.me()?.dodge && F.zap(12, me.x - Math.cos(a), me.z + Math.sin(a), 9)) F.status('flat', { dur: 1.2 });
+          }
+        }
+      }
+      // caught carrying: your own shadow lags behind you
+      const slot = list.findIndex(q => q.peer === F.me()?.peer), now = slot >= 0 && slot < 4 ? digit(S.carry, slot, 8) : 0;
+      if (F.heldJar && !now && st === 1 && !gone(F, F.heldJar - 1) && me) { F.zap(11, me.x, me.z - 1, 4); F.status('lag', { dur: 3 }); }
+      F.heldJar = now;
       // the court spins and the lamps gutter in the last act
       if (ph === 3 && !dead && Math.random() < dt * 8) F.emit(rand(-12, 12), rand(6, 11), rand(-8, 10), [VIOLET, '#efe3c8'], { n: 1, speed: 1, up: -.6, g: .6, life: 2.2, size: .14 });
       if (F.changed('ph', ph) && ph > 1) { F.shake(.7); if (ph === 2) { F.say('Vell', 'Contempt of court! I shall open BOTH eyes!', '#c8a0ff'); F.callout('ORDER! ORDER!'); } else { F.say('Vell', 'LIGHTS OUT. Let the court spin!', '#c8a0ff'); F.callout('THE COURT SPINS!'); F.tone(60, 400, 2, 'sawtooth', .18); } }
@@ -819,6 +936,8 @@ export function createBossesB(ctx) {
       for (const a of P.arms) { a.upper.visible = a.fore.visible = a.hand.visible = t < 1.4; }
       for (const d of P.dots) d.visible = false;
       P.bigRing.visible = P.lecRing.visible = false; P.beam.visible = P.ray.visible = false; P.mono.visible = false;
+      P.jail.visible = false; P.squares.count = 0;
+      if (ctx.me && ctx.me.z > 17) F.put(0, 0, 4, Math.PI);
       if (F.changed('d1', t > .1)) { F.shake(.8); F.tone(500, 60, 1.6, 'sawtooth', .2); F.say('Vell', ['My jars! My lovely filing! Fine. FINE. Take your little shadows.', 'Let me out! I will waive the fee! I will waive ALL the fees!', 'Get these enormous people OFF me! Court is adjourned!'][out], '#c8a0ff'); }
       if (F.changed('d2', t > 2.2)) { F.shake(1); ctx.flash?.('#c8b4ff'); F.tone(200, 1400, 1.2, 'triangle', .18); for (let i = 0; i < 6; i++) { F.ring(0, .1 + i * .1, -6, i % 2 ? '#c8a0ff' : '#ffd84a', 4 + i * 3, .5 + i * .15); F.emit(rand(-6, 6), rand(3, 9), -10, ['#c8a0ff', '#ffffff', '#ffd84a'], { n: 26, speed: 9, up: 6, life: 1.6, size: .24 }); } }
       // shadows stream home to their goblins
@@ -826,27 +945,29 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Magistrate Vell', title: 'Court of Small Shadows', color: '#c8a0ff', radius: 2.4, height: 12, pips: 6, final: true, outcomes: ['ghost', 'con', 'riot'],
-      keys: ['gone', 'jhp', 'carry', 'swap', 'hold', 'jx', 'jz', 'lx', 'lz', 'cnt', 'miss', 'orb'], initial: { jhp: 4095 },
-      cheer: ['OBJECTION!', 'ONE DOWN!', 'HE IS RATTLED!', 'HALFWAY HOME!', 'ONE MORE!'], finish: 'COURT ADJOURNED!',
+      name: 'Magistrate Vell', title: 'Court of Small Shadows', color: '#c8a0ff', radius: 2.4, height: 12, pips: 8, final: true, outcomes: ['ghost', 'con', 'riot'],
+      keys: ['gone', 'jhp', 'carry', 'swap', 'hold', 'jx', 'jz', 'aim', 'jail', 'cnt', 'miss', 'orb'], initial: { jhp: 4095 },
+      cheer: ['OBJECTION!', 'ONE DOWN!', 'HE IS RATTLED!', 'HALFWAY HOME!', 'THE COURT GASPS!', 'TWO TO GO!', 'ONE MORE!'], finish: 'COURT ADJOURNED!',
       at: [SEAT[0], 0, SEAT[1]], map,
-      build(F) { F.phase = () => F.S.pips > 4 ? 1 : F.S.pips > 2 ? 2 : 3; build(F); },
+      build(F) { F.phase = () => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3; build(F); },
       takeover(F) { F.nextMove = F.S.stt + 1; F.lunge = F.S.st === 3 ? Math.floor(F.S.stt / 3.3) + (F.S.stt % 3.3 < 1.4 ? 0 : 1) : 0; },
       moves: {
-        gavel: { dur: 2.6, at: F => F.alive().slice(0, 3).flatMap((q, i) => [[0, { x: q.x, z: q.z, r: 2.4, time: 1.3 + i * .15, dmg: 14, color: '#ffd84a', fx: 'boom' }], [1.32 + i * .15, { x: q.x, z: q.z, r: 5.5, width: 3.2, fx: 'wave', time: .8, dmg: 8, color: '#ffb02e' }]]) },
-        summons: { dur: 3, at: F => { const q = F.alive()[F.S.seq % Math.max(1, F.alive().length)] ?? { x: 0, z: 4 }, base = angle(q.x, q.z + 8); return [-.42, 0, .42].map((o, i) => [.2 + i * .45, { x: 0, z: -8, dir: base + o, len: 20, width: 1.9, time: 1.1, dmg: 11, color: '#ffffff' }]); } },
-        dust: { dur: 3.2, at: F => { const R = seeded(F.S.seq * 7), n = F.phase() === 3 ? 8 : 6; return Array.from({ length: n }, (_, i) => { const q = F.alive()[i % Math.max(1, F.alive().length)], near = i < 2 && q; return [i * .22, { x: near ? q.x : -9 + R() * 18, z: near ? q.z : -5 + R() * 15, r: 2, time: 1.4, dmg: 9, color: '#c8a0ff', fx: 'ring' }]; }); } },
-        beams: { dur: 3.6, at: F => { const s = F.S.seq % 2 ? 1 : -1; return [0, 1, 2, 3].map(i => [i * .55, { x: s * (-8.4 + i * 5.6), z: -8, dir: 0, len: 19.5, width: 2.6, time: 1.15, dmg: 12, color: '#ffe08a' }]); } },
-        gale: { dur: 3.4, at: F => F.alive().slice(0, 3).map((q, i) => [.4 + i * .4, { x: q.x, z: q.z, r: 2.1, time: 1.3, dmg: 10, color: '#c8b4ff', fx: 'ring' }]) }
+        // the gavel sends rings across the floor from the bench: stand in the gaps between them
+        gavel: { dur: 3, at: F => { const o = (F.S.seq % 2) * 3; return [0, 1, 2].map(i => [i * .7, { x: 0, z: -9, r: 8 + i * 6 + o, width: 4 + i * 6 + o, fx: 'wave', time: 1.3, dmg: 13, color: '#ffb02e' }]); } },
+        summons: { dur: 3, at: F => { const q = F.alive()[F.S.seq % Math.max(1, F.alive().length)] ?? { x: 0, z: 4 }, base = angle(q.x, q.z + 8); return [-.72, -.36, 0, .36, .72].map((o, i) => [.2 + i * .28, { x: 0, z: -8, dir: base + o, len: 20, width: 1.9, time: 1.05, dmg: 12, color: '#ffffff' }]); } },
+        order: { dur: 4.6 },
+        beams: { dur: 3.8, at: F => { const s = F.S.seq % 2 ? 1 : -1; return [0, 1, 2, 3].map(i => [i * .4, { x: s * (-8.4 + i * 5.6), z: -8, dir: 0, len: 19.5, width: 2.7, time: 1.1, dmg: 13, color: '#ffe08a' }]).concat([0, 1, 2].map(i => [2 + i * .2, { x: s * (-5.6 + i * 5.6), z: -8, dir: 0, len: 19.5, width: 2.7, time: 1.1, dmg: 13, color: '#ffe08a' }])); } },
+        gale: { dur: 3.4, at: () => [[-5, 1, 7], [-2, 4, 10]].flatMap((rows, n) => rows.map(z => [.2 + n * 1.25, { x: -12, z, dir: HALF, len: 24, width: 2.1, time: 1.2, dmg: 11, color: '#c8b4ff' }])) }
       },
       host,
       weak: F => F.S.st !== 2 || F.S.pips <= 0 || F.S.stt < .35 ? null : F.S.swap === 3 ? { x: F.S.jx, z: F.S.jz, r: 1.9, height: 5 } : { x: DROP[0], z: DROP[1], r: 1.5, height: 2 },
       view, death,
-      pipAt: () => [0, 14.8, -10.6],
+      pipAt: F => F.S.st === 5 ? [0, 12, 20] : [0, 14.8, -10.6],
       cam: { dist: 15.5, pitch: .5, lift: 4.1 },
+      camera: F => F.S.st === 5 ? { dist: 15, pitch: .66, lift: 2.8 } : { dist: 15.5, pitch: .5, lift: 4.1 },
       shot: { look: () => [0, 6.4, -10], near: 12, far: 29 },
       hud: F => F.S.st === 1 ? (peek(F) === 2 ? 'FREEZE!' : peek(F) === 1 ? 'He stirs... stop moving!' : F.S.carry ? 'Tiptoe the jar to the violet door' : 'He dozes: take a jar or swap the ledger')
-        : F.S.st === 2 ? (F.S.swap === 3 ? 'BONK the jar shut!' : 'BONK his monocle!') : F.S.st === 3 ? 'Put the big jar between you and him' : F.S.st === 4 ? 'Stand back!' : 'Smash a jar, or wait for him to doze'
+        : F.S.st === 5 ? 'SEALED IN! Bonk the cracks ' + Math.min(3, Math.round(F.S.swap)) + '/3. Hop the tongue' : F.S.st === 2 ? (F.S.swap === 3 ? 'BONK the jar shut!' : 'BONK his monocle!') : F.S.st === 3 ? 'Put the big jar between you and him' : F.S.st === 4 ? 'Stand back!' : 'Smash a jar, or wait for him to doze'
     });
   })();
 
@@ -859,8 +980,12 @@ export function createBossesB(ctx) {
     const TRAPS = [[-5.4, 4.6], [5.4, 4.6], [0, -.8]], CRANKS = [[-8.2, 4.6], [8.2, 4.6], [3.1, -.8]], POOLS = [[-9, -3], [9, -3], [0, 10.6]], FISH = 1, SOAP = 2, SCENT = 3;
     const HIDE = '#8a6488', HIDE_D = '#63446a', HIDE_L = '#b88ab0', PINK = '#ff9abc', PINK_D = '#e86a96', COAT = '#2ea888', COAT_D = '#1a6e5c', GOLD = '#ffc94a', GOLD_D = '#a87420', LACE = '#f8f0ff', INK = '#140c1c', SILVER = '#c8d8e0', WOOD = '#8a5a36', WOOD_D = '#5a3824';
     const COLS = [null, '#8ae8b0', '#ffc0e8', '#c890ff'];
-    const phase = F => F.S.pips > 4 ? 1 : F.S.pips > 2 ? 2 : 3;
-    const sniffT = F => [1.9, 1.7, 1.45][phase(F) - 1], lockT = F => [1, .8, .65][phase(F) - 1];
+    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
+    const sniffT = F => [1.75, 1.55, 1.4][phase(F) - 1], lockT = F => [.9, .72, .58][phase(F) - 1];
+    // earth ridges he ploughs up: [x, z, length, runs north-south]. Bits 3.. of `arms` say which still stand
+    const RIDGES = [[-3.2, 4.6, 4, 1], [3.2, 4.6, 4, 1], [-6.8, 1.3, 4.4, 0], [6.8, 1.3, 4.4, 0], [-3.6, -4.2, 4.6, 0], [3.6, -4.2, 4.6, 0], [0, 6.6, 3.2, 0], [-7.6, 8.4, 4, 0], [7.6, 8.4, 4, 0]];
+    const standing = (F, i) => digit(F.S.arms, i + 3, 2) === 1, toRidge = (i, x, z) => { const [rx, rz, len, ns] = RIDGES[i]; return hyp(Math.max(0, Math.abs(x - rx) - (ns ? .5 : len / 2)), Math.max(0, Math.abs(z - rz) - (ns ? len / 2 : .5))); };
+    const SINK = [0, 3.4], sinking = t => t % 10 < 6.5 ? 1 : 0;
     const poolAt = (F, i) => {
       const [x, z] = POOLS[i];
       if (phase(F) < 3 || F.b.intro > 0) return [x, z];
@@ -875,7 +1000,7 @@ export function createBossesB(ctx) {
         theme: { sky: ['#0d1a2a', '#2e5a5e'], fog: [34, 105], sun: '#c8f0e0', light: [.9, 1, .98], air: ['#c890ff', '#8ae8b0'], abyss: { type: 'water', colors: ['#0a1c24', '#12343e', '#6ac0b8'] } },
         floorY: -7,
         palette: { top: '#7a625e', side: '#4a3a44', under: '#2e2430', trim: '#c8a878', pattern: 'brick' },
-        pieces: [{ k: 'deck', x: 0, y: 0, z: 2, w: 24, d: 21, thick: 1.1 }],
+        pieces: [{ k: 'deck', x: 0, y: 0, z: 2, w: 24, d: 21, thick: 1.1 }, ...RIDGES.map(([x, z, len, ns], i) => ({ k: 'block', id: 'ridge' + i, x, z, w: ns ? 1 : len, d: ns ? len : 1, y0: -.4, y1: 1.3, hide: true, on: false }))],
         start: [0, 0, 8], checkpoints: [[0, 0, 8]], marks: { start: [0, 0, 8], boss: [0, 0, -6] }, zones: [],
         art(a) {
           const R = seeded(52);
@@ -1021,6 +1146,20 @@ export function createBossesB(ctx) {
         const perf = model(g, (b, l) => { l.box(0, -.06, 0, .36, .32, .14, '#c890ff'); l.box(0, .16, 0, .14, .14, .12, GOLD); l.box(0, .28, 0, .24, .1, .14, GOLD); for (const s of [-1, 1]) l.box(s * .32, .22, 0, .1, .1, .06, '#ffd0f0', 'plain', 0, 0, .785); }, { shadow: false });
         return { g, icons: [null, fish, soap, perf] };
       });
+      P.ridges = RIDGES.map(([x, z, len, ns], i) => {
+        const g = group(F.root, x, 0, z); g.visible = false; if (ns) g.rotation.y = HALF;
+        model(g, (b, l) => {
+          const R = seeded(60 + i);
+          b.box(0, .3, 0, len, .6, 1.12, '#2a1a1e', 'stone'); for (const z of [-.6, .6]) l.box(0, .04, z, len + .1, .05, .1, '#8ae8b0');
+          for (let u = -len / 2 + .45; u < len / 2; u += .75) { const h = 1.15 + R() * .6; b.box(u, h / 2 + .2, (R() - .5) * .2, .72 + R() * .25, h, .7 + R() * .3, R() > .5 ? '#3c2a2e' : '#4c343a', 'stone', 0, R() * .6 - .3, (R() - .5) * .2); b.box(u, h + .3, 0, .8, .22, .86, R() > .5 ? '#5ac878' : '#8ae090', 'leaf', 0, R() - .5, 0); if (R() > .6) l.box(u, h + .52, (R() - .5) * .4, .16, .16, .16, '#ffc0e8', 'plain', .785, .785, 0); b.box(u + .3, .8, .56, .09, .8, .09, '#8ab070', 'leaf', 0, 0, R() - .5); }
+        }, { see: true });
+        return { g, up: 0 };
+      });
+      // the sinkhole that opens in the last act: rings sliding down into the dark
+      const sink = P.sink = group(F.root, SINK[0], 0, SINK[1]); sink.visible = false;
+      F.mesh(sink, F.geo.disc, F.soft('#0a0408', .92, false), 0, .035, 0).rotation.x = -HALF;
+      sink.children[0].scale.setScalar(1.9);
+      P.swirl = [0, 1, 2, 3].map(() => { const g = group(sink); model(g, (b, l) => ringBoxes(14, 1, (x, z, t) => l.box(x, .06, z, .34, .02, .07, '#c8a878', 'plain', 0, t + .5, 0)), { shadow: false }); return g; });
       P.flowers = ['#ff8ab8', '#ffd23d', '#b080ff', '#ffffff', '#ff5a7a'].map(c => swarm(F.root, b => { b.box(0, 0, 0, .42, .1, .42, c, 'leaf'); b.box(0, .01, 0, .42, .09, .42, c, 'leaf', 0, .785, 0); b.box(0, .08, 0, .14, .06, .14, '#fff4a0'); }, 14, true));
     }
 
@@ -1047,12 +1186,14 @@ export function createBossesB(ctx) {
       const nose = () => [S.nx + Math.sin(S.face) * 3.7, S.nz + Math.cos(S.face) * 3.7];
       const clampAt = () => { S.nx = clamp(S.nx, -9, 9); S.nz = clamp(S.nz, -6.4, 9.6); };
       const spring = () => {
-        for (let i = 0; i < 3; i++) if (armed(F, i) && hyp(S.nx - TRAPS[i][0], S.nz - TRAPS[i][1]) < (S.miss >= 2 ? 2.7 : 2.1)) {
-          S.arms = setDigit(S.arms, i, 2, 0); F.wait[i] = ph === 1 ? 7 : 14; S.tr = setDigit(S.tr, i, 100, Math.ceil(F.wait[i] * 2));
+        for (let i = 0; i < 3; i++) if (armed(F, i) && hyp(S.nx - TRAPS[i][0], S.nz - TRAPS[i][1]) < (S.miss >= 4 ? 2.7 : 2)) {
+          S.arms = setDigit(S.arms, i, 2, 0); F.wait[i] = ph === 1 ? 9 : 16; S.tr = setDigit(S.tr, i, 100, Math.ceil(F.wait[i] * 2));
           S.nx = TRAPS[i][0]; S.nz = TRAPS[i][1]; S.mv = 0; F.go(3); return true;
         }
         return false;
       };
+      // he goes through his own ridges like a plough through cake
+      const plough = () => RIDGES.forEach((_, i) => { if (standing(F, i) && toRidge(i, S.nx, S.nz) < 1.7) S.arms = setDigit(S.arms, i + 3, 2, 0); });
       const smelly = want => F.nearest(S.nx, S.nz, list.filter((q, k) => q.alive && scent(F, k) === want));
       const recover = () => { F.go(6); };
       if (S.st === 0) {                                      // sniff, sniff
@@ -1070,22 +1211,22 @@ export function createBossesB(ctx) {
         }
         if (S.st === 0 && S.stt >= sniffT(F) && F.locked) F.go(1);
       } else if (S.st === 1) {                               // the charge
-        const k = ease(S.stt / .62);
-        S.nx = S.tx + Math.sin(S.dir) * S.len * k; S.nz = S.tz + Math.cos(S.dir) * S.len * k; clampAt();
+        const k = ease(S.stt / .5);
+        S.nx = S.tx + Math.sin(S.dir) * S.len * k; S.nz = S.tz + Math.cos(S.dir) * S.len * k; clampAt(); plough();
         if (spring()) return;
-        if (S.stt > .62) { S.miss = Math.min(9, S.miss + 1); if (ph === 3) F.go(5); else recover(); }
+        if (S.stt > .5) { S.miss = Math.min(9, S.miss + 1); if (ph === 3) F.go(5); else recover(); }
       } else if (S.st === 2) {                               // the waltz after a perfumed goblin
         const q = list[F.quarry]?.alive && scent(F, F.quarry) === SCENT ? list[F.quarry] : smelly(SCENT);
         if (!q) { recover(); return; }
         const d = hyp(q.x - S.nx, q.z - S.nz);
         S.face += wrap(angle(q.x - S.nx, q.z - S.nz) - S.face) * Math.min(1, dt * 5);
-        if (d > 1.4) { S.nx += Math.sin(S.face) * 2.9 * dt; S.nz += Math.cos(S.face) * 2.9 * dt; clampAt(); }
+        if (d > 1.4) { S.nx += Math.sin(S.face) * 3.5 * dt; S.nz += Math.cos(S.face) * 3.5 * dt; clampAt(); plough(); }
         if (spring()) return;
         if (d < 3.4 && S.stt > 1.2 && !F.kiss) { F.kiss = 1; const [x, z] = nose(); F.warn({ x, z, r: 2.4, time: 1, dmg: 8, knock: 12, color: '#ff5a8a' }); }
         if (S.stt > 7 || F.kiss && S.stt > 6) { recover(); }
       } else if (S.st === 3) {                               // caught! bonk that nose
         if (F.hit) { F.drop(1); recover(); }
-        else if (S.stt > (S.miss >= 2 ? 6.5 : 5)) { S.miss = Math.min(9, S.miss + 1); recover(); }
+        else if (S.stt > (S.miss >= 4 ? 6.5 : 3.8)) { S.miss = Math.min(9, S.miss + 1); recover(); }
       } else if (S.st === 4) {                               // smells nothing: stamps about
         S.face += dt * 2.4;
         if (S.stt > 2.6) recover();
@@ -1094,7 +1235,10 @@ export function createBossesB(ctx) {
         if (S.stt > 1.7) recover();
       } else {                                               // dusts himself off and strolls back
         S.nx += (clamp(S.nx, -5, 5) - S.nx) * Math.min(1, dt * 1.4) ; S.nz += (clamp(S.nz, -5, 3) - S.nz) * Math.min(1, dt * 1.4);
-        if (S.stt > (ph === 1 ? 1.5 : 1.1) && F.alive().length) { F.go(0); F.locked = false; F.sneezed = F.kiss = 0; S.seq++; }
+        if (S.stt > (ph === 1 ? 1.2 : .9) && F.alive().length) {
+          F.go(0); F.locked = false; F.sneezed = F.kiss = 0; S.seq++;
+          if (ph > 1) RIDGES.forEach((_, i) => { if (toRidge(i, S.nx, S.nz) > 1.8) S.arms = setDigit(S.arms, i + 3, 2, 1); });   // up they come again
+        }
       }
     }
 
@@ -1167,6 +1311,34 @@ export function createBossesB(ctx) {
         d.material.color.set(trap ? '#ffe14d' : '#ff8ab0'); d.scale.set(trap ? .5 : .22, .12, .5);
       });
       if (!dead && !intro) shove(V.x, V.z, 2.15);
+      // the ridges: every device raises the same ones, and nudges its own goblin out from under
+      const me = ctx.me, ph = phase(F);
+      P.ridges.forEach((r, i) => {
+        const on = !dead && !intro && standing(F, i), [x, z, len, ns] = RIDGES[i];
+        if (r.on !== on) {
+          r.on = on; F.piece('ridge' + i, { on });
+          if (dt) { F.emit(x, .4, z, ['#7a5444', '#c8a878', '#4a3a44'], { n: 26, speed: 5, up: 5, size: .32 }); F.tone(on ? 70 : 140, on ? 160 : 40, .4, 'sawtooth', .16); F.shake(.3); }
+        }
+        r.up += ((on ? 1 : 0) - r.up) * (dt ? Math.min(1, dt * 9) : 1);
+        r.g.visible = r.up > .03; r.g.scale.y = Math.max(.03, r.up);
+        if (on && me && toRidge(i, me.x, me.z) < .42 && me.y < 1) { const s = (ns ? me.x - x : me.z - z) < 0 ? -1 : 1; F.put(ns ? x + s * 1.05 : me.x, 0, ns ? me.z : z + s * 1.05); }
+      });
+      // the sinkhole
+      const holed = ph === 3 && !dead && !intro, pulling = holed && sinking(t);
+      P.sink.visible = holed;
+      if (holed) {
+        if (F.once('sink')) { F.callout('SINKHOLE!'); F.shake(1); F.tone(300, 30, 1.5, 'sawtooth', .22); F.say('Nib', 'The floor is caving in! Fight the pull, stay out of the middle!', '#7dff8a'); }
+        P.swirl.forEach((g, i) => { const u = (i / 4 + t * (pulling ? .45 : .06)) % 1; g.scale.setScalar(1.6 + (1 - u) * 6.4); g.rotation.y = t * (pulling ? 1.6 : .2) + i; });
+        if (pulling && me) {
+          const dx = SINK[0] - me.x, dz = SINK[1] - me.z, d = hyp(dx, dz) || 1;
+          if (d < 9.5) { const v = 1.3 + 1.9 * (1 - d / 9.5); ctx.push?.(dx / d * v - dz / d * v * .5, dz / d * v + dx / d * v * .5); }
+          if (d < 1.9) F.zap(14, SINK[0], SINK[1], 12);
+          if (dt && Math.random() < dt * 24) { const a = rand(0, TAU), r = rand(3, 8); F.emit(SINK[0] + Math.sin(a) * r, .3, SINK[1] + Math.cos(a) * r, ['#c8a878', '#7a625e'], { n: 1, speed: .4, up: .6, g: 1, life: .7, size: .2 }); }
+        }
+        if (F.changed('pull', pulling) && pulling) F.tone(60, 240, 1.2, 'sawtooth', .14);
+      }
+      // caught in the sneeze: you catch it too
+      if (st === 5 && F.changed('wet', stt > 1.35) && stt > 1.35 && me && [[0, 4.6], [-.6, 6], [.6, 6]].some(([o, d]) => hyp(me.x - S.nx - Math.sin(S.face + o) * d, me.z - S.nz - Math.cos(S.face + o) * d) < 2.3)) F.status('sneeze', { dur: 4 });
       if (F.changed('st', st)) {
         if (st === 0) { F.tone(200, 500, .14, 'sawtooth', .1); F.tone(240, 600, .14, 'sawtooth', .1); if (F.once('sniff')) { F.say('Nosegay', 'I cannot see a thing. I do not NEED to. Sniff... sniff!', '#ff9ac8'); F.say('Nib', 'He follows his nose! Get fishy and stand behind a trap!', '#7dff8a'); } }
         if (st === 1) { F.tone(90, 60, .6, 'sawtooth', .2); F.shake(.35); }
@@ -1178,7 +1350,7 @@ export function createBossesB(ctx) {
       if (st === 5 && F.changed('achoo', stt > 1.35) && stt > 1.35) { F.float(nose[0], 4, nose[1], 'AH-CHOO!', '#c8ffe0'); F.shake(.6); F.tone(1000, 80, .35, 'sawtooth', .22); F.emit(nose[0], 1.9, nose[1], ['#c8ffe0', '#ffffff'], { n: 50, speed: 10, up: 2, life: .7, size: .2 }); }
       if (dazed && dt && Math.random() < dt * 9) { const a = t * 5; F.emit(nose[0] + Math.sin(a) * 1, 3.4, nose[1] + Math.cos(a) * 1, ['#ffe14d', '#ffffff'], { n: 1, speed: .1, up: .2, g: 0, life: .5, size: .26 }); }
       if (st === 1 && dt) F.emit(V.x, .2, V.z, ['#c8a878', '#7a625e'], { n: 4, speed: 3, up: 3, size: .3 });
-      if (F.changed('ph', phase(F)) && !dead) { F.shake(.6); if (phase(F) === 2) { F.callout('HE SHARPENS HIS NOSE!'); F.say('Nib', 'Sprung traps stay shut. Bonk the red wheels to reset them!', '#7dff8a'); } else { F.callout('THE SMELLS GO WALKING!'); F.say('Nosegay', 'Hay fever. Wonderful. Now NOBODY is safe!', '#ff9ac8'); } }
+      if (F.changed('ph', phase(F)) && !dead) { F.shake(.6); if (phase(F) === 2) { F.callout('HE PLOUGHS UP THE COURT!'); F.say('Nosegay', 'A gentleman keeps a garden. MAZE, I think. Very narrow!', '#ff9ac8'); F.say('Nib', 'Walls! And sprung traps stay shut: bonk the red wheels!', '#7dff8a'); } else { F.callout('THE SMELLS GO WALKING!'); F.say('Nosegay', 'Hay fever. Wonderful. Now NOBODY is safe!', '#ff9ac8'); } }
       for (const f of P.flowers) f.count = 0;
     }
 
@@ -1193,6 +1365,8 @@ export function createBossesB(ctx) {
       P.rays.forEach((r, i) => r.tip.rotation.x = Math.sin(t * 3 + i) * .5);
       for (const d of P.dots) d.visible = false;
       for (const tp of P.traps) tp.ring.visible = tp.cr.visible = false;
+      P.sink.visible = false;
+      P.ridges.forEach((r, i) => { if (r.on) { r.on = false; F.piece('ridge' + i, { on: false }); } r.g.visible = false; });
       [.5, 1.1, 1.75].forEach((at, i) => { if (F.changed('s' + i, t > at) && t > at) { F.float(n[0], 4 + i * .5, n[1], ['AH...', 'AH-CHOO!', 'AH-CHOOOO!'][i], '#c8ffe0'); F.shake(.4 + i * .3); F.tone(900 - i * 200, 80, .4, 'sawtooth', .2); F.emit(n[0], 2, n[1], ['#c8ffe0', '#ffffff', '#ffc0e8'], { n: 30 + i * 20, speed: 9 + i * 3, up: 4, size: .22 }); } });
       if (F.changed('boom', t > 1.8) && t > 1.8) { ctx.flash?.('#ffc0e8'); F.say('Nosegay', 'So many flowers... I can smell... everything. Bliss.', '#ff9ac8'); F.tone(523, 1568, 1, 'triangle', .16); for (let i = 0; i < 4; i++) F.ring(V.x, .1 + i * .1, V.z, i % 2 ? '#c890ff' : '#ff8ab8', 4 + i * 3, .5 + i * .2); }
       for (const im of P.flowers) im.count = t > 1.8 ? 14 : 0;
@@ -1205,9 +1379,9 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Nosegay', title: 'He only believes his nose', color: '#ff8ab0', radius: 2.2, height: 5, pips: 6,
+      name: 'Nosegay', title: 'He only believes his nose', color: '#ff8ab0', radius: 2.2, height: 5, pips: 8,
       keys: ['nx', 'nz', 'face', 'tx', 'tz', 'sc', 'se', 'tr', 'arms', 'dir', 'len', 'miss'], initial: { nz: -6, arms: 7, st: 6 },
-      cheer: ['ON THE NOSE!', 'HE FELT THAT!', 'SNIFF THAT!', 'HALF A NOSE TO GO!', 'ONE MORE SNAP!'], finish: 'OUT-SMELLED!',
+      cheer: ['ON THE NOSE!', 'HE FELT THAT!', 'SNIFF THAT!', 'RIGHT UP THE SNOUT!', 'HALF A NOSE TO GO!', 'TWO MORE SNAPS!', 'ONE MORE SNAP!'], finish: 'OUT-SMELLED!',
       at: [0, 0, -6], map, build, host, view, death,
       takeover(F) { F.left = F.wait = undefined; F.locked = F.S.len > 0; F.sneezed = F.S.stt > .25 ? 1 : 0; F.kiss = 0; },
       weak: F => F.S.st !== 3 || F.S.pips <= 0 || F.S.stt < .25 ? null : { x: F.S.nx + Math.sin(F.S.face) * 3.6, z: F.S.nz + Math.cos(F.S.face) * 3.6, r: 1.5, height: 3 },
@@ -1225,7 +1399,17 @@ export function createBossesB(ctx) {
   const mimicry = (() => {
     const MZ = -3.5, TRAPS = [[-6, -7], [0, -7], [6, -7], [-3, -11], [3, -11]];
     const CHINA = '#f6f0f4', CHINA_D = '#d4c8dc', INK = '#1c1226', RED = '#e0345a', ROSE = '#ff6a8a', NAVY = '#2c2a5a', STRIPE = '#f0e8f8', GOLD = '#ffc94a', GOLD_D = '#a87420', WOOD = '#7a4a34', VELVET = '#9a1c3e', BLUE_A = '#7482b8', BLUE_B = '#5a689c';
-    const phase = F => F.S.pips > 4 ? 1 : F.S.pips > 2 ? 2 : 3;
+    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
+    // act two: the goblins' own stage is nothing but trapdoors, 5 by 4. Tile 12 (where you come back) never opens
+    const tileAt = k => [-8.8 + (k % 5) * 4.4, -2.5 + 3.625 * (Math.floor(k / 5) + .5)];
+    const PATTERNS = [(c, r) => c % 2 === 1, (c, r) => r % 2 === 0, (c, r) => (c + r) % 2 === 0, (c, r) => c % 2 === 0, (c, r) => r % 2 === 1];
+    const trapdoor = (F, k) => {                                               // 0 shut, 1 rattling, 2 open
+      const S = F.S, fast = phase(F) === 3, P = fast ? 3.4 : 4.2, n = Math.floor(S.t / P), at = S.t - n * P;
+      if (k === 12 || !PATTERNS[n % PATTERNS.length](k % 5, Math.floor(k / 5))) return 0;
+      const [x, z] = tileAt(k);
+      if (S.st === 2 && Math.abs(S.mx - x) < 3.4 && Math.abs(S.mz - z) < 3) return 0;     // never under her mask
+      return at < 1.3 ? 1 : at < (fast ? 2.6 : 2.8) ? 2 : 0;
+    };
     // where a trap "is" on the goblins' side
     const twin = (F, i) => [TRAPS[i][0] * (phase(F) === 2 ? -1 : 1), 2 * MZ - TRAPS[i][1]];
 
@@ -1235,16 +1419,13 @@ export function createBossesB(ctx) {
         theme: { sky: ['#1c0a22', '#6a1e42'], fog: [36, 110], sun: '#ffd0c0', light: [1.02, .9, .92], air: ['#ffd0a0', '#ff8ab0'], abyss: { type: 'dark', colors: ['#0e0612', '#28102a', '#ffc070'] } },
         floorY: -14,
         palette: { top: '#9a6446', side: '#5a3228', under: '#341c1c', trim: '#e8b45a', pattern: 'wood' },
-        pieces: [{ k: 'deck', x: 0, y: 0, z: 4.75, w: 22, d: 14.5, thick: 1.2 }],
+        pieces: [{ k: 'deck', id: 'stage', dynamic: true, x: 0, y: 0, z: 4.75, w: 22, d: 14.5, thick: 1.2 }, ...Array.from({ length: 20 }, (_, k) => { const [x, z] = tileAt(k); return { k: 'deck', id: 'st' + k, x, y: 0, z, w: 4.4, d: 3.625, hide: true, on: false }; })],
         start: [0, 0, 8], checkpoints: [[0, 0, 8]], marks: { start: [0, 0, 8], boss: [0, 0, -10] }, zones: [],
         art(a) {
           const R = seeded(63);
-          // the goblins' boards: a red runner and brass edges
-          for (let x = -10; x <= 10; x += 2) a.box(x, .006, 4.75, .07, .012, 14.2, '#6a3c2a', 'wood');
-          for (const x of [-10.7, 10.7]) a.box(x, .012, 4.75, .3, .012, 14.3, '#e8b45a', 'metal');
-          a.box(0, .014, -2.2, 21.7, .012, .3, '#e8b45a', 'metal'); a.box(0, .012, 11.75, 21.7, .012, .3, '#e8b45a', 'metal');
-          // under and around both stages: a velvet-hung plinth down into the dark
-          for (const [z, d] of [[4.75, 13.6]]) { a.box(0, -3.4, z, 20.6, 4.4, d, '#3a1426', 'cloth'); }
+          // under and around both stages: a velvet-hung plinth far down in the dark
+          a.box(0, -10.4, 4.75, 20.6, 4.4, 13.6, '#3a1426', 'cloth');
+          for (const x of [-10.5, 10.5]) for (const z of [-2, 11.6]) a.box(x, -5, z, .7, 8, .7, '#2a1018', 'wood');
           for (let x = -10; x <= 10; x += 1.6) { a.box(x, -2.4, 12.05, 1.2, 2.4 + (Math.abs(x) % 3.2 > 1.5 ? .5 : 0), .4, VELVET, 'cloth'); a.box(x, -1.15, 12.1, 1.4, .3, .5, GOLD_D, 'metal'); }
           // footlights in the trough before the glass
           a.box(0, -.7, MZ + .1, 21.4, .8, 1, '#2a1018', 'wood');
@@ -1301,6 +1482,26 @@ export function createBossesB(ctx) {
           l.box(x - .5, -4.6, z - .3, .1, .1, .06, '#ffd84a'); l.box(x - .2, -4.6, z - .3, .1, .1, .06, '#ffd84a');
         }
       }, { dense: .9 });
+      // the goblins' boards in act one (they go when the stage gives way)
+      P.boards = model(F.root, b => {
+        for (let x = -10; x <= 10; x += 2) b.box(x, .006, 4.75, .07, .012, 14.2, '#6a3c2a', 'wood');
+        for (const x of [-10.7, 10.7]) b.box(x, .012, 4.75, .3, .012, 14.3, '#e8b45a', 'metal');
+        b.box(0, .014, -2.2, 21.7, .012, .3, '#e8b45a', 'metal'); b.box(0, .012, 11.75, 21.7, .012, .3, '#e8b45a', 'metal');
+      }, { shadow: false });
+      // act two's trapdoors
+      P.tiles = ['#9a6446', '#80503a'].map(shade => {
+        const tmp = new THREE.Group(), b = kit.builder(1);
+        b.box(0, -.2, 0, 4.36, .4, 3.58, shade, 'wood'); b.box(0, -.5, 0, 4, .22, 3.2, '#341c1c', 'wood');
+        for (const e of [-1, 1]) { b.box(e * 2.08, .004, 0, .12, .012, 3.5, '#e8b45a', 'metal'); b.box(0, .004, e * 1.69, 4.28, .012, .12, '#e8b45a', 'metal'); }
+        for (const x of [-1.1, 0, 1.1]) b.box(x, .003, 0, .06, .008, 3.3, '#4a2a20', 'wood');
+        b.box(0, .02, 1.3, .7, .03, .16, '#3a3a5a', 'metal');
+        const geo = b.mesh(tmp, M.world).geometry, im = new THREE.InstancedMesh(geo, M.world, 10);
+        im.receiveShadow = true; im.frustumCulled = false; im.visible = false; F.root.add(im); return im;
+      });
+      P.redMat = F.soft('#ff2a4a', .5, false);
+      P.tileRed = Array.from({ length: 20 }, () => { const m = F.mesh(F.root, F.geo.box, P.redMat); m.scale.set(4.1, .06, 3.35); m.visible = false; return m; });
+      // the teacups she bowls across the boards
+      P.cups = [0, 1, 2].map(() => { const g = model(F.root, (b, l) => { for (const [y, r] of [[.35, .55], [.75, .75], [1.15, .9]]) { b.box(0, y, 0, r * 2, .42, r * 1.4, CHINA, 'bone'); b.box(0, y, 0, r * 1.4, .42, r * 2, CHINA, 'bone'); } l.box(0, 1.4, 0, 1.5, .06, 1.5, '#8a4a2a'); b.box(1.15, .8, 0, .5, .16, .16, CHINA_D, 'bone'); l.box(0, .8, 1.02, .4, .4, .04, RED, 'plain', 0, 0, .785); }); g.visible = false; return g; });
       P.traps = TRAPS.map(([x, z]) => {
         const g = group(F.root, x, 0, z);
         const lids = [-1, 1].map(s => {
@@ -1399,32 +1600,32 @@ export function createBossesB(ctx) {
       (F.hist ??= []).push([S.t, q.x, q.z, q.face ?? 0]);
       while (F.hist.length > 2 && F.hist[0][0] < S.t - 1.7) F.hist.shift();
       if (S.st === 0) {
-        if (S.lit < 0 || (F.lamp = (F.lamp ?? 0) + dt) > (ph === 3 ? 12 : 10)) { S.lit = pick(F, S.lit); S.lit2 = ph === 3 || S.miss >= 2 ? pick(F, S.lit) : -1; F.lamp = 0; S.on = 0; }
+        if (S.lit < 0 || (F.lamp = (F.lamp ?? 0) + dt) > (ph === 3 ? 10 : 8.5)) { S.lit = pick(F, S.lit); S.lit2 = ph === 3 || S.miss >= 4 ? pick(F, S.lit) : -1; F.lamp = 0; S.on = 0; }
         // she copies: straight, then left for right, then a beat late
         const [, qx, qz, qf] = ph === 3 ? F.hist[0] : F.hist[F.hist.length - 1];
         const dancing = q.emote === 1;
         S.dance = dancing ? Math.min(1, S.dance + dt * 3) : Math.max(0, S.dance - dt * 3);
         const tx = clamp(ph === 2 ? -qx : qx, -8.6, 8.6), tz = clamp(2 * MZ - qz, -15.6, -5);
         if (S.dance < .5) {
-          const dx = tx - S.hx, dz = tz - S.hz, d = hyp(dx, dz), step = Math.min(d, 7.5 * dt);
+          const dx = tx - S.hx, dz = tz - S.hz, d = hyp(dx, dz), step = Math.min(d, 6.2 * dt);
           if (d > .01) { S.hx += dx / d * step; S.hz += dz / d * step; }
           S.face = ph === 2 ? wrap(qf + Math.PI) : wrap(Math.PI - qf);
         }
-        const trap = [S.lit, S.lit2].find(i => i >= 0 && hyp(S.hx - TRAPS[i][0], S.hz - TRAPS[i][1]) < (S.miss >= 2 ? 1.8 : 1.4));
+        const trap = [S.lit, S.lit2].find(i => i >= 0 && hyp(S.hx - TRAPS[i][0], S.hz - TRAPS[i][1]) < (S.miss >= 4 ? 1.8 : 1.25));
         S.on = trap !== undefined ? S.on + dt : Math.max(0, S.on - dt * 2);
-        if (trap !== undefined && S.on > .45 && S.stt > 1.4) {
+        if (trap !== undefined && S.on > .6 && S.stt > 1.4) {
           const [mx, mz] = twin(F, trap);
           S.lit = trap; S.lit2 = -1; S.hx = TRAPS[trap][0]; S.hz = TRAPS[trap][1]; S.mx = mx; S.mz = clamp(mz, -.6, 9); S.mv = 0; F.go(1);
         }
         if (!S.mv && S.st === 0 && S.stt > (F.nextMove ?? .9)) {
           const deck = [['teacups', 'clap'], ['ribbons', 'teacups', 'clap'], ['teacups', 'ribbons', 'clap', 'ribbons']][ph - 1];
-          F.start(deck[S.seq % deck.length]); F.nextMove = S.stt + [4.4, 3.8, 3.4][ph - 1];
+          F.start(deck[S.seq % deck.length]); F.nextMove = S.stt + [3.4, 3, 2.6][ph - 1];
         }
       } else if (S.st === 1) {
         if (S.stt > 1) F.go(2);
       } else if (S.st === 2) {
         if (F.hit) { F.drop(1); S.who = (who + 1) % list.length; F.turn = 0; F.go(3); }
-        else if (S.stt > (S.miss >= 2 ? 7.5 : 5.5)) { S.miss = Math.min(9, S.miss + 1); F.go(3); }
+        else if (S.stt > (S.miss >= 4 ? 7 : 3.8)) { S.miss = Math.min(9, S.miss + 1); F.go(3); }
       } else if (S.stt > 1.3) { S.lit = -1; S.on = 0; F.hist = []; F.nextMove = .5; F.go(0); }
     }
 
@@ -1435,7 +1636,7 @@ export function createBossesB(ctx) {
       V.x += (S.hx - V.x) * q; V.z += (S.hz - V.z) * q; V.f += wrap(S.face - V.f) * Math.min(1, q * .8);
       const speed = dt ? hyp(V.x - px, V.z - pz) / dt : 0, move = clamp(speed / 3, 0, 1);
       V.gait = (V.gait ?? 0) + (dt ?? 0) * (3 + speed * 1.3);
-      const who = list[Math.round(S.who) % Math.max(1, list.length)];
+      const who = list[Math.round(S.who) % Math.max(1, list.length)], mv = F.move(), mt = S.mt;
       // fallen, climbing or standing
       const sink = st === 1 ? ramp(stt, .15, .65) : st === 2 ? 1 : st === 3 ? 1 - ramp(stt, .1, 1) : 0;
       const enter = intro ? 1 - ramp(intro, .5, 2.6) : 1;
@@ -1449,7 +1650,6 @@ export function createBossesB(ctx) {
       const swingNow = who && F.changed('swing', who.swing ?? 0); if (swingNow) V.swing = .35;
       V.swing = Math.max(0, (V.swing ?? 0) - (dt ?? 0));
       P.head.rotation.set(st === 2 ? .12 : Math.sin(t * 1.1) * .05, st === 2 ? Math.sin(t * 6) * .4 : Math.sin(t * .7) * .1, dance ? Math.sin(t * 8) * .25 : Math.sin(t * .9) * .07 + (st === 0 && S.on > .05 ? -.25 : 0));
-      const mv = F.move(), mt = S.mt;
       for (const a of P.arms) {
         const s = a.s;
         let ax = Math.sin(V.gait + (s > 0 ? Math.PI : 0)) * .7 * move, az = s * (.32 + idle * .05), bend = -.5 - idle * .08, hand = 0;
@@ -1477,6 +1677,37 @@ export function createBossesB(ctx) {
       P.ribbon.forEach((r, i) => {
         const next = new THREE.Vector3(anchor.x + Math.sin(t * 3 - i) * .35 * (i + 1) * .5 + (i + 1) * .55, anchor.y - (i + 1) * .28 + Math.sin(t * 5 - i * 1.3) * .3, anchor.z - (i + 1) * .34);
         span(r, prev.x, prev.y, prev.z, next.x, next.y, next.z); prev = next; r.visible = !dead || dead < 1.4;
+      });
+      // the stage gives way: every device swaps its own floor for the trapdoors, and back
+      const broken = !dead && !intro && ph > 1;
+      if (F.shape(broken ? 2 : 1) && F.was) {
+        F.piece('stage', { on: !broken }); for (let k = 0; k < 20; k++) F.piece('st' + k, { on: broken });
+        F.shake(1); F.tone(90, 40, .8, 'square', .22); F.emit(0, .3, 4, ['#9a6446', '#e8b45a', '#ffffff'], { n: 80, speed: 9, up: 6, size: .3 });
+        if (broken) { F.callout('THE STAGE HAS A THOUSAND TRAPDOORS!'); F.say('Nib', 'Watch the red boards! They open. Stand on the safe ones!', '#7dff8a'); }
+      }
+      P.boards.visible = !broken;
+      for (const im of P.tiles) im.visible = broken;
+      const drop = F.dummy ??= new THREE.Object3D(), count = [0, 0];
+      F.up ??= new Float32Array(20);
+      for (let k = 0; k < 20; k++) {
+        const [x, z] = tileAt(k), sh = broken ? trapdoor(F, k) : 0, shade = (k % 5 + Math.floor(k / 5)) % 2;
+        if (broken && F.changed('door' + k, sh === 2)) F.piece('st' + k, { on: sh !== 2 });
+        F.up[k] += ((sh === 2 ? 1 : 0) - F.up[k]) * (dt ? Math.min(1, dt * (sh === 2 ? 11 : 8)) : 1);
+        const u = F.up[k];                                              // a lid swinging down on its back hinge
+        drop.position.set(x + (sh === 1 ? Math.sin(t * 43 + k) * .07 : 0), -Math.sin(u * 1.45) * 1.75, z - 1.75 * (1 - Math.cos(u * 1.45)));
+        drop.rotation.set(u * 1.45, 0, 0); drop.scale.setScalar(1); drop.updateMatrix(); P.tiles[shade].setMatrixAt(count[shade]++, drop.matrix);
+        P.tileRed[k].visible = sh === 1; P.tileRed[k].position.set(x, .05, z);
+      }
+      P.tiles.forEach((im, i) => { im.count = count[i]; im.instanceMatrix.needsUpdate = true; });
+      P.redMat.opacity = .34 + Math.sin(t * 17) * .22;
+      if (broken && F.changed('wave', Math.floor(t / (ph === 3 ? 3.4 : 4.2)))) F.tone(200, 320, .3, 'square', .08);
+      // teacups
+      P.cups.forEach((c, i) => {
+        const since = mv === 'teacups' ? mt - (i * .5 + 1.25) : -1;
+        c.visible = !dead && since > -.3 && since < .45;
+        if (!c.visible) return;
+        const s = (S.seq + i) % 2 ? 1 : -1;
+        c.position.set(s * (-12 + clamp(since / .42, 0, 1) * 24), 0, [-.7, 4.75, 10][i]); c.rotation.z = -s * Math.max(0, since) * 16;
       });
       // traps: lit ones glow with a star; the one she found swings open
       P.traps.forEach((tp, i) => {
@@ -1546,18 +1777,21 @@ export function createBossesB(ctx) {
         P.shards.instanceMatrix.needsUpdate = true;
       }
       P.mask.visible = false; P.spot.visible = P.spotHer.visible = P.spotGem.visible = false; P.flip.visible = false;
+      for (const c of P.cups) c.visible = false;
+      if (F.shape(1)) { F.piece('stage', { on: true }); for (let k = 0; k < 20; k++) F.piece('st' + k, { on: false }); }
+      P.boards.visible = true; for (const im of P.tiles) im.visible = false; for (const m of P.tileRed) m.visible = false;
       for (const tp of P.traps) tp.star.visible = tp.ring.visible = false;
       for (const m of P.marks) m.visible = false;
     }
 
     return boss({
-      name: 'Madame Mimicry', title: 'She does whatever you do', color: '#ff6a9a', radius: 1.6, height: 8.5, pips: 6,
+      name: 'Madame Mimicry', title: 'She does whatever you do', color: '#ff6a9a', radius: 1.6, height: 8.5, pips: 8,
       keys: ['hx', 'hz', 'face', 'lit', 'lit2', 'who', 'on', 'mx', 'mz', 'miss', 'dance'], initial: { hz: -11, lit: -1, lit2: -1 },
-      cheer: ['BRAVO!', 'MIND THE GAP!', 'SHE IS CRACKING!', 'ENCORE!', 'ONE LAST BOW!'], finish: 'CURTAIN!',
+      cheer: ['BRAVO!', 'MIND THE GAP!', 'SHE IS CRACKING!', 'ENCORE!', 'HALF HER FACE GONE!', 'TWO BOWS LEFT!', 'ONE LAST BOW!'], finish: 'CURTAIN!',
       at: [0, 0, -10], loot: [0, 4], map, build, host, view, death,
       takeover(F) { F.hist = []; F.nextMove = F.S.stt + 2; F.turn = 0; },
       moves: {
-        teacups: { dur: 2.8, at: F => F.alive().slice(0, 4).flatMap((q, i) => [[i * .25, { x: q.x, z: q.z, r: 1.9, time: 1.25, dmg: 11, color: '#ffffff', fx: 'boom' }], [.8 + i * .25, { x: clamp(q.x + (i % 2 ? 3.2 : -3.2), -9, 9), z: clamp(q.z + 1.5, -1, 11), r: 1.9, time: 1.25, dmg: 11, color: '#ffffff', fx: 'boom' }]]) },
+        teacups: { dur: 3, at: F => [-.7, 4.75, 10].map((z, i) => { const s = (F.S.seq + i) % 2 ? 1 : -1; return [i * .5, { x: -s * 11, z, dir: s * HALF, len: 22, width: 2.3, time: 1.25, dmg: 12, knock: 11, color: '#ffffff' }]; }) },
         clap: { dur: 2.4, at: () => [[0, { x: 0, z: MZ, r: 10.5, width: 6.8, fx: 'wave', time: 1.35, dmg: 12, color: ROSE }]] },
         ribbons: { dur: 3, at: F => { const s = F.S.seq % 2 ? 1 : -1; return [-1, 0, 1].map((k, i) => [i * .5, { x: s * k * 6.4 + (F.alive()[0]?.x ?? 0) * .3, z: -2.4, dir: 0, len: 14, width: 2.3, time: 1.2, dmg: 12, color: ROSE }]); } }
       },
@@ -1579,10 +1813,19 @@ export function createBossesB(ctx) {
     const QUADS = [[-6, -2], [6, -2], [-6, 6], [6, 6]], QCOL = ['#ff4a5a', '#3a9aff', '#3ada7a', '#ffc83d'], QNAME = ['RED', 'BLUE', 'GREEN', 'GOLD'];
     const POCKETS = [[-7.4, -6.2], [7.4, -6.2]], OURS = [0, 10.6], STAND = [-10, 2.6], SEAT = [0, -13.6], FACE = [0, -4.6];
     const CHINA = '#fbeee6', CHINA_D = '#dcc8c8', INK = '#241028', ROUGE = '#ff6a8a', CREAM = '#fff0d8', PLUM = '#6a2460', PLUM_D = '#441640', TEAL = '#1e8a7a', GOLD = '#ffc94a', GOLD_D = '#a87420', RED = '#d8344e', WOOD = '#6a3a24', WOOD_D = '#44241a', FELT = '#2a7a52', FELT_D = '#236a48', GLOVE = '#ffffff';
-    const phase = F => F.S.pips > 4 ? 1 : F.S.pips > 2 ? 2 : 3;
+    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
+    // from act two she spins the tablecloth: everything on it rides round (0, 2), and turns back every 8 s
+    const spinW = F => [0, .36, .47][phase(F) - 1];
+    const spinAt = (F, t = F.S.t) => spinW(F) * 16 / TAU * Math.sin(t * TAU / 16);
+    const turn = (x, z, a) => { const c = Math.cos(a), s = Math.sin(a), dz = z - 2; return [x * c + dz * s, 2 - x * s + dz * c]; };
+    const coinAt = (F, i, ahead = 0) => turn(SPOTS[i][0], SPOTS[i][1], spinAt(F, F.S.t + ahead));
+    const quadAt = (F, i, ahead = 0) => turn(QUADS[i][0], QUADS[i][1], spinAt(F, F.S.t + ahead));
+    // the tea service that rides the cloth: [distance from the middle, angle]
+    const WARE = [[6.2, .5], [8, 2.6], [5.2, 4.6], [8.3, 5.5], [3.6, 1.8]], wares = F => [0, 3, 5][phase(F) - 1];
+    const wareAt = (F, i) => turn(Math.sin(WARE[i][1]) * WARE[i][0], 2 + Math.cos(WARE[i][1]) * WARE[i][0], spinAt(F));
     const tileXZ = k => [-10 + (k % 6) * 4, -6 + Math.floor(k / 6) * 4];
     const safeTile = k => k === 20 || k === 21;                                  // the two under the checkpoint never leave
-    const gloveEvery = F => [1.9, 1.65, 1.45][phase(F) - 1] + Math.min(2, F.S.flags % 10) * .35;
+    const gloveEvery = F => [1.55, 1.35, 1.2][phase(F) - 1] + Math.min(2, F.S.flags % 10) * .2;
     const watching = F => F.S.t % 6 > 3.6;                                      // her monocle swings round
     const canCheat = F => F.has('loaded_die') || F.has('joker_card');
     // which tiles a wave of the table flip takes
@@ -1763,6 +2006,24 @@ export function createBossesB(ctx) {
       const gram = P.gram = group(F.root, 10.2, 0, 9.6);
       model(gram, (b, l) => { b.box(0, .5, 0, 1.8, 1, 1.8, WOOD, 'wood'); b.box(0, 1.08, 0, 1.6, .16, 1.6, INK); l.box(0, 1.18, 0, .5, .03, .5, RED, 'plain', 0, .785, 0); b.box(-.6, 1.7, -.5, .2, 1.2, .2, GOLD_D, 'metal'); for (let k = 0; k < 5; k++) b.box(-.6 + k * .1, 2.3 + k * .3, -.5 + k * .2, .5 + k * .42, .5 + k * .42, .34, k % 2 ? GOLD : '#ffe08a', 'metal', -.5, -.4, 0); }, { see: true });
       P.gramRing = F.cue('#ff90c0', 2.2, gram);
+      // the tablecloth she spins, fringe and all
+      const cloth = P.cloth = group(F.root, 0, 0, 2); cloth.visible = false;
+      model(cloth, (b, l) => {
+        for (const [r, c, n, w] of [[9.4, '#f4e8d0', 64, .5], [8.7, '#c8385a', 60, .3], [6.6, '#f4e8d0', 48, .2], [4.2, '#ffc94a', 32, .3], [2, '#c8385a', 20, .34]]) ringBoxes(n, r, (x, z, t) => b.box(x, .014, z, r * TAU / n + .02, .012, w, c, 'cloth', 0, t, 0));
+        for (let i = 0; i < 16; i++) { const t = i / 16 * TAU; b.box(Math.sin(t) * 5.5, .011, Math.cos(t) * 5.5, .16, .01, 6.6, i % 2 ? '#c8385a' : '#f4e8d0', 'cloth', 0, t, 0); }
+        for (let i = 0; i < 40; i++) { const t = i / 40 * TAU; l.box(Math.sin(t) * 9.85, .03, Math.cos(t) * 9.85, .22, .03, .5, i % 2 ? '#ffd84a' : '#ff6a8a', 'plain', 0, t, 0); }
+        for (let i = 0; i < 4; i++) { const t = i / 4 * TAU + .4; for (const d of [0, 1]) l.box(Math.sin(t + d * .09) * 7.6, .02, Math.cos(t + d * .09) * 7.6, .34, .02, 1 - d * .4, '#fff4a0', 'plain', 0, t + HALF, 0); }
+      }, { shadow: false });
+      P.ware = WARE.map((_, i) => {
+        const g = group(F.root); g.visible = false;
+        model(g, (b, l) => {
+          const k = i % 3;
+          if (k === 0) { blob(b, 0, .95, 0, 1.05, .85, 1.05, CHINA, 'bone', 5); b.box(0, 1.9, 0, .9, .22, .9, GOLD_D, 'metal'); b.box(0, 2.15, 0, .34, .34, .34, GOLD, 'metal'); b.box(1.25, 1.15, 0, .9, .28, .28, CHINA_D, 'bone', 0, 0, .55); b.box(-1.25, 1.05, 0, .22, .9, .22, CHINA_D, 'bone'); l.box(0, 1, 1.06, .5, .5, .03, ROUGE, 'plain', 0, 0, .785); }
+          else if (k === 1) { b.box(0, .2, 0, 1.6, .4, 1.6, GOLD_D, 'metal'); b.box(0, 1.2, 0, .4, 1.8, .4, GOLD, 'metal'); b.box(0, 2.2, 0, 1, .26, 1, GOLD_D, 'metal'); b.box(0, 2.8, 0, .34, 1, .34, CREAM, 'bone'); l.box(0, 3.5, 0, .24, .44, .24, '#ffd84a', 'plain', 0, .785, 0); }
+          else { b.box(0, .7, 0, 1.6, 1.2, 1.6, TEAL, 'plain'); b.box(0, 1.4, 0, 1.8, .2, 1.8, CREAM, 'bone'); for (const [x, z] of [[-.4, -.2], [.35, .2], [0, .4]]) b.box(x, 1.7, z, .5, .5, .5, '#ffffff', 'snow', .4, .5, 0); l.box(0, .7, .82, .4, .4, .03, GOLD, 'plain', 0, 0, .785); }
+        }, { see: true });
+        return g;
+      });
       // cards and confetti for the endings
       const n = 90, mat = new THREE.MeshLambertMaterial({ color: '#ffffff' }); F.own.push(mat);
       const im = P.cards = new THREE.InstancedMesh(F.geo.box, mat, n); im.frustumCulled = false; im.visible = false; F.root.add(im);
@@ -1773,7 +2034,7 @@ export function createBossesB(ctx) {
     const coinsOn = F => SPOTS.map((_, i) => digit(F.S.coins, i, 2)).reduce((a, b) => a + b, 0);
     function deal(F, n) {
       const S = F.S;
-      for (let tries = 0; tries < 40 && coinsOn(F) < n; tries++) { const i = Math.floor(Math.random() * SPOTS.length); if (!digit(S.coins, i, 2) && !F.alive().some(q => hyp(q.x - SPOTS[i][0], q.z - SPOTS[i][1]) < 2)) S.coins = setDigit(S.coins, i, 2, 1); }
+      for (let tries = 0; tries < 40 && coinsOn(F) < n; tries++) { const i = Math.floor(Math.random() * SPOTS.length), [x, z] = coinAt(F, i); if (!digit(S.coins, i, 2) && !F.alive().some(q => hyp(q.x - x, q.z - z) < 2)) S.coins = setDigit(S.coins, i, 2, 1); }
     }
 
     function host(F, dt) {
@@ -1789,7 +2050,11 @@ export function createBossesB(ctx) {
       const hers = () => {
         if (!S.pips) return;
         S.hers++; F.lost = true;
-        if (S.hers >= 6) { S.hers = 0; S.flags = Math.floor(S.flags / 10) * 10 + Math.min(9, S.flags % 10 + 1); F.say('Tallyho', 'I win! Oh. You are still here? Then... REMATCH.', '#ffd23d'); }
+        if (S.hers >= 3) {                                   // three of hers take one of yours back
+          S.hers = 0; S.flags = Math.floor(S.flags / 10) * 10 + Math.min(9, S.flags % 10 + 1);
+          if (S.pips < 8) F.drop(-1);
+          F.say('Tallyho', 'Three to me! So I shall simply TAKE ONE BACK.', '#ffd23d');
+        }
       };
       const next = () => {
         F.turn = (F.turn ?? 0) + 1;                          // the three games take turns, two points at most each
@@ -1812,7 +2077,7 @@ export function createBossesB(ctx) {
         let over = false;
         if (S.round === 0) {                                 // snatch: gather coins before her gloves slap them up
           if (coinsOn(F) < 2) deal(F, 4);
-          for (const q of F.alive()) for (let i = 0; i < SPOTS.length; i++) if (digit(S.coins, i, 2) && hyp(q.x - SPOTS[i][0], q.z - SPOTS[i][1]) < 1.05) { S.coins = setDigit(S.coins, i, 2, 0); if (++S.prog >= 3) { S.prog = 0; goblins(); } }
+          for (const q of F.alive()) for (let i = 0; i < SPOTS.length; i++) if (digit(S.coins, i, 2) && hyp(q.x - coinAt(F, i)[0], q.z - coinAt(F, i)[1]) < 1.15) { S.coins = setDigit(S.coins, i, 2, 0); if (++S.prog >= 3) { S.prog = 0; goblins(); } }
           const slot = (spot, timer, delay) => {
             if (S.st !== 1) return;
             if (!S[spot]) {
@@ -1821,18 +2086,22 @@ export function createBossesB(ctx) {
               const free = SPOTS.map((_, i) => i).filter(i => digit(S.coins, i, 2) && i + 1 !== S.die && i + 1 !== S.vz);
               if (!free.length) return;
               const i = free[Math.floor(Math.random() * free.length)];
-              S[spot] = i + 1; S[timer] = 0; F.warn({ x: SPOTS[i][0], z: SPOTS[i][1], r: 1.9, time: 1.45, dmg: 10, color: '#ff3a5a', fx: 'boom' });
+              S[spot] = i + 1; S[timer] = 0;
+              const [x, z] = coinAt(F, i, 1.45), s = spot === 'die' ? -1 : 1;
+              F.warn({ x: s * 11.8, z, dir: -s * HALF, len: 13.3 - s * x, width: 2.2, time: 1.45, dmg: 11, knock: 11, color: '#ff3a5a' });
             } else {
               S[timer] += dt;
               if (S[timer] >= 1.45) { const i = S[spot] - 1; if (digit(S.coins, i, 2)) { S.coins = setDigit(S.coins, i, 2, 0); if (++S.mz >= 2) { S.mz = 0; hers(); } } S[spot] = 0; S[timer] = 0; }
             }
           };
-          slot('die', 'vx', gloveEvery(F)); if (ph > 1) slot('vz', 'mx', gloveEvery(F) * 1.6);
+          slot('die', 'vx', gloveEvery(F)); slot('vz', 'mx', gloveEvery(F) * 1.5);
           over = S.stt > 17 || S.rp >= 2;
         } else if (S.round === 1) {                          // flick: bonk the marble into her pockets
-          if (S.die > 0) { S.die -= dt; if (S.die <= 0) { S.die = 0; S.mx = 0; S.mz = 3; S.vx = S.vz = 0; F.flick = 3.6; } }
+          if (S.die > 0) { S.die -= dt; if (S.die <= 0) { S.die = 0; S.mx = 0; S.mz = 3; S.vx = S.vz = 0; F.flick = 2.6; } }
           else {
-            if (!S.mx && !S.mz && !S.vx) { S.mz = 3; S.mx = .01; F.flick = 3.6; }
+            if (!S.mx && !S.mz && !S.vx) { S.mz = 3; S.mx = .01; F.flick = 2.6; }
+            const ridden = spinAt(F) - spinAt(F, S.t - dt);                // the marble rides the cloth too
+            if (ridden) [S.mx, S.mz] = turn(S.mx, S.mz, ridden);
             for (const s of F.struck(S.mx, S.mz, .9, 1.7)) { const d = angle(S.mx - s.x, S.mz - s.z), f = s.face ?? d, a = d + wrap(f - d) * .4; S.vx = Math.sin(a) * 12.5; S.vz = Math.cos(a) * 12.5; F.touched = .4; }
             F.touched = Math.max(0, (F.touched ?? 0) - dt);
             // bodies stop it: stand in the way to block
@@ -1842,28 +2111,28 @@ export function createBossesB(ctx) {
             if (S.mz < -6.9 || S.mz > 11) { S.mz = clamp(S.mz, -6.9, 11); S.vz *= -.8; }
             // her keeper glove
             const gx = Math.sin(S.t * (.9 + ph * .12)) * 5.2;
-            if (S.vz < 0 && Math.abs(S.mz + 4.6) < .8 && Math.abs(S.mx - gx) < 1.7) { S.vz = Math.abs(S.vz) * .8; S.vx += (S.mx - gx) * 2; }
+            if (S.vz < 0 && Math.abs(S.mz + 4.6) < .8 && Math.abs(S.mx - gx) < 2.3) { S.vz = Math.abs(S.vz) * .8; S.vx += (S.mx - gx) * 2; }
             if (POCKETS.some(([x, z]) => hyp(S.mx - x, S.mz - z) < 1.75)) { S.die = 1.2; S.vx = S.vz = 0; goblins(); F.say('Tallyho', 'Beginner luck! That pocket has a hole in it!', '#ffd23d'); }
             else if (hyp(S.mx - OURS[0], S.mz - OURS[1]) < 1.7) { S.die = 1.2; S.vx = S.vz = 0; hers(); }
             if ((F.flick = (F.flick ?? 3) - dt) <= 0 && !S.die) {
-              F.flick = 5.5;
+              F.flick = 4;
               const dir = angle(OURS[0] - S.mx, OURS[1] - S.mz);
-              F.warn({ x: S.mx, z: S.mz, dir, len: hyp(OURS[0] - S.mx, OURS[1] - S.mz), width: 1.6, time: 1.3, dmg: 6, color: '#ff8a3a' });
-              F.launch = 1.3; F.dir = dir;
+              F.warn({ x: S.mx, z: S.mz, dir, len: hyp(OURS[0] - S.mx, OURS[1] - S.mz), width: 1.8, time: 1.05, dmg: 10, color: '#ff8a3a' });
+              F.launch = 1.05; F.dir = dir;
             }
             if (F.launch > 0 && (F.launch -= dt) <= 0 && !S.die) { const d = angle(OURS[0] - S.mx, OURS[1] - S.mz); S.vx = Math.sin(d) * 10; S.vz = Math.cos(d) * 10; F.touched = 0; }
           }
           over = S.stt > 22 || S.rp >= 2;
         } else {                                             // dice: stand on the colour she rolls
-          const n = Math.floor(S.stt / 5.4), at = S.stt - n * 5.4;
+          const n = Math.floor(S.stt / 4.8), at = S.stt - n * 4.8;
           if (at < 1.4) { if (S.prog !== n * 10 + 1) { S.prog = n * 10 + 1; S.die = 1 + Math.floor(Math.random() * 4); } }
-          else if (S.prog === n * 10 + 1 && S.die) { S.prog = n * 10 + 2; const [x, z] = QUADS[S.die - 1]; F.warn({ x, z, dir: x, len: z, r: 2.9, time: 2.7, dmg: 12, color: QCOL[S.die - 1], fx: 'safe' }); }
-          else if (S.prog === n * 10 + 2 && at >= 4.15) {
+          else if (S.prog === n * 10 + 1 && S.die) { S.prog = n * 10 + 2; const [x, z] = quadAt(F, S.die - 1, 2.1); F.warn({ x, z, dir: x, len: z, r: 2.8, time: 2.1, dmg: 13, color: QCOL[S.die - 1], fx: 'safe' }); }
+          else if (S.prog === n * 10 + 2 && at >= 3.5) {
             S.prog = n * 10 + 3;
-            const [x, z] = QUADS[S.die - 1];
-            F.alive().some(q => Math.abs(q.x - x) < 2.5 && Math.abs(q.z - z) < 2.5) ? goblins() : hers();
+            const [x, z] = quadAt(F, S.die - 1);
+            F.alive().some(q => hyp(q.x - x, q.z - z) < 3) ? goblins() : hers();
           }
-          over = S.stt > 16.1;
+          over = S.stt > 14.3;
         }
         if (over && S.st === 1) { F.go(2); S.coins = 0; S.die = 0; }
       } else if (S.st === 2) {
@@ -1874,7 +2143,11 @@ export function createBossesB(ctx) {
       } else if (S.st === 4) {                               // she is delighted; if everyone dances, she joins in
         const all = F.alive();
         S.prog = all.length && all.every(q => q.emote === 1) ? Math.min(3, S.prog + dt) : Math.max(0, S.prog - dt * .5);
-        if (S.prog >= 2.4) { S.out = 2; S.pips = 0; S.mv = 0; }
+        if (S.prog >= 2.4) {
+          S.mv = 0;
+          if (S.flags >= 100 || S.pips <= 4) { S.out = 2; S.pips = 0; }
+          else { S.flags += 100; F.drop(4); F.say('Tallyho', 'WHEE! Oh. The game. Lose to me once more and we dance again!', '#ffd23d'); next(); }
+        }
         else if (S.stt > 13) next();
       } else if (S.st === 5) {                               // the table flip
         if (S.stt > 4 * WAVE + .6) F.go(6);
@@ -1902,6 +2175,26 @@ export function createBossesB(ctx) {
       for (const im of P.tiles) im.instanceMatrix.needsUpdate = true;
       P.redMat.opacity = .45 + Math.sin(t * 16) * .25;
       if (st === 5 && !dead) { ctx.push?.(Math.sin(stt * 1.7) * 1.3, Math.abs(Math.sin(stt * 2.1)) * 1.1); if (dt && Math.random() < dt * 3) F.shake(.2); }
+      // the spinning cloth: it drags this device's goblin round, and the tea service rides it
+      const spinning = ph > 1 && !dead && !intro, th = spinAt(F), w = dt && spinning ? (th - spinAt(F, t - dt)) / dt : 0, me = ctx.me;
+      P.cloth.visible = spinning && st !== 5 && st < 6; P.cloth.rotation.y = th;
+      if (spinning && me && me.y > -.5 && [0, 1, 2, 5].includes(st)) {
+        const dx = me.x, dz = me.z - 2, r = hyp(dx, dz) || 1, k = (st === 5 ? .5 : 1) * Math.min(1, 9.5 / r);
+        ctx.push?.((w * dz + dx / r * w * w * r * 1.6) * k, (-w * dx + dz / r * w * w * r * 1.6) * k);
+      }
+      if (spinning) {
+        if (F.once('spin')) { F.callout('SHE SPINS THE TABLECLOTH!'); F.shake(1); F.tone(120, 700, 1.4, 'sawtooth', .2); F.say('Tallyho', 'Shall we make it interesting? ROUND and ROUND!', '#ffd23d'); F.say('Nib', 'The cloth carries us! Walk against it, mind the teapot!', '#7dff8a'); }
+        if (F.changed('way', Math.sign(Math.cos(t * TAU / 16)))) { F.callout('THE OTHER WAY!'); F.tone(700, 200, .7, 'square', .12); }
+        if (dt && Math.random() < dt * 14) { const a = rand(0, TAU), [x, z] = turn(Math.sin(a) * 9.6, 2 + Math.cos(a) * 9.6, 0); F.emit(x, .3, z, ['#ffffff', '#ffd84a'], { n: 1, speed: .5, up: .3, g: 0, life: .4, size: .12 }); }
+      }
+      P.ware.forEach((g, i) => {
+        const on = i < wares(F) && spinning && st !== 5 && st < 6;
+        g.visible = on; if (!on) return;
+        const [x, z] = wareAt(F, i);
+        g.position.set(x, 0, z); g.rotation.y = th * 2 + i; g.rotation.z = Math.sin(t * 9 + i) * Math.abs(w) * .25;
+        shove(x, z, 1.05);
+        if (me && hyp(me.x - x, me.z - z) < 1.55 && Math.abs(w) > .12 && F.zap(10, x, z, 10)) F.status('dizzy', { dur: 2 });
+      });
       // her body: breathing, leaning over the table, rearing up to flip it
       const flip = st === 5 && !dead, last = (st === 6 || st === 7) && !dead, dancing = st === 4 && S.prog > .5 || dead && S.out === 2;
       const happy = st === 4 || S.out === 2;
@@ -1931,11 +2224,11 @@ export function createBossesB(ctx) {
         if (st === 0) { if (a.tier === 2) { x = s * 3.4; y = 7.6; z = -8; rx = 0; } }
         if (st === 1 && S.round === 0 && a.tier === 0) {
           const n = s < 0 ? S.die : S.vz, at = s < 0 ? S.vx : S.mx;
-          if (n) { const [sx, sz] = SPOTS[n - 1], down = clamp((at - 1.2) / .25, 0, 1) ** 2; x = sx; z = sz - .5 - (1 - down) * .6; y = lerp(5 + Math.sin(t * 22) * .16, .7, down); rx = lerp(.55, .05, down); ry = 0; fast = 14; }
+          if (n) { const [sx, sz] = coinAt(F, n - 1, Math.max(0, 1.45 - at)), go = clamp((at - 1.1) / .35, 0, 1) ** 2; x = lerp(s * 12, sx, go); z = sz; y = .9 + (1 - go) * (.5 + Math.sin(t * 24) * .2); rx = 0; ry = -s * HALF; fast = 18; }
         }
         if (st === 1 && S.round === 1 && i === 0) { x = gx; y = 1; z = -5.1; rx = 0; ry = 0; fast = 20; }
         if (st === 1 && S.round === 1 && i === 1) { const w = F.host && F.launch > 0; x = w ? S.mx - Math.sin(F.dir) * (1.6 + F.launch) : x; z = w ? S.mz - Math.cos(F.dir) * (1.6 + F.launch) : z; y = w ? 1.1 : y; if (w) { ry = F.dir; rx = 0; } }
-        if (st === 1 && S.round === 2 && i === 1) { const at = stt % 5.4; if (at < 1.4) { x = 2.2; y = 8 + Math.sin(t * 25) * .5; z = -6; rz = Math.sin(t * 25) * .4; fast = 16; } }
+        if (st === 1 && S.round === 2 && i === 1) { const at = stt % 4.8; if (at < 1.4) { x = 2.2; y = 8 + Math.sin(t * 25) * .5; z = -6; rz = Math.sin(t * 25) * .4; fast = 16; } }
         if (dancing) { x = s * (5 + a.tier * 2) + Math.sin(t * 4 + i) * 1.2; y = 5 + a.tier * 2 + Math.sin(t * 8 + i * 1.3) * 1.8; z = -8; rx = -1; rz = s * Math.sin(t * 8) * .5; }
         else if (happy && a.tier === 1) { x = s * (.9 + Math.abs(Math.sin(t * 9)) * .7); y = 7; z = -9.4; ry = -s * 1.5; }
         if (flip) { const n = Math.floor(stt / WAVE), at = stt - n * WAVE, heave = ramp(at, .9, 1.7) * (1 - ramp(at, 2.3, 3)); x = s * (4 + a.tier * 3.2); y = -1.2 + heave * (6 + a.tier * 1.4) + Math.sin(t * 30 + i) * .12; z = -7.8 + a.tier * .3; rx = -.6 * heave; fast = 14; }
@@ -1950,16 +2243,18 @@ export function createBossesB(ctx) {
         if (i < 2) {
           const n = i === 0 ? S.die : S.vz;
           const on = st === 1 && S.round === 0 && !!n && !dead;
-          if (F.changed('slap' + i, on)) { if (!on && F.seen['n' + i]) { const [sx, sz] = SPOTS[F.seen['n' + i] - 1]; F.tone(120, 50, .2, 'square', .14); F.emit(sx, .3, sz, ['#ffffff', GOLD], { n: 16, speed: 6, up: 2 }); F.shake(.15); } }
+          if (F.changed('slap' + i, on)) { if (!on && F.seen['n' + i]) { const [sx, sz] = coinAt(F, F.seen['n' + i] - 1); F.tone(120, 50, .2, 'square', .14); F.emit(sx, .3, sz, ['#ffffff', GOLD], { n: 16, speed: 6, up: 2 }); F.shake(.15); } }
           if (on) F.seen['n' + i] = n;
-          P.shadow[i].visible = on; if (on) F.at(P.shadow[i], ...SPOTS[n - 1], 1.9, .09);
+          P.shadow[i].visible = on; if (on) F.at(P.shadow[i], ...coinAt(F, n - 1), 1.1, .09);
         }
       }
       // the pieces of each game
       const playing = (st === 0 || st === 1) && !dead && !intro;
       P.coins.forEach((c, i) => {
         const on = st === 1 && !!digit(S.coins, i, 2) && !dead;
-        if (F.changed('coin' + i, on) && !on && st === 1) { F.emit(SPOTS[i][0], 1, SPOTS[i][1], [GOLD, '#fff0a0'], { n: 16, speed: 4, up: 4 }); F.tone(990, 1480, .12, 'square', .1); }
+        const [cx, cz] = coinAt(F, i);
+        c.g.position.set(cx, 0, cz);
+        if (F.changed('coin' + i, on) && !on && st === 1) { F.emit(cx, 1, cz, [GOLD, '#fff0a0'], { n: 16, speed: 4, up: 4 }); F.tone(990, 1480, .12, 'square', .1); }
         c.g.visible = on; c.c.rotation.y = t * 3 + i; c.c.position.y = .85 + Math.sin(t * 4 + i) * .14;
       });
       const marbling = playing && S.round === 1 && (st === 1 && !S.die);
@@ -1973,12 +2268,12 @@ export function createBossesB(ctx) {
       P.pockets.forEach(p => { p.visible = playing && S.round === 1; });
       P.quads.forEach((q, i) => {
         const on = playing && S.round === 2; q.g.visible = on;
-        if (on) { const at = stt % 5.4, hot = st === 1 && at >= 1.4 && S.die === i + 1; q.mat.opacity = hot ? .45 + Math.sin(t * 10) * .2 : .1; }
+        if (on) { const at = stt % 4.8, hot = st === 1 && at >= 1.4 && S.die === i + 1, [qx, qz] = quadAt(F, i); q.g.position.set(qx, 0, qz); q.g.rotation.y = th; q.mat.opacity = hot ? .45 + Math.sin(t * 10) * .2 : .1; }
       });
       const rolling = st === 1 && S.round === 2 && !dead;
       P.die.visible = rolling;
       if (rolling) {
-        const n = Math.floor(stt / 5.4), at = stt - n * 5.4, k = clamp(at / 1.4, 0, 1);
+        const n = Math.floor(stt / 4.8), at = stt - n * 4.8, k = clamp(at / 1.4, 0, 1);
         if (k < 1) { P.die.position.set(2.2 * (1 - k), 1.3 + Math.abs(Math.sin(k * 7)) * 5 * (1 - k), -6 + k * 5); P.die.rotation.set(k * 13, k * 9, k * 7); }
         else { P.die.position.set(0, 1.35, -1); const c = Math.max(0, S.die - 1); P.die.rotation.set(-.55, [0, Math.PI, -HALF, HALF][c] + Math.sin(t * 2) * .12, 0, 'XYZ'); }
         if (F.changed('landed', k >= 1) && k >= 1 && S.die) { F.tone(200, 90, .25, 'square', .2); F.shake(.35); F.float(0, 4.6, -1, QNAME[S.die - 1] + '!', QCOL[S.die - 1]); F.emit(0, .4, -1, [QCOL[S.die - 1], '#ffffff'], { n: 30, speed: 7, up: 4 }); }
@@ -2006,7 +2301,7 @@ export function createBossesB(ctx) {
         if (st === 5) { F.callout('TABLE FLIP!'); F.shake(1); ctx.flash?.('#ff3a5a'); F.tone(80, 600, 1.6, 'sawtooth', .24); F.say('Tallyho', 'No. No no no. I DO NOT LOSE. I FLIP!', '#ffd23d'); F.say('Nib', 'Get off the red tiles! Head for the middle!', '#7dff8a'); }
         if (st === 6) { F.callout('CHECKMATE HER!'); F.shake(.8); F.tone(200, 50, .7, 'square', .2); F.say('Nib', 'She has flopped onto the table! One last bonk!', '#7dff8a'); }
       }
-      if (F.once('hello') && !intro) F.say('Tallyho', 'Welcome to my table. Six points wins. I never lose.', '#ffd23d');
+      if (F.once('hello') && !intro) F.say('Tallyho', 'Welcome to my table. Eight points wins. I never lose.', '#ffd23d');
       if (!intro && st === 1 && S.seq >= 2 && canCheat(F) && F.once('cheatHint')) F.say('Nib', 'Pssst. Bonk that purple stand while her monocle looks away!', '#7dff8a');
     }
 
@@ -2015,7 +2310,7 @@ export function createBossesB(ctx) {
       const P = F.P, S = F.S, out = S.out;
       for (const s of P.shadow) s.visible = false;
       for (const m of [P.marble, P.die, P.sign, P.stand, P.abacus, ...P.pockets, ...P.coins.map(c => c.g), ...P.quads.map(q => q.g), ...P.tileRed]) m.visible = false;
-      P.gramRing.visible = false;
+      P.gramRing.visible = false; P.cloth.visible = false; for (const g of P.ware) g.visible = false;
       if (out === 2) {                                       // she joins you: a last dance, then she sits down to play fair
         P.gasp.visible = false; P.mouth.visible = true;
         P.body.position.z = .2 + ramp(t, .5, 2.5) * 3;
@@ -2046,9 +2341,9 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Mistress Tallyho', title: 'She never loses. She renames it.', color: '#ffd23d', radius: 3, height: 12, pips: 6, final: true, outcomes: ['fair', 'cheat', 'teach'],
+      name: 'Mistress Tallyho', title: 'She never loses. She renames it.', color: '#ffd23d', radius: 3, height: 12, pips: 8, final: true, outcomes: ['fair', 'cheat', 'teach'],
       keys: ['round', 'rp', 'hers', 'coins', 'prog', 'cheats', 'mx', 'mz', 'vx', 'vz', 'die', 'flags'], initial: {},
-      cheer: ['A POINT!', 'TALLY THAT!', 'SHE IS SWEATING!', 'HALF WAY!', 'ONE MORE POINT!'], finish: 'MATCH POINT WON!',
+      cheer: ['A POINT!', 'TALLY THAT!', 'SHE IS SWEATING!', 'HALF WAY!', 'HER WIG SLIPS!', 'TWO TO GO!', 'ONE MORE POINT!'], finish: 'MATCH POINT WON!',
       at: [SEAT[0], 0, SEAT[1]], map, build, host, view, death,
       holding: F => F.S.st === 5 || F.S.st === 6,
       takeover(F) { F.turn = F.S.seq; F.lost = F.S.hers > 0; F.flick = 3; F.launch = 0; F.cool = 2; },
@@ -2070,8 +2365,11 @@ export function createBossesB(ctx) {
   const ricochet = (() => {
     const HOME = [0, -9.6], RACKET = 4.6, FLOP = [0, -2.8];
     const SKIN = '#5fae3a', SKIN_D = '#3d7a28', SKIN_L = '#8ed05a', BELLY = '#f4e4a8', STEEL = '#d8e4f4', STEEL_D = '#8a98b8', GOLD = '#ffc83d', GOLD_D = '#b07a18', RED = '#e0344a', BLUE = '#2a4aa8', INK = '#1a1020', WOOD = '#8a5030', WHITE = '#ffffff';
-    const phase = F => F.S.pips > 4 ? 1 : F.S.pips > 2 ? 2 : 3;
-    const flight = F => [1.55, 1.38, 1.3][phase(F) - 1] - F.S.rally * .08 + (F.S.miss >= 2 ? .35 : 0);
+    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
+    const flight = F => [1.35, 1.2, 1.12][phase(F) - 1] - F.S.rally * .05 + (F.S.miss >= 4 ? .35 : 0);
+    const need = F => phase(F) === 3 ? 4 : 3;
+    // high tide: the court gives way to three rafts that drift past each other
+    const RAFT_Z = [-.8, 4.8, 10.4], raftX = (i, t) => 4.2 * Math.sin(t * .55 + i * 2.1), raftAt = z => z < 2 ? 0 : z < 7.6 ? 1 : 2;
     const BOUNCE = .6, BACK = .85;
     const unpack = v => [Math.floor(v / 1000) / 10 - 30, (v % 1000) / 10 - 30], pack = (x, z) => Math.round((x + 30) * 10) * 1000 + Math.round((z + 30) * 10);
     // where the ball is, from the numbers everybody has
@@ -2081,7 +2379,7 @@ export function createBossesB(ctx) {
         const u = S.stt / S.bT, dx = S.bx - S.sx, dz = S.bz - S.sz, L = hyp(dx, dz) || 1;
         if (u <= 1) {
           const bend = Math.sin(u * Math.PI) * S.cur;
-          out[0] = S.sx + dx * u + dz / L * bend; out[2] = S.sz + dz * u - dx / L * bend; out[1] = lerp(RACKET, .6, u) + Math.sin(u * Math.PI) * (phase(F) === 3 ? 6 : 3.6);
+          out[0] = S.sx + dx * u + dz / L * bend; out[2] = S.sz + dz * u - dx / L * bend; out[1] = u < .25 ? lerp(RACKET, 1.1, u / .25) : .75 + Math.abs(Math.sin((u - .25) / .75 * TAU)) * 1.1;
         } else {
           const v = (S.stt - S.bT) / BOUNCE;
           out[0] = S.bx + dx / L * v * 1.1; out[2] = S.bz + dz / L * v * 1.1; out[1] = .6 + Math.sin(Math.min(1, v) * Math.PI) * 1.5;
@@ -2090,7 +2388,7 @@ export function createBossesB(ctx) {
       }
       if (S.st === 2) {
         const u = clamp(S.stt / BACK, 0, 1);
-        out[0] = lerp(S.sx, S.lx, u); out[2] = lerp(S.sz, S.lz + 2, u); out[1] = lerp(1.3, RACKET, u) + Math.sin(u * Math.PI) * 2.6;
+        out[0] = lerp(S.sx, S.lx, u); out[2] = lerp(S.sz, S.lz + 2, u); out[1] = lerp(1.3, RACKET, u) + Math.sin(u * Math.PI) * 1.2;
         return true;
       }
       return false;
@@ -2102,17 +2400,11 @@ export function createBossesB(ctx) {
         theme: { sky: ['#2f6ac0', '#c4ecff'], fog: [40, 130], sun: '#fff6d0', light: [1.05, 1.04, .98], air: ['#fff6c0', '#ffffff'], abyss: { type: 'water', colors: ['#2a6a72', '#3a8a86', '#cff2e0'] } },
         floorY: -8,
         palette: { top: '#c07048', side: '#b8ac9a', under: '#6a6258', trim: '#f4efe0', pattern: 'sand' },
-        pieces: [{ k: 'deck', x: 0, y: 0, z: 3, w: 21, d: 19, thick: 1.4 }],
+        skins: { raft: { top: '#b07c4c', side: '#7a4a2a', under: '#4a2c18', trim: '#f4e0a8', pattern: 'wood' } },
+        pieces: [{ k: 'deck', id: 'court', dynamic: true, x: 0, y: 0, z: 3, w: 21, d: 19, thick: 1.4 }, ...RAFT_Z.map((z, i) => ({ k: 'deck', id: 'raft' + i, skin: 'raft', x: 0, y: 0, z, w: 12.5, d: 5.6, thick: .8, open: true, on: false }))],
         start: [0, 0, 7], checkpoints: [[0, 0, 7]], marks: { start: [0, 0, 7], boss: [0, 0, HOME[1]] }, zones: [],
         art(a) {
-          const R = seeded(85), line = (x, z, w, d) => a.box(x, .012, z, w, .012, d, '#fbf6e8', 'plain');
-          // the court, chalked clean
-          for (const x of [-9.2, 9.2]) line(x, 3, .22, 17.6);
-          for (const z of [-5.7, 11.7]) line(0, z, 18.6, .22);
-          for (const z of [-1, 7]) line(0, z, 14, .16);
-          for (const x of [-7, 7]) line(x, 3, .16, 17.6);
-          line(0, 3, .16, 8);
-          for (const x of [-10.2, 10.2]) a.box(x, .008, 3, .5, .012, 18.8, '#5a9a44', 'leaf');
+          const R = seeded(85);
           // the moat wall round the court
           a.box(0, -4.6, 3, 20.4, 6.6, 18.4, '#8a8274', 'brick');
           for (const s of [-1, 1]) for (let z = -5; z <= 11; z += 4) { a.box(s * 10.75, -3.4, z, .8, 5.2, 1.2, '#a89c88', 'stone'); a.box(s * 10.75, -.5, z, 1, .4, 1.4, '#e8e0cc', 'stone'); }
@@ -2173,6 +2465,20 @@ export function createBossesB(ctx) {
       });
       const root = P.root = group(F.root, HOME[0], .3, HOME[1]); root.scale.setScalar(1.22);
       const body = P.body = group(root, 0, 0, 0);
+      // the chalk of the court (the tide takes it)
+      P.lines = model(F.root, b => {
+        const line = (x, z, w, d) => b.box(x, .012, z, w, .012, d, '#fbf6e8', 'plain');
+        for (const x of [-9.2, 9.2]) line(x, 3, .22, 17.6);
+        for (const z of [-5.7, 11.7]) line(0, z, 18.6, .22);
+        for (const z of [-1, 7]) line(0, z, 14, .16);
+        for (const x of [-7, 7]) line(x, 3, .16, 17.6);
+        line(0, 3, .16, 8);
+        for (const x of [-10.2, 10.2]) b.box(x, .008, 3, .5, .012, 18.8, '#5a9a44', 'leaf');
+      }, { shadow: false });
+      // the moat coming up over the court
+      P.tide = group(F.root, 0, -7, 3); P.tide.visible = false;
+      F.mesh(P.tide, F.geo.box, F.soft('#1f7686', .9, false)).scale.set(30, .1, 25);
+      model(P.tide, (b, l) => { const R = seeded(5); for (let i = 0; i < 90; i++) l.box(-14 + R() * 28, .07, -11 + R() * 22, .5 + R() * 1.1, .02, .1, R() > .6 ? '#e8fff8' : '#6ac8c0', 'plain', 0, R() * .4 - .2, 0); }, { shadow: false });
       // the great toad in his armour
       model(body, (b, l) => {
         blob(b, 0, 2.3, -.2, 2.9, 2.2, 2.2, SKIN, 'scale', 8); blob(b, 0, 2, .75, 2.3, 1.75, 1.45, BELLY, 'snow', 6);
@@ -2241,7 +2547,10 @@ export function createBossesB(ctx) {
 
     function aimAt(F, q) {
       const S = F.S;
-      S.bx = clamp((q?.x ?? 0) + rand(-1.3, 1.3), -8.2, 8.2); S.bz = clamp((q?.z ?? 4) + rand(-1, 1.3), -3.6, 10.4);
+      S.bz = clamp((q?.z ?? 4) + rand(-1, 1.3), -3, 10.8);
+      // at high tide it has to come down on a raft, wherever that raft will be by then
+      const rx = phase(F) > 1 ? raftX(raftAt(S.bz), S.t + flight(F)) : 0;
+      S.bx = clamp((q?.x ?? 0) + rand(-1.3, 1.3), Math.max(-9.4, rx - 5.4), Math.min(9.4, rx + 5.4));
     }
     function serve(F) {
       const S = F.S, ph = phase(F), list = F.alive();
@@ -2256,35 +2565,37 @@ export function createBossesB(ctx) {
       const resting = () => { S.lx += (HOME[0] - S.lx) * Math.min(1, dt * 3); S.lz += (HOME[1] - S.lz) * Math.min(1, dt * 3); };
       if (S.st === 0) {
         resting();
-        if (S.stt > (S.seq ? 1.15 : 2.4) && F.alive().length) {
-          if (ph > 1 && (F.volleys = (F.volleys ?? 0) + 1) >= 2) {                 // every other volley, a joust
+        if (S.stt > (S.seq ? .85 : 2.4) && F.alive().length) {
+          if (S.seq && (F.volleys = (F.volleys ?? 0) + 1) >= 2) {                  // every other volley, a joust
             F.volleys = 0; S.lx = clamp(F.alive()[S.seq % F.alive().length].x, -7.5, 7.5);
-            F.go(6); F.warn({ x: S.lx, z: -5.5, dir: 0, len: 17.5, width: 3.6, time: 1.6, dmg: 16, knock: 14, color: RED });
+            F.go(6); F.second = 0; F.warn({ x: S.lx, z: -5.5, dir: 0, len: 19, width: 4.4, time: 1.5, dmg: 17, knock: 14, color: RED });
           } else { S.rally = 0; serve(F); }
         }
       } else if (S.st === 1) {
         resting();
         ball(F, P);
-        const reach = S.miss >= 2 ? 2.4 : 1.9, hit = P[1] < 3 && F.struck(P[0], P[2], .55, reach)[0];
+        const reach = S.miss >= 4 ? 2.4 : 1.75, hit = P[1] < 3 && F.struck(P[0], P[2], .55, reach)[0];
         if (hit && S.stt > S.bT * .55) {
           S.sx = P[0]; S.sz = P[2]; S.rally++; F.go(2);
         } else if (S.stt > S.bT + BOUNCE) {
-          if (F.host) ctx.blast({ x: P[0], y: 0, z: P[2], r: 2.2, dmg: 9, knock: 10 });
+          if (F.host) ctx.blast({ x: P[0], y: 0, z: P[2], r: 2.4, dmg: Math.round(14 * HARD), knock: 12 });
           S.miss = Math.min(9, S.miss + 1); S.rally = 0; F.go(7);
         }
       } else if (S.st === 2) {
         if (S.stt >= BACK) {
-          if (S.rally >= 3) { S.rally = 0; F.go(3); F.drop(1); }
+          if (S.rally >= need(F)) { S.rally = 0; F.go(3); F.drop(1); }
           else serve(F);
         }
       } else if (S.st === 3) {                               // smashed off his dais
         if (S.stt > 1) F.go(S.pips ? 4 : 5);
       } else if (S.st === 4) {
         if (F.hit) { F.drop(1); F.go(5); }
-        else if (S.stt > (S.miss >= 2 ? 6.5 : 4.5)) F.go(5);
+        else if (S.stt > (S.miss >= 4 ? 6 : 3.4)) F.go(5);
       } else if (S.st === 5) {
         if (S.stt > 1.3) { S.miss = 0; F.go(0); }
       } else if (S.st === 6) {
+        // at the end, a second lance down the other side
+        if (ph === 3 && !F.second && S.stt > .9) { F.second = 1; F.warn({ x: clamp(-S.lx || 5, -7.5, 7.5), z: -5.5, dir: 0, len: 19, width: 4.4, time: 1.4, dmg: 17, knock: 14, color: '#ff8a3a' }); }
         if (S.stt > 2.9) { F.volleys = 0; S.rally = 0; F.go(0); }
       } else if (S.stt > 1.3) F.go(0);
     }
@@ -2329,6 +2640,21 @@ export function createBossesB(ctx) {
       P.lance.rotation.x = st === 6 ? ramp(stt, .2, 1.1) * (1 - ramp(stt, 2.3, 2.8)) * 1.5 : -.1 - fx * .3; P.lance.rotation.z = -.14 - (st === 2 ? ramp(stt, .4, .8) * .3 : 0);
       left.sh.rotation.set(upside ? -1 + Math.sin(t * 9 + 2) * .6 : -.2 + Math.sin(t * 2) * .05, 0, upside ? .7 : .1); left.fore.rotation.x = -.2;
       for (const l of P.legs) l.g.rotation.set(upside ? Math.sin(t * 11 + l.s) * .5 - .4 : st === 3 ? -.8 : smug ? -Math.abs(Math.sin(t * 10)) * .4 : 0, 0, upside ? l.s * .4 : 0);
+      // the tide: every device floods its own court, and keeps the rafts in step with the fight clock
+      const flooded = !dead && !intro && ph > 1, me = ctx.me;
+      if (F.shape(flooded ? 2 : 1) && F.was) {
+        F.piece('court', { on: !flooded }); RAFT_Z.forEach((_, i) => F.piece('raft' + i, { on: flooded, x: flooded ? raftX(i, t) : 0 }));
+        if (me && !ctx.layers?.ground?.(me.x, me.z, me.y)) { const z = clamp(me.z, -3, 12.4), i = raftAt(z), rx = flooded ? raftX(i, t) : 0; F.put(clamp(me.x, rx - 5.4, rx + 5.4), 0, z, Math.PI); }
+        F.shake(1); F.tone(70, 260, 1.6, 'sawtooth', .22); F.emit(0, .5, 3, ['#e8fff8', '#6ac8c0', '#ffffff'], { n: 90, speed: 10, up: 8, size: .34 });
+        if (flooded) { F.callout('HIGH TIDE!'); F.say('Ricochet', 'My court, my rules, and my MOAT. Can you all swim? No?', '#8aff5a'); F.say('Nib', 'The court is floating apart! Stay on the rafts!', '#7dff8a'); }
+      }
+      if (flooded) RAFT_Z.forEach((_, i) => F.piece('raft' + i, { x: raftX(i, t) }));
+      P.lines.visible = !flooded;
+      P.tide.visible = flooded || P.tide.position.y > -6.9;
+      P.tide.position.y += ((flooded ? -.62 : -7) - P.tide.position.y) * (dt ? Math.min(1, dt * 1.8) : 1);
+      P.tide.position.x = Math.sin(t * .8) * .4;
+      if (flooded && me && me.y < -.6 && F.changed('wet', Math.floor(t))) { F.emit(me.x, -.4, me.z, ['#e8fff8', '#6ac8c0'], { n: 30, speed: 5, up: 6 }); F.tone(500, 90, .4, 'sine', .14); }
+      if (st === 6 && F.changed('lance', stt > 1.5) && stt > 1.5 && me && Math.abs(me.x - S.lx) < 2.5) F.status('flat', { dur: 1.5 });
       // the ball and where it will come down
       P.ball.visible = !!flying;
       if (flying) {
@@ -2366,7 +2692,9 @@ export function createBossesB(ctx) {
 
     function death(F, t, dt) {
       const P = F.P, V = F.V;
-      for (const m of [P.ball, P.land, P.time, P.fake, P.shade]) m.visible = false;
+      for (const m of [P.ball, P.land, P.time, P.fake, P.shade, P.tide]) m.visible = false;
+      P.lines.visible = true;
+      if (F.shape(1)) { F.piece('court', { on: true }); RAFT_Z.forEach((_, i) => F.piece('raft' + i, { on: false, x: 0 })); }
       // three hops of pure outrage, then he deflates to the size of a teacup
       const k = ramp(t, 1.6, 3), hop = t < 1.6 ? Math.abs(Math.sin(t * 6)) * (2 + t) : 0;
       P.root.position.set(lerp(V.x, 0, ramp(t, 0, 1.4)), .3 + hop, lerp(V.z, -6, ramp(t, 0, 1.4)));
@@ -2383,16 +2711,16 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Lord Ricochet', title: 'Champion of the Grand Court', color: '#8aff5a', radius: 2.4, height: 8, pips: 6,
+      name: 'Lord Ricochet', title: 'Champion of the Grand Court', color: '#8aff5a', radius: 2.4, height: 8, pips: 8,
       keys: ['bx', 'bz', 'sx', 'sz', 'bT', 'rally', 'cur', 'lx', 'lz', 'miss', 'deco'], initial: { lz: HOME[1], bT: 1.5 },
-      cheer: ['FIFTEEN - LOVE!', 'BELLY BONK!', 'WHAT A SHOT!', 'DEUCE!', 'MATCH POINT!'], finish: 'GAME, SET, MATCH!',
+      cheer: ['FIFTEEN - LOVE!', 'BELLY BONK!', 'WHAT A SHOT!', 'THIRTY ALL!', 'DEUCE!', 'ADVANTAGE GOBLINS!', 'MATCH POINT!'], finish: 'GAME, SET, MATCH!',
       at: [HOME[0], 0, HOME[1]], map, build, host, view, death,
       takeover(F) { F.volleys = 0; },
       weak: F => F.S.st !== 4 || F.S.pips <= 0 || F.S.stt < .25 ? null : { x: FLOP[0], z: FLOP[1], r: 2.2, height: 4 },
       pipAt: () => [0, 11.4, -10.4],
       cam: { dist: 15.5, pitch: .58, lift: 3 },
       shot: { look: () => [0, 5.2, -8], near: 12, far: 27 },
-      hud: F => F.S.st === 4 ? 'BONK his belly!' : F.S.st === 6 ? 'Out of the lane!' : F.S.st === 1 || F.S.st === 2 ? 'Rally ' + Math.round(F.S.rally) + '/3: bonk it back!' : F.S.st === 7 ? 'Missed it!' : 'He is about to serve...'
+      hud: F => F.S.st === 4 ? 'BONK his belly!' : F.S.st === 6 ? 'Out of the lane!' : F.S.st === 1 || F.S.st === 2 ? 'Rally ' + Math.round(F.S.rally) + '/' + need(F) + ': bonk it back!' : F.S.st === 7 ? 'Missed it!' : 'He is about to serve...'
     });
   })();
 
@@ -2406,7 +2734,7 @@ export function createBossesB(ctx) {
     // main path, the index fraction of each gold domino, and the way home from the last one
     const BASE = [
       { pts: [[0, -7.4], [-6, -4.5], [-7, .5], [-1, 3], [5.5, 4.5], [7, 8.5], [2, 11]], gold: [.47], back: [[3.4, .8], [5.4, -4], [1.2, -7.6]] },
-      { pts: [[0, -7.4], [6.5, -5], [8.5, 0], [2.5, .5], [-4, 2], [-8.2, 6], [-4.5, 10.2], [3, 10.5]], gold: [.55], back: [[-7.8, -.8], [-6, -5.6], [-1.4, -7.8]] },
+      { pts: [[0, -7.4], [6.5, -5], [8.5, 0], [2.5, .5], [-4, 2], [-8.2, 6], [-4.5, 10.2], [3, 10.5]], gold: [.34, .74], back: [[-7.8, -.8], [-6, -5.6], [-1.4, -7.8]] },
       { pts: [[0, -7.4], [8, -5.2], [9.2, 2.5], [5.5, 9.5], [-4.5, 10.5], [-9, 5], [-7.5, -.5], [-2.5, -1], [1.5, 2.5], [-.5, 6]], gold: [.27, .66], back: [[-6.2, -5.2], [-1.6, -7.8]] }
     ];
     const along = (pts, from) => {
@@ -2425,9 +2753,13 @@ export function createBossesB(ctx) {
       const last = main[gold[gold.length - 1]], back = along([[last.x, last.z], ...B.back.map(flip)], GAP);
       return { main, gold, back };
     }));
-    const phase = F => F.S.pips > 4 ? 1 : F.S.pips > 2 ? 2 : 3;
-    const lay = F => LAYS[Math.round(F.S.lay) % 6], setup = F => [2.6, 2.6, 3.2][phase(F) - 1];
-    const rate = F => [3.3, 3.8, 4][phase(F) - 1] - Math.min(2, F.S.miss) * .45;
+    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
+    const lay = F => LAYS[Math.round(F.S.lay) % 6], setup = F => [2.2, 2.4, 2.9][phase(F) - 1];
+    const rate = F => [3.8, 4.3, 4.7][phase(F) - 1] - Math.min(2, Math.max(0, F.S.miss - 2)) * .5;
+    // from act two the north of the ballroom stands up in two terraces, joined by ramps the width of the floor
+    const TIER = z => z >= 5 ? 0 : z >= 1 ? (5 - z) * .45 : z >= -2 ? 1.8 : z >= -6 ? 1.8 + (-2 - z) * .45 : 3.6;
+    const floorAt = (F, z) => phase(F) > 1 ? TIER(z) : 0;
+    const TIERS = [{ k: 'ramp', a: [0, 0, 5], b: [0, 1.8, 1], w: 23.6, thick: 2 }, { k: 'deck', x: 0, y: 1.8, z: -.5, w: 23.6, d: 3, thick: 2 }, { k: 'ramp', a: [0, 1.8, -2], b: [0, 3.6, -6], w: 23.6, thick: 3.8 }, { k: 'deck', x: 0, y: 3.6, z: -7.5, w: 23.6, d: 3, thick: 3.8 }], TIER_Y = [0, 1.8, 1.8, 3.6];
     const all = F => { const n = lay(F).gold.length; return Math.round(F.S.turned) === (1 << n) - 1; };
     const front = F => F.S.st === 1 ? F.S.stt * rate(F) : F.S.st === 3 || F.S.st === 4 ? 99 : -1;
 
@@ -2437,7 +2769,8 @@ export function createBossesB(ctx) {
         theme: { sky: ['#241c46', '#e8845a'], fog: [38, 120], sun: '#ffd0a0', light: [1.04, .94, .9], air: ['#ffd8a0', '#ffffff'], abyss: { type: 'cloud', colors: ['#4a2a48', '#a85a62', '#ffc090'] } },
         floorY: -11,
         palette: { top: '#4c3a54', side: '#8a6a6a', under: '#4a3440', trim: '#e8b45a', pattern: 'stone' },
-        pieces: [{ k: 'deck', x: 0, y: 0, z: 2, w: 24, d: 22, thick: 1.3 }],
+        skins: { stair: { top: '#e8d8b8', side: '#a8586a', under: '#4a3440', trim: '#ffd86a', pattern: 'stone' }, landing: { top: '#8a3a62', side: '#c8a070', under: '#4a3440', trim: '#ffd86a', pattern: 'cloth' } },
+        pieces: [{ k: 'deck', x: 0, y: 0, z: 2, w: 24, d: 22, thick: 1.3 }, ...TIERS.map((p, i) => ({ ...p, id: 'tier' + i, skin: p.k === 'ramp' ? 'stair' : 'landing', look: p.k === 'ramp' ? 'stairs' : undefined, on: false }))],
         start: [0, 0, 9], checkpoints: [[0, 0, 9]], marks: { start: [0, 0, 9], boss: [0, 0, PIVOT[1]] }, zones: [],
         art(a) {
           const R = seeded(96);
@@ -2564,19 +2897,28 @@ export function createBossesB(ctx) {
     function host(F, dt) {
       const S = F.S, ph = phase(F), L = lay(F);
       if (S.st === 0) {
-        if (!F.stomp && ph > 1 && S.stt > 1) { F.stomp = 1; F.alive().slice(0, ph === 3 ? 3 : 2).forEach(q => F.warn({ x: q.x, z: q.z, r: 2.2, time: 1.35, dmg: 12, color: '#ffb02e', fx: 'boom' })); }
-        if (S.stt > setup(F) + (S.seq ? 0 : 1)) { F.go(1); F.warned = -1; F.warnedBack = -1; }
+        // she stamps a stilt: rings run out across the floor from under her, stand between them
+        if (!F.stomp && S.stt > .5) {
+          F.stomp = 1;
+          (ph === 3 ? [[11, 6.5], [17, 12.5], [23, 18.5]] : ph === 2 ? [[13, 8], [20, 15]] : [[16, 11]]).forEach(([r, w], i) => F.warn({ x: PIVOT[0], y: ph > 1 ? 1.8 : 0, z: PIVOT[1], r, width: w, fx: 'wave', time: 1.25 + i * .55, dmg: 13, color: '#ffb02e' }));
+        }
+        if (S.stt > setup(F) + (S.seq ? 0 : 1)) { F.go(1); F.warned = -1; F.warnedBack = -1; F.ran = 0; }
       } else if (S.st === 1) {
         const f = front(F), r = rate(F);
         L.gold.forEach((g, i) => {
           if (S.turned >> i & 1 || f > g - .35) return;
           const d = L.main[g];
-          if (F.struck(d.x, d.z, .9, 1.7).length) S.turned += 1 << i;
+          if (F.struck(d.x, d.z, .9, 1.7, floorAt(F, d.z)).length) S.turned += 1 << i;
         });
         const last = L.gold[L.gold.length - 1], turned = all(F) && f >= last;
         // mark where each one will land, a second ahead
-        const mark = (list, k) => { const d = list[k]; if (d) F.warn({ x: d.x, z: d.z, dir: d.dir, len: 3.3, width: 2, time: clamp(1 / r * 3.2, .8, 1.2), dmg: 9, knock: 9, color: '#ff7a5a' }); };
+        const mark = (list, k) => { const d = list[k]; if (d) F.warn({ x: d.x, y: floorAt(F, d.z), z: d.z, dir: d.dir, len: 3.3, width: 2, time: clamp(1 / r * 3.2, .8, 1.2), dmg: 11, knock: 10, color: '#ff7a5a' }); };
         const lead = r * clamp(1 / r * 3.2, .8, 1.2);
+        // and she keeps stamping while you run: one more ring, two from act two
+        if (S.stt > 1.4 + (F.ran ?? 0) * 2.2 && (F.ran ?? 0) < (ph > 1 ? 2 : 1)) {
+          const [ring, inner] = [[14, 9], [20, 15]][((F.ran ?? 0) + S.seq) % 2];
+          F.ran = (F.ran ?? 0) + 1; F.warn({ x: PIVOT[0], y: ph > 1 ? 1.8 : 0, z: PIVOT[1], r: ring, width: inner, fx: 'wave', time: 1.2, dmg: 12, color: '#ffb02e' });
+        }
         for (let k = F.warned + 1; k <= Math.min(f + lead, L.main.length - 1); k++) { if (all(F) && k > last) break; mark(L.main, k); F.warned = k; }
         if (all(F)) for (let j = F.warnedBack + 1; j <= Math.min(f - last + lead - 1, L.back.length - 1); j++) { mark(L.back, j); F.warnedBack = j; }
         if (turned) { if (f - last >= L.back.length + 1) F.go(3); }
@@ -2585,7 +2927,7 @@ export function createBossesB(ctx) {
         if (S.stt > 1.15) F.go(4);
       } else if (S.st === 4) {
         if (F.hit) { F.drop(1); S.miss = 0; F.go(5); }
-        else if (S.stt > (S.miss >= 2 ? 7 : 5)) F.go(5);
+        else if (S.stt > (S.miss >= 4 ? 6 : 3.6)) F.go(5);
       } else if (S.stt > 1.7) newChain(F);
     }
 
@@ -2602,7 +2944,7 @@ export function createBossesB(ctx) {
         if (i >= 12) return;
         // tipping about the front edge of its foot
         const e = .25, s = Math.sin(d.dir), c = Math.cos(d.dir), back = -e * Math.cos(lean), y = e * Math.sin(lean);
-        dummy.position.set(d.x + s * (e + back), y + (up - 1) * 3.6 + (up < 1 ? Math.sin(up * Math.PI) * .8 : 0), d.z + c * (e + back));
+        dummy.position.set(d.x + s * (e + back), floorAt(F, d.z) + y + (up - 1) * 3.6 + (up < 1 ? Math.sin(up * Math.PI) * .8 : 0), d.z + c * (e + back));
         dummy.rotation.set(lean, d.dir, 0, 'YXZ'); dummy.scale.set(1, up, 1); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix);
       };
       const live = !intro && !dead;
@@ -2617,7 +2959,7 @@ export function createBossesB(ctx) {
         const k = L.gold[i], on = live && k !== undefined && rise(k, L.main.length) > .05;
         G.g.visible = on; if (!on) return;
         const d = L.main[k], done = !!(S.turned >> i & 1), up = rise(k, L.main.length), lean = tip(k);
-        G.g.position.set(d.x, 0, d.z); G.slab.position.y = (up - 1) * 3.6; G.slab.rotation.order = 'YXZ';
+        G.g.position.set(d.x, floorAt(F, d.z), d.z); G.slab.position.y = (up - 1) * 3.6; G.slab.rotation.order = 'YXZ';
         const home = L.back[0], yaw = done && i === L.gold.length - 1 && home ? angle(home.x - d.x, home.z - d.z) : d.dir;
         F.yaw ??= [0, 0]; const want = done ? (i === L.gold.length - 1 ? yaw : d.dir + TAU) : d.dir;
         F.yaw[i] = dt && done ? F.yaw[i] + wrap(want - F.yaw[i]) * Math.min(1, dt * 14) : done && !dt ? want : d.dir;
@@ -2625,11 +2967,11 @@ export function createBossesB(ctx) {
         const open = !done && f < k - .35 && st !== 5;
         G.ring.visible = G.arrow.visible = open;
         if (open) { G.ring.scale.setScalar(1.7 + Math.sin(t * 7) * .12); G.arrow.position.y = 4.9 + Math.abs(Math.sin(t * 5)) * .6; G.arrow.rotation.y = t * 2.5; }
-        if (F.changed('turn' + i, done) && done) { F.tone(523, 1046, .3, 'square', .16); F.tone(784, 1568, .3, 'triangle', .12, .1); F.emit(d.x, 2, d.z, [GOLD, '#fff4a0', '#ffffff'], { n: 36, speed: 7, up: 5 }); F.shake(.3); F.float(d.x, 5, d.z, i < L.gold.length - 1 ? 'PRIMED!' : L.gold.length > 1 && !turned ? 'TURNED (1 left)' : 'TURNED!', '#ffd84a'); if (F.once('turned')) F.say('Nib', 'It turns! The chain is curving back at her!', '#7dff8a'); }
+        if (F.changed('turn' + i, done) && done) { F.tone(523, 1046, .3, 'square', .16); F.tone(784, 1568, .3, 'triangle', .12, .1); F.emit(d.x, floorAt(F, d.z) + 2, d.z, [GOLD, '#fff4a0', '#ffffff'], { n: 36, speed: 7, up: 5 }); F.shake(.3); F.float(d.x, 5, d.z, i < L.gold.length - 1 ? 'PRIMED!' : L.gold.length > 1 && !turned ? 'TURNED (1 left)' : 'TURNED!', '#ffd84a'); if (F.once('turned')) F.say('Nib', 'It turns! The chain is curving back at her!', '#7dff8a'); }
       });
       // chalk arrows: white ahead of the wave, gold on the way home
       const c = [0, 0];
-      const chalk = (d, gold) => { const n = gold ? 1 : 0; if (c[n] < 56) put(P.chalk[n], c[n]++, d.x + Math.sin(d.dir) * .9, 0, d.z + Math.cos(d.dir) * .9, 0, d.dir); };
+      const chalk = (d, gold) => { const n = gold ? 1 : 0; if (c[n] < 56) put(P.chalk[n], c[n]++, d.x + Math.sin(d.dir) * .9, floorAt(F, d.z + Math.cos(d.dir) * .9) + .02, d.z + Math.cos(d.dir) * .9, 0, d.dir); };
       if (live && (st === 0 || st === 1)) {
         L.main.forEach((d, k) => { if (rise(k, L.main.length) > .5 && f < k) chalk(d, false); });
         L.back.forEach((d, j) => { if (turned && f < last + j + 1 || st === 0 && stt > setup(F) - .9 && (j + Math.floor(t * 6)) % 3 === 0) chalk(d, true); });
@@ -2640,8 +2982,25 @@ export function createBossesB(ctx) {
       let fall = 0;
       if (st === 3) fall = clamp((stt - .35) / .8, 0, 1) ** 2 * 1.44; else if (st === 4) fall = 1.44 - Math.max(0, Math.sin(Math.min(1, stt * 3) * Math.PI)) * .08; else if (st === 5) fall = 1.44 * (1 - ramp(stt, .1, 1.5));
       const teeter = st === 3 && stt < .35 ? Math.sin(stt * 40) * .06 : 0;
-      P.her.position.set(PIVOT[0], -(1 - enter) * 15, PIVOT[1]);
+      // the floor stands up: every device raises its own terraces, carrying its own goblin
+      const tiered = !dead && !intro && ph > 1, me = ctx.me;
+      if (F.shape(tiered ? 2 : 1) && F.was) {
+        TIERS.forEach((_, i) => F.piece('tier' + i, { on: tiered }));
+        F.riseAt = t;
+        F.shake(1.1); F.tone(50, 200, 1.8, 'sawtooth', .24); F.emit(0, .3, -2, [IVORY, '#c8a070', '#8a6a6a'], { n: 110, speed: 10, up: 6, size: .36 });
+        if (tiered) { F.callout('THE BALLROOM RISES!'); F.say('Dame', 'A flat floor is SO last season. Up we go, darlings!', '#f4f0e0'); F.say('Nib', 'Up the ramps after the gold dominoes! Mind her rings!', '#7dff8a'); }
+      }
+      const risen = tiered ? ramp(t, F.riseAt ?? -9, (F.riseAt ?? -9) + 1.8) : 0;
+      if (tiered && F.settled !== F.riseAt || tiered && risen < 1) {
+        TIERS.forEach((_, i) => F.piece('tier' + i, { y: TIER_Y[i] + (risen - 1) * 3.9 }));
+        if (risen >= 1) F.settled = F.riseAt;
+      }
+      // nobody gets left inside a step
+      if (me && !dead && tiered) { const top = TIER(me.z) + (risen - 1) * 3.9; if (me.y < top - .3) F.put(me.x, Math.max(0, top), me.z); }
+      const base = risen * 3.6;
+      P.her.position.set(PIVOT[0], -(1 - enter) * 15 + base, PIVOT[1]);
       P.her.rotation.set(fall + teeter - (st === 1 ? .04 : 0), 0, fall > .05 ? 0 : sway);
+      P.her.position.y -= base * .7 * clamp(fall / 1.44, 0, 1);          // she crashes down into the balcony
       P.stilts.forEach(sl => { const step = st === 0 ? Math.max(0, Math.sin(t * 5 + (sl.s > 0 ? Math.PI : 0))) : 0; sl.g.position.y = step * .55; sl.g.rotation.x = -step * .12; sl.g.rotation.z = fall > .5 ? sl.s * .12 : 0; });
       const flick = st === 0 ? ramp(stt, setup(F) - .9, setup(F) - .2) : 0, snap = st === 1 ? 1 - ramp(stt, 0, .25) : 0;
       P.top.rotation.set((st === 1 ? .1 : 0) + snap * .12, Math.sin(t * .6) * .12, fall > .05 ? 0 : -sway * .6);
@@ -2665,8 +3024,9 @@ export function createBossesB(ctx) {
         if (st === 3) { F.callout('TIMBERRR!'); F.tone(700, 80, 1.1, 'sawtooth', .2); F.say('Dame', 'No no no, not MY stilts! Not the STILTS!', '#f4f0e0'); }
         if (st === 4) { F.shake(1.1); F.tone(70, 30, .8, 'sawtooth', .3); F.tone(150, 50, .4, 'square', .18); F.emit(0, .4, -4, [IVORY, '#c8a070', '#ffffff'], { n: 70, speed: 10, up: 5, size: .34 }); for (let i = 0; i < 3; i++) F.ring(0, .1, HEAD[1], '#ffffff', 3 + i * 2.4, .4 + i * .15); if (F.once('down')) F.say('Nib', 'She is down! Bonk her before she gets up!', '#7dff8a'); }
       }
-      if (st === 1) { const hit = Math.floor(f - r * .25); if (F.changed('clack', hit) && hit >= 0 && hit < L.main.length + L.back.length) { F.tone(1100 - (hit % 8) * 55, 300, .07, 'square', .12); F.shake(.08); const d = turned && hit > last ? L.back[hit - last - 1] : L.main[hit]; if (d) F.emit(d.x + Math.sin(d.dir) * 2.2, .25, d.z + Math.cos(d.dir) * 2.2, [IVORY_D, '#ffffff'], { n: 8, speed: 3, up: 2, size: .2 }); } }
-      if (F.changed('ph', ph) && !dead && !intro) { F.say('Dame', ph === 2 ? 'Very clever. Now with STAMPING.' : 'My masterpiece: the double spiral. It takes two!', '#f4f0e0'); if (ph === 3) F.say('Nib', 'Two gold ones this time! Turn BOTH!', '#7dff8a'); }
+      if (st === 1) { const hit = Math.floor(f - r * .25); if (F.changed('clack', hit) && hit >= 0 && hit < L.main.length + L.back.length) { F.tone(1100 - (hit % 8) * 55, 300, .07, 'square', .12); F.shake(.08); const d = turned && hit > last ? L.back[hit - last - 1] : L.main[hit]; if (d) F.emit(d.x + Math.sin(d.dir) * 2.2, floorAt(F, d.z) + .25, d.z + Math.cos(d.dir) * 2.2, [IVORY_D, '#ffffff'], { n: 8, speed: 3, up: 2, size: .2 }); if (d && me) { const u = clamp((me.x - d.x) * Math.sin(d.dir) + (me.z - d.z) * Math.cos(d.dir), 0, 3.3); if (hyp(me.x - d.x - Math.sin(d.dir) * u, me.z - d.z - Math.cos(d.dir) * u) < 1) F.status('flat', { dur: 1.3 }); } } }
+      if (F.changed('ph', ph) && !dead && !intro && ph === 3) F.say('Dame', 'My masterpiece: the double spiral. THREE stamps now!', '#f4f0e0');
+      if (tiered && L.gold.length > 1 && F.once('two')) F.say('Nib', 'Two gold ones this time! Turn BOTH!', '#7dff8a');
       P.rain.visible = false;
     }
 
@@ -2675,6 +3035,7 @@ export function createBossesB(ctx) {
       for (const im of P.sets) im.count = 0;
       for (const G of P.gold) G.g.visible = false;
       for (const m of P.chalk) m.count = 0;
+      if (F.shape(1)) { TIERS.forEach((_, i) => F.piece('tier' + i, { on: false })); if (ctx.me && ctx.me.y > .2) F.put(ctx.me.x, 0, ctx.me.z); }
       // the stilts snap, she drops into her own skirt like a mushroom, and it rains dominoes
       const snap = ramp(t, .7, 1.25);
       P.her.rotation.set(t < .7 ? Math.sin(t * 17) * .2 * (1 - t / .7) : 0, 0, t < .7 ? Math.sin(t * 13) * .16 : 0);
@@ -2701,14 +3062,15 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Dame Domino', title: 'One tap and it all comes down', color: '#ffe0a0', radius: 2, height: 13, pips: 6,
+      name: 'Dame Domino', title: 'One tap and it all comes down', color: '#ffe0a0', radius: 2, height: 13, pips: 8,
       keys: ['lay', 'turned', 'miss'], initial: {},
-      cheer: ['CLATTER!', 'DOWN SHE GOES!', 'LOVELY TUMBLE!', 'HALF TOPPLED!', 'ONE MORE TAP!'], finish: 'ALL FALL DOWN!',
+      cheer: ['CLATTER!', 'DOWN SHE GOES!', 'LOVELY TUMBLE!', 'WHAT A CRASH!', 'HALF TOPPLED!', 'TWO MORE TAPS!', 'ONE MORE TAP!'], finish: 'ALL FALL DOWN!',
       at: [PIVOT[0], 0, PIVOT[1]], map, build, host, view, death,
-      takeover(F) { F.warned = Math.floor(front(F) + 2); F.warnedBack = Math.floor(front(F) - lay(F).gold[lay(F).gold.length - 1] + 1); F.stomp = F.S.stt > 1 ? 1 : 0; },
-      weak: F => F.S.st !== 4 || F.S.pips <= 0 || F.S.stt < .2 ? null : { x: HEAD[0], z: HEAD[1], r: 1.7, height: 3 },
-      pipAt: F => [0, F.S.st === 4 ? 6 : 13.4, F.S.st === 4 ? HEAD[1] : -11.4],
+      takeover(F) { F.ran = 2; F.warned = Math.floor(front(F) + 2); F.warnedBack = Math.floor(front(F) - lay(F).gold[lay(F).gold.length - 1] + 1); F.stomp = F.S.stt > 1 ? 1 : 0; },
+      weak: F => F.S.st !== 4 || F.S.pips <= 0 || F.S.stt < .2 ? null : { x: HEAD[0], y: floorAt(F, HEAD[1]), z: HEAD[1], r: 1.7, height: 3 },
+      pipAt: F => [0, (F.S.st === 4 ? 6 : 13.4) + (phase(F) > 1 ? 3 : 0), F.S.st === 4 ? HEAD[1] : -11.4],
       cam: { dist: 16.5, pitch: .6, lift: 3.6 },
+      camera: F => phase(F) > 1 ? { dist: 17.5, pitch: .7, lift: 3.4 } : { dist: 16.5, pitch: .6, lift: 3.6 },
       shot: { look: () => [0, 5.6, -10], near: 13, far: 30 },
       hud: F => F.S.st === 0 ? 'Watch the path. Get near the gold one' : F.S.st === 1 ? (all(F) ? 'It is going back to her!' : phase(F) === 3 ? 'BONK BOTH gold dominoes!' : 'BONK the gold domino!') : F.S.st === 4 ? 'BONK her!' : F.S.st === 3 ? 'TIMBER!' : 'She climbs back up...'
     });
@@ -2721,9 +3083,22 @@ export function createBossesB(ctx) {
   const referee = (() => {
     const GOLDS = [[-5.6, -.8], [5.6, -.8], [0, 6.6]], GONG = [0, -6.9], NAMES = ['HANDS OFF THE BALL!', 'NOBODY TOUCHES GOLD!', 'NOBODY MOVES WHEN I LOOK!', 'THIS HALF IS CLOSED!', 'NO STANDING STILL!', 'KEEP OFF THE LINES!'];
     const WHITE = '#f6f4ff', INK = '#1a1426', SILVER = '#d0dcf0', SILVER_D = '#8894b8', GOLD = '#ffc83d', GOLD_D = '#a87420', RED = '#ff3a4a', YELLOW = '#ffe03a', SKIN = '#e8b890', TURF = '#2a8a86';
-    const phase = F => clamp(4 - F.S.pips, 1, 3), trick = F => phase(F) - 1;
+    const trick = F => ((5 - F.S.pips) % 3 + 3) % 3;
     const watching = F => F.S.st === 1 && F.S.rule === 2 && F.S.stt % 4.8 > 1.8;
-    const easy = F => F.S.miss >= 2;
+    const easy = F => F.S.miss >= 4;
+    // half time (two cards down): the pitch splits down the middle and yawns open over the stars, one plank across
+    const split = F => F.S.pips <= 3;
+    // (it holds its breath for the freeze rule, so that being carried never counts as moving)
+    const gapOf = F => F.gap ?? 0, plankZ = F => F.pz ?? 2;
+    const drift = (F, dt) => {
+      const S = F.S, on = split(F) && !F.dead, still = S.rule === 2, k = dt ? Math.min(1, dt * 3) : 1;
+      const gap = !on ? 0 : still ? 1.1 : (S.pips <= 1 ? 3.3 : 2.5) * (.5 - .5 * Math.cos(S.t * TAU / 9));
+      F.gap = gapOf(F) + (gap - gapOf(F)) * k;
+      F.pz = plankZ(F) + ((still ? 2 : 2 + 6 * Math.sin(S.t * .55)) - plankZ(F)) * k;
+    };
+    const golds = F => { const o = gapOf(F); return split(F) ? [[-5.6 - o, -.8], [5.6 + o, -.8], [5.6 + o, 6.6]] : GOLDS; };
+    const gongAt = F => split(F) ? [-6.4 - gapOf(F), GONG[1]] : GONG;
+    const BIN = [0, 14.4];
 
     function map() {
       return {
@@ -2731,21 +3106,15 @@ export function createBossesB(ctx) {
         theme: { sky: ['#070c26', '#2a4a86'], fog: [40, 130], sun: '#e8f4ff', light: [1, 1.02, 1.08], air: ['#ffffff', '#ffe890'], abyss: { type: 'stars', colors: ['#060a1c', '#1a2a5a', '#ffffff'] } },
         floorY: -12,
         palette: { top: TURF, side: '#e8e4f4', under: '#2a2c4a', trim: '#ffe03a', pattern: 'sand' },
-        pieces: [{ k: 'deck', x: 0, y: 0, z: 2, w: 23, d: 21, thick: 1.2 }],
+        skins: { plank: { top: '#c8904c', side: '#7a4a2a', under: '#4a2c18', trim: '#ffe03a', pattern: 'wood' } },
+        pieces: [{ k: 'deck', id: 'pitch', dynamic: true, x: 0, y: 0, z: 2, w: 23, d: 21, thick: 1.2 },
+          ...[-1, 1].map((s, i) => ({ k: 'deck', id: 'half' + i, x: s * 5.75, y: 0, z: 2, w: 11.5, d: 21, thick: 1.2, on: false })),
+          { k: 'deck', id: 'plank', skin: 'plank', x: 0, y: 0, z: 2, w: 9, d: 2.4, thick: .4, open: true, on: false }, { k: 'deck', x: BIN[0], y: 0, z: BIN[1], w: 7, d: 2.4, thick: .8 }],
         start: [0, 0, 8], checkpoints: [[0, 0, 8]], marks: { start: [0, 0, 8], boss: [0, 0, -5] }, zones: [],
         art(a) {
-          const R = seeded(107), line = (x, z, w, d, c = '#f4fbff') => a.box(x, .012, z, w, .012, d, c, 'plain');
-          // mown stripes and chalk
-          for (let i = -5; i <= 4; i++) if (i & 1) a.box(i * 2.2 + 1.1, .006, 2, 2.2, .012, 20.6, '#24787a', 'sand');
-          for (const x of [-10.6, 10.6]) line(x, 2, .24, 19.8);
-          for (const z of [-7.8, 11.8]) line(0, z, 21.4, .24);
-          line(0, 2, 21.2, .16);
-          ringBoxes(40, 3.4, (x, z, t) => a.box(x, .016, 2 + z, .56, .012, .18, '#f4fbff', 'plain', 0, t, 0));
-          line(0, 2, .5, .5, '#ffe03a');
-          // hazard stripes round the plinth, and the drop into the stars
-          for (let x = -11; x <= 11; x += 1.1) for (const z of [-8.65, 12.65]) a.box(x, -.75, z, .56, .8, .14, (Math.round(x / 1.1) & 1) ? '#ffe03a' : INK, 'metal');
-          for (let z = -8; z <= 12; z += 1.1) for (const x of [-11.65, 11.65]) a.box(x, -.75, z, .14, .8, .56, (Math.round(z / 1.1) & 1) ? '#ffe03a' : INK, 'metal');
-          a.box(0, -5, 2, 19, 7.6, 17, '#1c2048', 'brick'); a.box(0, -9.4, 2, 14, 1.6, 12, '#14163a', 'brick'); for (let x = -8; x <= 8; x += 4) a.glow(x, -4, 10.56, 1.4, .5, .08, '#8ae8ff');
+          const R = seeded(107);
+          // the drop into the stars
+          a.box(0, -12, 2, 14, 2, 12, '#14163a', 'brick'); for (let x = -6; x <= 6; x += 4) a.glow(x, -11, 8.06, 1.4, .5, .08, '#8ae8ff');
           // banked seats crammed with a flickering crowd, on three sides
           const COL = ['#ff5a6a', '#ffe03a', '#5ac8ff', '#8aff7a', '#ff9ad8', '#c8a0ff', '#ffffff', '#ff9a3a'];
           const seat = (x, y, z) => { a.box(x, y + .32, z, .56, .66, .56, a.pick(COL), 'cloth'); a.box(x, y + .86, z, .42, .42, .42, a.pick(['#f2c8a0', '#8ac86a', '#c89a7a', '#8ab8e8']), 'plain'); };
@@ -2767,6 +3136,7 @@ export function createBossesB(ctx) {
           const fl = { box: (x, y, z, w, h, d, c) => a.glow(x, y, z, w, h, d, c) };
           word(fl, 'REF 9999', 0, 14.4, -22.1, .34, '#ff6a6a'); word(fl, 'YOU 0', 0, 11.6, -22.1, .34, '#8aff9a');
           a.sparkle(0, 9, 2, 14, ['#ffffff', '#ffe890', '#8ae8ff'], 2.6, -.4);
+          a.sparkle(0, -6, 2, 5, ['#ffffff', '#8ae8ff'], 3, .5);
         }
       };
     }
@@ -2818,7 +3188,7 @@ export function createBossesB(ctx) {
         model(el, b => { b.box(0, -.7, 0, .34, 1.4, .34, SKIN); b.box(0, -1.2, 0, .46, .3, .46, s < 0 ? RED : INK, 'cloth'); b.box(0, -1.66, 0, .66, .6, .42, WHITE, 'cloth'); b.box(s * -.36, -1.56, .08, .2, .36, .24, WHITE); }, { see: true });
         return { s, sh, el };
       });
-      P.cards = [YELLOW, YELLOW, RED].map(c => model(F.root, (b, l) => { l.box(0, 0, 0, 1.5, 2.1, .14, c); b.box(0, 0, 0, 1.68, 2.28, .1, INK); l.box(-.36, .6, .09, .34, .34, .02, '#ffffff', 'plain', 0, 0, .785); l.box(-.36, .6, -.09, .34, .34, .02, '#ffffff', 'plain', 0, 0, .785); }));
+      P.cards = [YELLOW, YELLOW, YELLOW, RED, RED].map(c => model(F.root, (b, l) => { l.box(0, 0, 0, 1.5, 2.1, .14, c); b.box(0, 0, 0, 1.68, 2.28, .1, INK); l.box(-.36, .6, .09, .34, .34, .02, '#ffffff', 'plain', 0, 0, .785); l.box(-.36, .6, -.09, .34, .34, .02, '#ffffff', 'plain', 0, 0, .785); }));
       for (const c of P.cards) c.visible = false;
       // the sign with the rule in force, in pictures
       const sign = P.sign = group(F.root);
@@ -2833,6 +3203,24 @@ export function createBossesB(ctx) {
         l => { stick(l, -.2, -.1); for (const [x, y, s] of [[.6, .3, .2], [.9, .7, .26], [1.2, 1.1, .34]]) { l.box(x - .2, y + s / 2, .02, s, .08, .05, '#8ae8ff'); l.box(x - .2, y - s / 2, .02, s, .08, .05, '#8ae8ff'); l.box(x - .2, y, .02, .08, s * 1.3, .05, '#8ae8ff', 'plain', 0, 0, -.785); } },
         l => { for (const x of [-.6, 0, .6]) l.box(x, 0, 0, .16, 1.8, .08, '#ffffff'); l.box(0, 0, .02, 1.8, .16, .08, '#ffffff'); }
       ].map(draw => model(sign, (b, l) => { draw(l); no(l); }, { shadow: false }));
+      // mown stripes and chalk, drawn in two halves so they part with the pitch
+      P.turf = [-1, 1].map(s => model(F.root, b => {
+        const line = (x, z, w, d, c = '#f4fbff') => b.box(x, .012, z, w, .012, d, c, 'plain');
+        for (let i = -5; i <= 4; i++) if ((i & 1) && (i + .5) * s > 0) b.box(i * 2.2 + 1.1, .006, 2, 2.2, .012, 20.6, '#24787a', 'sand');
+        line(s * 10.6, 2, .24, 19.8);
+        for (const z of [-7.8, 11.8]) line(s * 5.35, z, 10.7, .24);
+        line(s * 5.3, 2, 10.6, .16);
+        ringBoxes(40, 3.4, (x, z, t) => { if (x * s > 0) b.box(x, .016, 2 + z, .56, .012, .18, '#f4fbff', 'plain', 0, t, 0); });
+        line(s * .13, 2, .25, .5, '#ffe03a');
+        for (let x = .55; x < 11.3; x += 1.1) for (const z of [-8.65, 12.65]) b.box(s * x, -.75, z, .56, .8, .14, (Math.round(x / 1.1) & 1) ? '#ffe03a' : INK, 'metal');
+        for (let z = -8; z <= 12; z += 1.1) b.box(s * 11.65, -.75, z, .14, .8, .56, (Math.round(z / 1.1) & 1) ? '#ffe03a' : INK, 'metal');
+      }, { shadow: false }));
+      // the sin bin: a bench behind bars past the touchline
+      model(F.root, (b, l) => {
+        b.box(0, .4, 14.9, 5.4, .3, .8, '#7a4a2a', 'wood'); for (const x of [-2.4, 0, 2.4]) b.box(x, .2, 14.9, .3, .4, .6, SILVER_D, 'metal');
+        for (let x = -3.4; x <= 3.4; x += .85) b.box(x, 1.2, 15.5, .12, 2.4, .12, SILVER, 'metal');
+        b.box(0, 2.5, 15.5, 7, .22, .22, YELLOW, 'metal'); word(l, '!!', 0, 3.3, 15.5, .2, RED);
+      }, { see: true });
       // the ball
       P.ball = group(F.root);
       const spin = P.spin = group(P.ball, 0, .9, 0);
@@ -2850,21 +3238,24 @@ export function createBossesB(ctx) {
       model(P.disc, (b, l) => { for (const s of [-1, 1]) b.box(s * .7, -.22, 0, .08, .5, .08, INK); blob(b, 0, -1.35, 0, 1.05, 1.05, .14, GOLD, 'metal', 8); blob(b, 0, -1.35, .12, .66, .66, .06, GOLD_D, 'metal', 5); l.box(0, -1.35, .2, .26, .26, .04, '#fff4a0', 'plain', 0, 0, .785); }, { see: true });
       P.gongRing = F.cue('#ffd84a', 1.4, gong);
       P.laugh = F.cue('#ff9ad8', 5.5); P.laugh.userData.fill.material.opacity = .08;
-      // the three cards he has earned, lined up where all can see
-      P.tally = [YELLOW, YELLOW, RED].map((c, i) => model(F.root, (b, l) => { l.box(0, 0, 0, .9, 1.3, .1, c); b.box(0, 0, -.04, 1.04, 1.44, .08, INK); }, { x: -9.6 + i * 1.3, y: 2.8, z: -7.6 }));
+      // the five cards he has earned, lined up where all can see
+      P.tally = [YELLOW, YELLOW, YELLOW, RED, RED].map((c, i) => model(F.root, (b, l) => { l.box(0, 0, 0, .9, 1.3, .1, c); b.box(0, 0, -.04, 1.04, 1.44, .08, INK); }, { x: -10.2 + i * 1.15, y: 2.8, z: -7.6 }));
     }
 
     function penalty(F, q, why) {
       F.fined ??= new Map();
-      if ((F.fined.get(q.peer) ?? -9) > F.S.t - 1.7) return;
+      if ((F.fined.get(q.peer) ?? -9) > F.S.t - 6) return;
       F.fined.set(q.peer, F.S.t);
-      F.warn({ x: q.x, z: q.z, r: 1.7, time: .95, dmg: 8, knock: 9, color: YELLOW, fx: 'ring' });
+      const k = F.sorted().findIndex(o => o.peer === q.peer);
+      if (k >= 0 && k < 4) F.binned |= 1 << k;                          // off to the sin bin
       if (why && !(F.scolded > F.S.t - 5)) { F.scolded = F.S.t; F.say('Referee', why, '#ffd23d'); }
     }
     function host(F, dt) {
-      const S = F.S, ph = phase(F);
+      const S = F.S;
       const foul = () => { S.mv = 0; S.watch = 0; F.go(2); };
       const announce = rule => { S.rule = rule; S.seq++; F.go(0); F.still = new Map(); F.wave = 0; };
+      const bin = () => { if (F.binned) { S.pen = (Math.floor(S.pen / 16) + 1) * 16 + F.binned; F.binned = 0; } };
+      bin();
       // the ball rolls about all the time
       if (!S.bx && !S.bz) { S.bz = 4; S.bx = .01; }
       for (const s of F.struck(S.bx, S.bz, .9, 1.7)) {
@@ -2881,7 +3272,10 @@ export function createBossesB(ctx) {
         }
       }
       const slow = Math.exp(-.7 * dt); S.vx *= slow; S.vz *= slow; S.bx += S.vx * dt; S.bz += S.vz * dt;
-      if (Math.abs(S.bx) > 10.4) { S.bx = Math.sign(S.bx) * 10.4; S.vx *= -.82; }
+      const open = gapOf(F);
+      if (Math.abs(S.bx) > 10.4 + open) { S.bx = Math.sign(S.bx) * (10.4 + open); S.vx *= -.82; }
+      // down the gap it goes, and comes back on somebody's half
+      if (open > 1 && Math.abs(S.bx) < open - .4 && Math.abs(S.bz - plankZ(F)) > 1.3) { S.bx = (S.vx < 0 ? 1 : -1) * (open + 4); S.bz = 4; S.vx = S.vz = 0; }
       if (S.bz < -6 || S.bz > 11.2) { S.bz = clamp(S.bz, -6, 11.2); S.vz *= -.82; }
       // bouncing off his shins
       const bd = hyp(S.bx - S.rx, S.bz - S.rz), reach = easy(F) ? 2.6 : 2;
@@ -2902,8 +3296,8 @@ export function createBossesB(ctx) {
           walk(clamp(S.bx * .6, -6, 6), clamp(S.bz - 4.5, -5, 3), 1.7); turnTo_({ x: S.bx, z: S.bz });
         } else if (S.rule === 1) {                           // he marches at the nearest goblin, never looking down
           if (near && S.stt > .6 && hyp(near.x - S.rx, near.z - S.rz) > 2.3) walk(near.x, near.z, 2.7); else turnTo_(near);
-          for (const q of F.alive()) if (GOLDS.some(([x, z]) => Math.abs(q.x - x) < 1.35 && Math.abs(q.z - z) < 1.35)) penalty(F, q, 'Your feet! On MY gold! Penalty!');
-          if (S.stt > 1 && GOLDS.some(([x, z]) => hyp(S.rx - x, S.rz - z) < (easy(F) ? 2.1 : 1.6))) { foul(); return; }
+          for (const q of F.alive()) if (golds(F).some(([x, z]) => Math.abs(q.x - x) < 1.35 && Math.abs(q.z - z) < 1.35)) penalty(F, q, 'Your feet! On MY gold! Penalty!');
+          if (S.stt > 1 && golds(F).some(([x, z]) => hyp(S.rx - x, S.rz - z) < (easy(F) ? 2.1 : 1.6))) { foul(); return; }
         } else if (S.rule === 2) {                           // statues: he turns his back, then spins round
           const look = watching(F);
           if (look && !S.watch) { F.moved = new Set(); }
@@ -2911,9 +3305,9 @@ export function createBossesB(ctx) {
           if (look) {
             turnTo_(near);
             const at = S.stt % 4.8 - 1.8;
-            if (at > .45) for (const q of F.alive()) if (F.moving(q) && !F.moved.has(q.peer)) { F.moved.add(q.peer); F.warn({ x: q.x, z: q.z, r: 1.5, time: .8, dmg: 9, color: RED, fx: 'ring' }); }
+            if (at > .35) for (const q of F.alive()) if (F.moving(q) && !F.moved.has(q.peer)) { F.moved.add(q.peer); penalty(F, q, 'I SAW you move! To the bin!'); }
             const giggle = F.alive().some(q => q.emote === 3 && hyp(q.x - S.rx, q.z - S.rz) < (easy(F) ? 9 : 5.5));
-            const bong = F.struck(GONG[0], GONG[1], 1, 1.8).length > 0;
+            const bong = F.struck(...gongAt(F), 1, 1.8).length > 0;
             F.laugh = giggle ? (F.laugh ?? 0) + dt : 0;
             if (F.laugh > .5) { S.card = 1; foul(); return; }
             if (bong) { S.card = 2; foul(); return; }
@@ -2923,7 +3317,7 @@ export function createBossesB(ctx) {
           if (S.stt > F.wave * 2.6) { const s = F.wave % 2 ? 1 : -1; F.wave++; if (S.stt < 7) F.warn({ x: s * 5.6, z: -8, dir: 0, len: 20, width: 10.6, time: 1.8, dmg: 10, color: RED }); }
         } else if (S.rule === 4) {
           walk(Math.sin(S.t * .8) * 6, -2 + Math.cos(S.t * .6) * 3, 2.4);
-          for (const q of F.alive()) { const s = F.moving(q) ? 0 : (F.still.get(q.peer) ?? 0) + dt; F.still.set(q.peer, s); if (s > 1.1) { F.still.set(q.peer, -.6); F.warn({ x: q.x, z: q.z, r: 1.8, time: 1, dmg: 9, color: '#8ae8ff', fx: 'ring' }); } }
+          for (const q of F.alive()) { const s = F.moving(q) ? 0 : (F.still.get(q.peer) ?? 0) + dt; F.still.set(q.peer, s); if (s > 1.1) { F.still.set(q.peer, 0); penalty(F, q, 'Loitering! Sin bin!'); } }
         } else {
           walk(Math.sin(S.t * .6) * 4, -3, 2); turnTo_(near);
           if (S.stt > F.wave * 2.3) {
@@ -2935,20 +3329,21 @@ export function createBossesB(ctx) {
           }
         }
         S.rx = clamp(S.rx, -9, 9); S.rz = clamp(S.rz, -5, 8);
-        if (S.stt > (S.rule < 3 ? (S.rule === 2 ? 15 : 13) : 8.5)) {
-          if (S.rule < 3) { S.miss = Math.min(9, S.miss + 1); announce(3 + ph - 1); } else announce(trick(F));
+        bin();
+        if (S.stt > (S.rule < 3 ? (S.rule === 2 ? 12.5 : 11) : 8.5)) {
+          if (S.rule < 3) { S.miss = Math.min(9, S.miss + 1); announce(3 + trick(F)); } else announce(trick(F));
         }
       } else if (S.st === 2) {                               // a foul! on himself!
         S.watch = 0;
         if (S.stt > 1.7) F.go(3);
       } else if (S.st === 3) {
         if (F.hit) { F.drop(1); S.miss = 0; if (S.pips) F.go(4); }
-        else if (S.stt > (easy(F) ? 8 : 6)) { S.miss = Math.min(9, S.miss + 1); announce(3 + ph - 1); }
+        else if (S.stt > (easy(F) ? 7 : 4.5)) { S.miss = Math.min(9, S.miss + 1); announce(3 + trick(F)); }
       } else if (S.stt > 1.2) announce(trick(F));
     }
 
-    // where the card he owes floats, in front of him but always on the court
-    const cardAt = S => { const d = 2.7, x = S.rx + Math.sin(S.face) * d, z = S.rz + Math.cos(S.face) * d; return [clamp(x, -9.5, 9.5), clamp(z, -5.5, 10)]; };
+    // where the card he owes floats, in front of him but always on the court (never over the gap)
+    const cardAt = F => { const S = F.S, d = 2.7, o = gapOf(F); let x = clamp(S.rx + Math.sin(S.face) * d, -9.5, 9.5); if (split(F) && Math.abs(x) < o + 1.2) x = (x < 0 ? -1 : 1) * (o + 1.6); return [x, clamp(S.rz + Math.cos(S.face) * d, -5.5, 10)]; };
 
     function view(F, dt) {
       const S = F.S, P = F.P, t = S.t, b = F.b, st = S.st, stt = S.stt, dead = F.dead, intro = b.intro > 0 ? b.intro : 0, V = F.V, rule = Math.round(S.rule);
@@ -2989,17 +3384,17 @@ export function createBossesB(ctx) {
       if (owes) { lx = -.4; rx = -.4; lz = -.8 + Math.sin(t * 3) * .2; rz = .8 - Math.sin(t * 3) * .2; le = re = -.6; }
       left.sh.rotation.set(lx, 0, lz); left.el.rotation.x = le; right.sh.rotation.set(rx, 0, rz); right.el.rotation.x = re;
       // the card he gives himself: raised high, then left floating for you to take
-      const card = clamp(3 - S.pips, 0, 2);
+      const card = clamp(5 - S.pips, 0, 4);
       P.cards.forEach((c, i) => {
         c.visible = i === card && (foul && stt > .45 || owes) && S.pips > 0;
         if (!c.visible) return;
-        const [cx, cz] = cardAt(S);
+        const [cx, cz] = cardAt(F);
         P.root.updateMatrixWorld(true);
         const hand = new THREE.Vector3(0, -2.6, .3).applyMatrix4(left.el.matrixWorld);
         if (foul) { c.position.copy(hand); c.rotation.set(0, V.f, Math.sin(t * 8) * .06); c.scale.setScalar(ramp(stt, .45, .7) * 1.15); }
         else { const k = ramp(stt, 0, .5); c.position.set(lerp(hand.x, cx, k), lerp(hand.y, 1.5, k) + Math.sin(t * 4) * .16 * k, lerp(hand.z, cz, k)); c.rotation.set(0, t * 2.6, Math.sin(t * 3) * .1); c.scale.setScalar(1.15); }
       });
-      P.tally.forEach((c, i) => { c.visible = i < 3 - S.pips; c.rotation.y = Math.sin(t * 1.5 + i) * .3; c.position.y = 2.8 + Math.sin(t * 2 + i) * .12; });
+      P.tally.forEach((c, i) => { c.visible = i < 5 - S.pips; c.rotation.y = Math.sin(t * 1.5 + i) * .3; c.position.y = 2.8 + Math.sin(t * 2 + i) * .12; });
       // the sign
       P.sign.visible = !dead && !intro && st !== 4;
       P.sign.position.set(V.x * .75, 9.4 + Math.sin(t * 1.6) * .15 + (st === 0 ? (1 - ramp(stt, 0, .45)) * 7 : 0), Math.min(V.z, 2) - 1.6);
@@ -3011,10 +3406,38 @@ export function createBossesB(ctx) {
       if (hyp(V.bx - S.bx, V.bz - (S.bz || 4)) > 4) { V.bx = S.bx; V.bz = S.bz || 4; }
       V.bx += (S.bx - V.bx) * vq; V.bz += ((S.bz || 4) - V.bz) * vq;
       P.ball.visible = !intro && !dead; P.ball.position.set(V.bx, 0, V.bz); P.spin.rotation.x += (V.bz - bpz) / .9; P.spin.rotation.z -= (V.bx - bpx) / .9;
+      // half time: every device parts its own pitch, and rides it
+      drift(F, dt);
+      const halved = !dead && !intro && split(F), open = gapOf(F), me = ctx.me;
+      if (F.shape(halved ? 2 : 1) && F.was) {
+        F.piece('pitch', { on: !halved }); F.piece('half0', { on: halved, x: -5.75 - open }); F.piece('half1', { on: halved, x: 5.75 + open }); F.piece('plank', { on: halved, z: plankZ(F) });
+        F.shake(1); F.tone(60, 300, 1.5, 'sawtooth', .22); F.emit(0, .2, 2, ['#ffffff', '#ffe890', '#8ae8ff'], { n: 90, speed: 9, up: 7, size: .3 });
+        if (halved) { F.callout('HALF TIME! HALVES!'); F.say('Referee', 'TWEET! Half time. I shall be taking that literally.', '#ffd23d'); F.say('Nib', 'The pitch is splitting! Cross on the sliding plank!', '#7dff8a'); }
+      }
+      if (halved) {
+        F.piece('half0', { x: -5.75 - open }); F.piece('half1', { x: 5.75 + open }); F.piece('plank', { z: plankZ(F) });
+        // standing on the very seam as it parts: step onto a half rather than drop through
+        if (me && me.y > -.1 && me.y < .2 && me.z < 12.6 && open > .02 && open < 1.5 && Math.abs(me.x) < open + .45 && Math.abs(me.z - plankZ(F)) > 1.5) F.put((me.x < 0 ? -1 : 1) * (open + .55), 0, me.z);
+      }
+      P.turf.forEach((g, i) => g.position.x = (i ? 1 : -1) * open);
+      golds(F).forEach(([x, z], i) => P.golds[i].g.position.set(x, 0, z));
+      const [gx, gz] = gongAt(F); P.gong.position.set(gx, 0, gz);
+      // the sin bin takes whoever broke a rule, and lets them out again
+      if (F.changed('pen', S.pen) && me && !dead && S.pen) {
+        const k = F.sorted().findIndex(q => q.peer === F.me()?.peer);
+        if (k >= 0 && k < 4 && (Math.round(S.pen) % 16 >> k & 1)) {
+          F.binT = t; F.put(BIN[0] + (k - 1.5) * 1.4, 0, BIN[1], Math.PI); ctx.hold?.(2.4); ctx.strike?.(Math.round(11 * HARD), 0, 0, 0); F.status('box', { dur: 2.4 });
+          F.float(BIN[0], 3, BIN[1], 'SIN BIN!', RED); F.tone(400, 100, .5, 'square', .18);
+        }
+      }
+      if (F.binT !== undefined && me) {
+        if (t - F.binT < 2.4 && !dead) ctx.hold?.(.2);
+        else { F.binT = undefined; const s = me.x < 0 ? -1 : 1; F.put(s * (open + 4), 0, 9, Math.PI); F.tone(600, 1200, .2, 'triangle', .12); }
+      }
       P.golds.forEach((g, i) => { g.mat.opacity = rule === 1 && st <= 1 && !dead ? .34 + Math.sin(t * 7 + i * 2) * .18 : .06; });
       P.disc.rotation.x = Math.sin(t * 16) * .35 * Math.max(0, 1 - (t - (V.bong ?? -9)) / 1.4);
       P.gongRing.visible = rule === 2 && st === 1 && !dead; if (P.gongRing.visible) { P.gongRing.position.set(0, .08, 1.2); P.gongRing.scale.setScalar(1.3 + (look ? Math.sin(t * 10) * .15 : 0)); }
-      if (F.swings.some(s => hyp(s.x - GONG[0], s.z - GONG[1]) < 2.9)) { V.bong = t; F.tone(130, 118, 1.4, 'triangle', .26); F.tone(262, 248, 1, 'sine', .12); }
+      if (F.swings.some(s => hyp(s.x - gx, s.z - gz) < 2.9)) { V.bong = t; F.tone(130, 118, 1.4, 'triangle', .26); F.tone(262, 248, 1, 'sine', .12); }
       P.laugh.visible = look && !dead; if (P.laugh.visible) F.at(P.laugh, V.x, V.z, easy(F) ? 9 : 5.5, .05);
       if (!dead && !intro) shove(V.x, V.z, 1.3);
       // whistles
@@ -3029,13 +3452,14 @@ export function createBossesB(ctx) {
       if (F.changed('look', look) && look) { F.tone(1800, 1900, .2, 'square', .12); F.float(V.x, 8, V.z, '!', RED); F.shake(.15); }
       if (F.changed('lookoff', look) && !look && rule === 2 && st === 1) F.tone(700, 500, .2, 'sine', .1);
       if (F.once('hello') && !intro) F.say('Referee', 'TWEET! I am the referee. I have just invented several rules.', '#ffd23d');
-      if (F.changed('cards', S.pips) && S.pips && !dead) { F.shake(.5); F.say('Referee', S.pips === 2 ? 'One card! I have never had a card. New rule. A HARDER one.' : 'TWO cards?! One more and I must send MYSELF off!', '#ffd23d'); }
+      if (F.changed('cards', S.pips) && S.pips && !dead) { F.shake(.5); F.say('Referee', ['One more and I must send MYSELF off!', 'RED?! On ME? This is highly irregular!', 'Three yellows. That is not even legal arithmetic.', 'Two! New rule. A HARDER one.', 'One card! I have never had a card.'][clamp(Math.round(S.pips) - 1, 0, 4)], '#ffd23d'); }
     }
 
     function death(F, t, dt) {
       const P = F.P, V = F.V;
       for (const m of [P.sign, P.ball, P.gongRing, P.laugh, ...P.cards]) m.visible = false;
       for (const c of P.tally) { c.visible = true; c.rotation.y = t * 6; c.position.y = 2.8 + Math.sin(t * 8) * .4; }
+      if (F.shape(1)) { F.piece('pitch', { on: true }); for (const id of ['half0', 'half1', 'plank']) F.piece(id, { on: false }); P.turf.forEach(g => g.position.x = 0); if (ctx.me && !ctx.layers?.ground?.(ctx.me.x, ctx.me.z, ctx.me.y)) F.put(0, 0, 8); }
       // he shows himself the red card, and obeys it at speed
       const go = Math.max(0, t - 1.9);
       P.root.position.set(V.x + Math.sin(go * 9) * go * .5, go * go * 9, V.z - go * 2); P.root.rotation.set(go * 2.4, V.f + go * 9, go * 1.7);
@@ -3045,7 +3469,7 @@ export function createBossesB(ctx) {
       right.sh.rotation.set(t < 1.9 ? -1.2 : -2 + Math.sin(t * 17), 0, t < 1.9 ? -.2 : .8); right.el.rotation.x = t < 1.9 ? -2 + Math.sin(t * 26) * .15 : -.3;
       for (const l of P.legs) { l.hip.rotation.x = go ? Math.sin(t * 22 + l.s) : 0; l.knee.rotation.x = go ? .6 : 0; }
       for (const e of P.eyes) { e.o.scale.setScalar(1.35); e.p.scale.setScalar(.6); e.lid.visible = false; }
-      const red = P.cards[2];
+      const red = P.cards[4];
       red.visible = t < 1.9; if (red.visible) { P.root.updateMatrixWorld(true); red.position.set(0, -2.8, .3).applyMatrix4(left.el.matrixWorld); red.rotation.set(0, V.f, 0); red.scale.setScalar(1.6); }
       if (F.changed('off', t > .2) && t > .2) { F.say('Referee', 'Three cards. The rules are clear. I am... SENDING MYSELF OFF.', '#ffd23d'); F.tone(2200, 2400, 1.2, 'square', .16); ctx.flash?.(RED); }
       if (F.changed('lift', t > 1.9) && t > 1.9) { F.shake(.9); F.tone(120, 1600, 1.6, 'sawtooth', .22); F.emit(V.x, .5, V.z, ['#ffffff', '#c8d8ff'], { n: 60, speed: 9, up: 3, size: .34 }); for (let i = 0; i < 4; i++) F.ring(V.x, .1, V.z, i % 2 ? YELLOW : RED, 3 + i * 2.4, .4 + i * .16); }
@@ -3055,12 +3479,12 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'The Referee', title: 'The rules are whatever he blows', color: '#ffd23d', radius: 1.8, height: 8, pips: 3,
-      keys: ['rule', 'rx', 'rz', 'face', 'bx', 'bz', 'vx', 'vz', 'watch', 'miss', 'card'], initial: { rz: -4.5, bz: 4 },
-      cheer: ['FIRST CARD!', 'SECOND CARD!'], finish: 'SENT OFF!',
-      at: [0, 0, -4.5], map, build, host, view, death,
+      name: 'The Referee', title: 'The rules are whatever he blows', color: '#ffd23d', radius: 1.8, height: 8, pips: 5,
+      keys: ['rule', 'rx', 'rz', 'face', 'bx', 'bz', 'vx', 'vz', 'watch', 'miss', 'card', 'pen'], initial: { rz: -4.5, bz: 4 },
+      cheer: ['FIRST CARD!', 'SECOND CARD!', 'THIRD CARD!', 'STRAIGHT RED!'], finish: 'SENT OFF!',
+      at: [0, 0, -4.5], map, build(F) { F.golds = () => golds(F); F.gong = () => gongAt(F); F.binned = 0; build(F); }, host, view, death,
       takeover(F) { F.still = new Map(); F.moved = new Set(); F.wave = Math.ceil(F.S.stt / 2.5); F.laugh = 0; },
-      weak: F => { if (F.S.st !== 3 || F.S.pips <= 0 || F.S.stt < .4) return null; const [x, z] = cardAt(F.S); return { x, z, r: 1.4, height: 2.6 }; },
+      weak: F => { if (F.S.st !== 3 || F.S.pips <= 0 || F.S.stt < .4) return null; const [x, z] = cardAt(F); return { x, z, r: 1.4, height: 2.6 }; },
       pipAt: F => [(F.V.x ?? 0) * .75, 11.9, Math.min(F.V.z ?? -4, 2) - 2.4],
       cam: { dist: 15.5, pitch: .64, lift: 3.5 },
       shot: { look: F => [F.S.rx, 5, F.S.rz], near: 10, far: 23 },

@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<!-- Quest lab: run a saga quest on a real layered map, or look at gates, the camp, the tablecloth and cinematics.
+     Serve the repo folder with any static server (python3 -m http.server 9310), then open /questlab.html
+     ?map=sky_farm &quest=0|1 &step=0 &n=1..4 &bot=1 &pack=quests_1   or  ?mode=camp|map|cine &chairs=20 &cine=spill
+     Keys: WASD walk, J or Space attack, K roll/hop, 1-4 emote, N skip step, B bot, R restart. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Quest lab</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font:700 13px ui-rounded,system-ui,sans-serif;color:#fff6e0;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated}
+#bar{position:fixed;left:6px;top:6px;right:6px;display:flex;flex-wrap:wrap;gap:4px;z-index:9;pointer-events:none}
+#bar>*{pointer-events:auto;background:#24163a;color:#fff6e0;border:2px solid #0a0712;border-radius:8px;padding:3px 6px;font:inherit}
+#hud{position:fixed;left:50%;top:40px;transform:translateX(-50%);background:rgba(10,7,18,.7);border-radius:8px;padding:3px 10px;white-space:nowrap}
+#banner{position:fixed;left:50%;top:22%;transform:translateX(-50%);text-align:center;text-shadow:0 2px 0 #000;font-size:18px;pointer-events:none}
+#banner small{display:block;font-size:12px}
+/* the game's speech panel, so a line can be checked against the goblin */
+#speech{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);width:clamp(250px,calc(100vw - 484px),540px);box-sizing:border-box;background:rgba(24,14,38,.94);border:3px solid #0a0712;border-radius:14px;padding:6px 10px 7px}
+#speech b{display:block;font-size:14px}#speech p{margin:0;font-size:12.5px;line-height:1.3;min-height:2.6em}
+@media (orientation:portrait){#speech{bottom:auto;top:178px;width:min(94vw,540px)}}
+@media (orientation:landscape) and (max-height:420px){#speech{padding:4px 8px 5px}#speech p{font-size:11px}#speech b{font-size:12px}}
+#pad{position:fixed;right:8px;bottom:70px;display:grid;grid-template-columns:repeat(2,52px);gap:6px;z-index:8}
+#pad button{height:44px;border-radius:12px;border:2px solid #0a0712;background:#40306ccc;color:#fff;font:inherit}
+[hidden]{display:none!important}
+</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="bar"><select id="map"></select><select id="quest"><option value="0">quest A</option><option value="1">quest B</option></select><button id="go">Restart</button><button id="skip">Skip step</button><button id="bot">Bot: off</button></div>
+<div id="hud"></div><div id="banner" hidden></div>
+<div id="speech" hidden><b></b><p></p></div>
+<div id="pad"><button data-k="1">Dance</button><button data-k="2">Hello</button><button data-k="3">Ha-ha</button><button data-k="4">Grrr</button><button data-k="k">Roll</button><button data-k="j">Hit</button></div>
+<script type="module">
+import * as THREE from 'three';
+import { createKit } from './kit.js';
+import { createLayers, validateMap } from './layers.js';
+import { createCastles, castlePieces } from './castles.js';
+import { createQuestKit, validateSites, sitesOf, folk } from './questkit.js';
+import { createPortals } from './portals.js';
+import { createSaga, MAP_IDS, PEOPLE, newSave, progress, complete } from './saga.js';
+
+const $ = id => document.getElementById(id), params = new URLSearchParams(location.search);
+const mode = params.get('mode') ?? 'quest', N = Math.max(1, Math.min(4, +params.get('n') || 1));
+const errors = [];
+addEventListener('error', e => errors.push(String(e.message)));
+addEventListener('unhandledrejection', e => errors.push(String(e.reason)));
+
+/* ---------- renderer, at the game's 240px short side ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, preserveDrawingBuffer: true });
+const resize = () => { const k = 240 / Math.min(innerWidth, innerHeight); renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(48, 1, .2, 320);
+scene.add(new THREE.HemisphereLight('#e8e4ff', '#5a4a60', 1.8));
+const sun = new THREE.DirectionalLight('#fff0d8', 1.5); sun.position.set(-10, 24, 14); scene.add(sun);
+addEventListener('resize', resize); resize();
+const kit = createKit(THREE);
+
+/* ---------- sound ---------- */
+let audio = null;
+addEventListener('pointerdown', () => { audio ??= new AudioContext(); audio.resume(); });
+function tone(f0, f1, time, type = 'square', vol = .09, delay = 0) {
+  if (!audio) return;
+  const t = audio.currentTime + delay, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + time);
+  g.gain.setValueAtTime(Math.max(.0011, vol), t); g.gain.exponentialRampToValueAtTime(.001, t + time);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + time + .02);
+}
+
+/* ---------- particles ---------- */
+const P = 600, pm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), P), bits = [], dummy = new THREE.Object3D(), col = new THREE.Color();
+pm.frustumCulled = false; scene.add(pm);
+for (let i = 0; i < P; i++) pm.setColorAt(i, col.set('#fff'));
+function emit(x, y, z, c, { n = 8, speed = 3, up = 3, g = 9, life = .8, size = .15 } = {}) {
+  for (let i = 0; i < n && bits.length < P; i++) bits.push({ x, y, z, vx: (Math.random() - .5) * speed, vy: up * Math.random(), vz: (Math.random() - .5) * speed, g, t: 0, life, size, c: Array.isArray(c) ? c[Math.random() * c.length | 0] : c });
+}
+function stepBits(dt) {
+  for (let i = bits.length - 1; i >= 0; i--) { const p = bits[i]; p.t += dt; if (p.t > p.life) { bits.splice(i, 1); continue; } p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; }
+  bits.forEach((p, i) => { dummy.position.set(p.x, p.y, p.z); dummy.scale.setScalar(p.size * (1 - p.t / p.life * .7)); dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix); pm.setColorAt(i, col.set(p.c)); });
+  pm.count = bits.length; pm.instanceMatrix.needsUpdate = true; pm.instanceColor.needsUpdate = true;
+}
+
+/* ---------- content: whatever packs and maps exist so far ---------- */
+const load = async path => { try { return (await import(path)).MAPS ?? {}; } catch (e) { if (!/fetch|import|Failed/.test(String(e))) errors.push(path + ': ' + e); return {}; } };
+const exists = async path => { try { return (await fetch(path, { method: 'HEAD' })).ok; } catch { return false; } };
+const packs = {}, maps = {};
+for (const name of ['climb_a', 'climb_b', 'climb_c']) Object.assign(maps, await load(`./${name}.js`));
+for (let k = 1; k <= 10; k++) {
+  if (await exists(`./maps_${k}.js`)) Object.assign(maps, await load(`./maps_${k}.js`));
+  if (await exists(`./quests_${k}.js`)) Object.assign(packs, await load(`./quests_${k}.js`));
+}
+if (params.get('pack')) Object.assign(packs, await load(`./${params.get('pack')}.js`));
+// a floor to stand on for maps not built yet: three flats, a raised one, a bridge and a perch
+const flatMap = () => ({
+  name: 'Lab floor', theme: { sky: ['#2a2456', '#9a7ac0'], fog: [40, 120], abyss: { type: 'cloud', colors: ['#6a5a9a', '#9a8ac0', '#c8b8e0'] } }, floorY: -10,
+  palette: { top: '#7a9a6a', side: '#5a5070', under: '#3a3450', trim: '#d8d0e0', pattern: 'stone' },
+  pieces: [
+    { k: 'deck', x: 0, y: 0, z: 24, w: 20, d: 18 }, { k: 'deck', x: -18, y: 0, z: 6, w: 18, d: 18 }, { k: 'deck', x: 10, y: 0, z: -2, w: 20, d: 18 },
+    { k: 'deck', x: 0, y: 5, z: -30, w: 22, d: 16 }, { k: 'deck', x: -26, y: 9, z: -30, w: 10, d: 10 },
+    { k: 'path', pts: [[-4, 0, 18], [-14, 0, 12]], w: 5 }, { k: 'path', pts: [[4, 0, 18], [8, 0, 5]], w: 5 }, { k: 'path', pts: [[-11, 0, 3], [2, 0, -2]], w: 5 },
+    { k: 'path', pts: [[8, 0, -11], [8, 5, -22]], w: 5, look: 'stairs' }, { k: 'path', pts: [[-11, 5, -30], [-21, 9, -30]], w: 4, look: 'stairs' },
+    { k: 'deck', x: 26, y: 0, z: 12, w: 8, d: 8 }, { k: 'path', pts: [[8, 0, 24], [26, 0, 14]], w: 4 }
+  ],
+  start: [0, 0, 29], exit: [0, 5, -34],
+  marks: { q_npc: [3, 0, 25], q_a: [-18, 0, 6], q_b: [10, 0, -2], q_c: [2, 5, -30], q_top: [-26, 9, -30], q_lm: [-24, 0, 12], q_hide: [26, 0, 12], q_s0: [8, 0, -10], q_s1: [8, 5, -22], centre: [0, 0, 0] },
+  art(a) { for (let i = 0; i < 24; i++) { const x = a.rr(-44, 44), z = a.rr(-44, 40); if (Math.abs(x) < 33 && z > -40) continue; a.far(x, a.rr(-8, 2), z, 3, a.rr(6, 18), 3, '#4a4070', 'stone'); } }
+});
+// a sample quest, so the lab works before any packet exists
+const samplePack = id => ({
+  npc: { name: PEOPLE[id]?.npc ?? 'Neighbour', color: PEOPLE[id]?.color ?? '#c8a8ff', vo: PEOPLE[id]?.vo ?? [400, 9, 'square'], thanks: 'You knocked. Nobody knocks.' },
+  portal: { name: PEOPLE[id]?.name ?? id, line: (PEOPLE[id]?.line ?? '').slice(0, 60), colors: [PEOPLE[id]?.color ?? '#8ad0ff', '#ffd23d', '#3a2a6a'] },
+  quests: [0, 1].map(q => ({
+    id: `${id}.${'ab'[q]}`, title: PEOPLE[id]?.quests[q] ?? 'Sample', ask: 'Sample quest: the lab wrote it, not the story.', why: 'Each step here shows one verb on this map.', done: 'All done. I will bring a chair.',
+    steps: q ? [{ title: 'Ring round', hint: 'Walk the posts in order', v: 'WIND', p: { at: 'a' } }, { title: 'Answer', hint: 'Copy the emotes', v: 'POSE', p: { at: 'b' } }, { title: 'Send the light', hint: 'Strike the mirrors', v: 'AIM', p: { from: 'b', to: 'c', mirrors: [{ at: ['b', 3, -3] }, { at: ['c', -4, 3] }] } }]
+      : [{ title: 'Push it home', hint: 'Put your body against it', say: 'That crate goes over there. Lean on it.', v: 'PUSH', p: { at: 'a', to: ['a', 4, -4] }, done: 'Lovely. It only weighs everything.' }, { title: 'Stand fast', hint: 'Stand on every pad', v: 'HOLD', p: { at: 'b' } }, { title: 'Strike the bells', hint: 'Hit them in the shown order', v: 'HIT', p: { at: 'c', order: true } }],
+    change(env, f) { env.store.flag ??= env.prop((b, l) => { b.box(0, 2, 0, .2, 4, .2, '#6b4a2a', 'wood'); l.box(.9, 3.5, 0, 1.6, 1, .08, '#ff5a7a'); }, 'lm'); env.store.flag.scale.setScalar(.01 + f); }
+  }))
+});
+
+/* ---------- goblins ---------- */
+const keys = new Set();
+let time = 0, botOn = params.get('bot') === '1', stick = null;
+const gobs = [...Array(N).keys()].map(i => {
+  const fig = folk(THREE, kit, { color: ['#c84a6a', '#4a8ac8', '#c8a83a', '#6aaa5a'][i], hat: i });
+  scene.add(fig.root);
+  return { peer: 'g' + i, fig, x: 0, y: 0, z: 0, vy: 0, face: Math.PI, alive: true, emote: 0, emoteT: 0, dodge: 0, swing: 0, cool: 0, pinned: null, pushed: null, held: 0, path: null, pathT: 0, moving: false };
+});
+const swings = [];
+function attack(g) { g.swing++; g.cool = .35; swings.push({ peer: g.peer, x: g.x, y: g.y, z: g.z, face: g.face }); tone(320, 120, .1, 'triangle', .08); emit(g.x + Math.sin(g.face), g.y + .9, g.z + Math.cos(g.face), '#ffffff', { n: 5, speed: 2, life: .25, size: .1 }); }
+function roll(g) { g.dodge = .35; if (L.active) L.jump(g); }
+function emote(g, e) { g.emote = e; g.emoteT = 1.2; }
+
+/* ---------- ctx for the quest kit ---------- */
+const banner = (a, b) => { const el = $('banner'); el.hidden = false; el.innerHTML = ''; el.append(a); const s = document.createElement('small'); s.textContent = b ?? ''; el.append(s); clearTimeout(el.t); el.t = setTimeout(() => el.hidden = true, 2200); };
+let speechT = 0;
+const say = (who, text, color) => { const s = $('speech'); s.hidden = false; s.children[0].textContent = who; s.children[0].style.color = color; s.children[1].textContent = text; s.style.boxShadow = `0 0 0 2px ${color} inset`; speechT = text.length / 48 + 2 + text.length * .018; };
+const L = createLayers(THREE, scene, kit, { emit, tone, castles: createCastles(THREE, kit), castlePieces });
+const me = gobs[0];
+const ctx = {
+  THREE, scene, stage: scene, kit, layers: L, me, emit, tone, say, banner,
+  isHost: () => true, time: () => time, yaw: () => yaw,
+  party: () => gobs.map(g => ({ peer: g.peer, x: g.x, y: g.y, z: g.z, face: g.face, alive: g.alive, emote: g.emoteT > 0 ? g.emote : 0, dodge: g.dodge > 0, swing: g.swing })),
+  swings: () => swings.splice(0),
+  push: (vx, vz) => { me.pushed = [vx, vz]; }, pin: q => { me.pinned = q; }, place: (x, y, z, face) => Object.assign(me, { x, y, z, vy: 0, face: face ?? me.face }), hold: s => { me.held = s; }, hideMe: v => { me.fig.root.visible = !v; },
+  toast: t => banner('', t), flash() {}, shake() {}, warn() {}, blast() {}, spawnAt: () => null,
+  toWorld: i => (i - 30) * 1.5, toCell: x => Math.floor(x / 1.5 + 30.5), heightAt: (x, z) => L.heightAt(x, z)
+};
+const portals = createPortals(THREE, kit, { renderer, tone, emit, banner: (n, l) => banner(n, l) });
+let Q = null, gates = [], mapId = params.get('map') ?? 'sky_farm', qIndex = +params.get('quest') || 0, mapData = null, pack = null, problems = [];
+let yaw = 0, pitch = .8, dist = 6.6;
+
+function start(step = 0) {
+  Q?.dispose(); gates.forEach(g => g.dispose()); gates = [];
+  mapData = maps[mapId] ?? flatMap();
+  pack = packs[mapId] ?? samplePack(mapId);
+  L.load(mapData, () => .5);
+  scene.fog = new THREE.Fog(mapData.theme?.sky?.[1] ?? '#8aa0d0', ...(mapData.theme?.fog ?? [40, 110]));
+  const s = sitesOf(mapData, L.layout(() => .5));
+  gobs.forEach((g, i) => Object.assign(g, { x: s.start.x + i * .9, y: s.start.y + .05, z: s.start.z, vy: 0, path: null, pinned: null }));
+  Q = createQuestKit(ctx, { [mapId]: pack });
+  Q.open(mapId, mapData, L.layout(() => .5), () => .42);
+  Q.start(qIndex, step);
+  const gate = (at, yw) => { const g = portals.build(mapId, pack.portal, { x: at.x, y: at.y, z: at.z, yaw: yw }, mapData); scene.add(g.group); g.open(1); gates.push(g); };
+  gate({ x: s.start.x, y: s.start.y, z: s.start.z + 5.6 }, Math.PI);
+  gate(s.exit, 0);
+  problems = [...validateSites(mapData, { castlePieces }).map(p => 'sites: ' + p)];
+  if (params.get('check')) problems.push(...validateMap(mapData, { castlePieces }));
+  console.log(mapId, maps[mapId] ? 'real map' : 'lab floor', packs[mapId] ? 'packet quest' : 'sample quest', problems);
+}
+// teleport near what the quest wants next (for looking, not for proving a way there)
+function jump() {
+  const t = Q.target(); if (!t) return;
+  gobs.forEach((g, i) => Object.assign(g, { x: t.x + i * .9, y: t.y + .3, z: t.z + 3.2, vy: 0, path: null }));
+}
+
+/* ---------- one frame ---------- */
+function drive(g, i, dt) {
+  let dx = 0, dz = 0;
+  g.emoteT -= dt; g.dodge -= dt; g.cool -= dt; g.held -= dt;
+  const m = Q?.mission();
+  const b = botOn ? (m ? m.bot(i, N) : Q?.target() ? { go: Q.target(), reach: 2 } : null) : null;
+  if (botOn && b) {
+    const t = b.go;
+    if (t && !b.still && g.held <= 0) {
+      let aim = t;
+      if (!b.direct && Math.hypot(t.x - g.x, t.z - g.z) > 2.5) {
+        if ((g.pathT -= dt) <= 0 || !g.path) { g.path = L.route(g, t, 40); g.pathT = .6; }
+        while (g.path.length && Math.hypot(g.path[0].x - g.x, g.path[0].z - g.z) < .6) g.path.shift();
+        aim = g.path[0] ?? t;
+      }
+      const d = Math.hypot(aim.x - g.x, aim.z - g.z);
+      if (Math.hypot(t.x - g.x, t.z - g.z) > (b.reach ?? .3) && d > .05) { const v = Math.min(d / dt, 4.3 * (b.slow ? .4 : 1)); dx = (aim.x - g.x) / d * v; dz = (aim.z - g.z) / d * v;
+        // caught on a corner: feel along it for a moment
+        g.still = g.was && Math.hypot(g.x - g.was.x, g.z - g.was.z) < v * dt * .3 ? (g.still ?? 0) + dt : 0; g.was = { x: g.x, z: g.z };
+        if (g.still > .35) { g.turn = (g.flip = !g.flip) ? 1.25 : -1.25; g.turnT = .45; g.still = 0; }
+        if ((g.turnT -= dt) > 0) { const c = Math.cos(g.turn), n = Math.sin(g.turn); [dx, dz] = [dx * c + dz * n, -dx * n + dz * c]; } }
+    }
+    const inReach = !t || Math.hypot(t.x - g.x, t.z - g.z) <= (b.reach ?? .3) + .6;
+    if (b.emote && g.cool <= 0 && (inReach || !b.pulse || b.reach === undefined)) { emote(g, b.emote); g.emoteT = .35; g.cool = .9; }
+    if ((b.attack || b.roll) && g.cool <= 0 && inReach) { if (t && Math.hypot(t.x - g.x, t.z - g.z) > .3) g.face = Math.atan2(t.x - g.x, t.z - g.z); if (b.attack) attack(g); else roll(g); g.cool = b.every ?? .4; }
+  } else if (i === 0 && g.held <= 0) {
+    let ix = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0), iz = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
+    if (stick) { ix = stick.dx; iz = stick.dz; }
+    const len = Math.hypot(ix, iz);
+    if (len > .15) { const k = 4.3 / Math.max(1, len); dx = (ix * Math.cos(yaw) + iz * Math.sin(yaw)) * k; dz = (-ix * Math.sin(yaw) + iz * Math.cos(yaw)) * k; }
+  }
+  if (dx || dz) g.face = Math.atan2(dx, dz);
+  g.moving = !!(dx || dz);
+  if (g.pushed) { dx += g.pushed[0]; dz += g.pushed[1]; g.pushed = null; }
+  if (g.dodge > 0) { dx *= 1.7; dz *= 1.7; }
+  if (g.pinned) { Object.assign(g, { x: g.pinned.x, y: g.pinned.y, z: g.pinned.z, vy: 0 }); g.pinned = null; }
+  else { L.move(g, dx * dt, dz * dt, .38, dt); L.physics(g, dt); }
+  g.fig.root.position.set(g.x, g.y, g.z); g.fig.root.rotation.y = g.face + (g.emoteT > 0 && g.emote === 1 ? time * 7 : 0);
+  g.fig.pose(time + i, g.emoteT > 0 ? ['cheer', 'cheer', 'wave', 'talk', 'cheer'][g.emote] : g.moving ? 'walk' : 'idle');
+}
+let saga = null;
+function step(dt) {
+  time += dt;
+  if (saga) { saga.update(dt, time); return; }
+  L.update(dt, time);
+  gobs.forEach((g, i) => drive(g, i, dt));
+  Q.update(dt);
+  stepBits(dt);
+  const cam = L.camera(me, yaw, null), q = Q.camera() ?? gates.map(g => g.camera(me, yaw)).find(Boolean), k = 1 - Math.pow(.02, dt);
+  yaw += cam.yaw === null ? 0 : Math.atan2(Math.sin(cam.yaw - yaw), Math.cos(cam.yaw - yaw)) * k;
+  pitch += ((q?.pitch ?? cam.pitch ?? .8) - pitch) * k; dist += ((q?.dist ?? cam.dist ?? 6.6) - dist) * k;
+  const f = q?.focus ?? me, far = dist * (innerHeight > innerWidth ? 1.25 : 1);
+  camera.position.set(f.x + Math.sin(yaw) * Math.cos(pitch) * far, f.y + 1 + Math.sin(pitch) * far, f.z + Math.cos(yaw) * Math.cos(pitch) * far);
+  const lift = Math.max(0, .8 - pitch) * 4.5;
+  camera.lookAt(f.x, f.y + 1 + lift, f.z - lift * .8 * Math.cos(yaw));
+  kit.see.eye.value.copy(camera.position); kit.see.focus.value.set(me.x, me.y + 1, me.z); kit.see.on.value = 1;
+  for (const g of gates) g.update(dt, time, camera, me);
+  if ((speechT -= dt) <= 0) $('speech').hidden = true;
+  $('hud').textContent = `${Q.step() + 1}/${Q.quest()?.steps.length ?? 0} · ${Q.hud()}${problems.length ? ' · ' + problems.length + ' site problems (console)' : ''}`;
+}
+function paint() { if (saga) saga.render(renderer); else renderer.render(scene, camera); }
+
+/* ---------- controls ---------- */
+const press = k => { if (k >= '1' && k <= '4') emote(me, +k); else if (k === 'j' || k === ' ') attack(me); else if (k === 'k') roll(me); else if (k === 'n') { const m = Q.mission(); if (m) { const s = m.state(); s[0] = 1; m.apply(s); } else jump(); } else if (k === 'b') toggleBot(); else if (k === 'r') start(); };
+const toggleBot = () => { botOn = !botOn; $('bot').textContent = 'Bot: ' + (botOn ? 'on' : 'off'); };
+addEventListener('keydown', e => { if (saga || e.target.tagName === 'SELECT') return; const k = e.key.toLowerCase(); keys.add(k); if (!e.repeat) press(k); });
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+$('pad').addEventListener('pointerdown', e => { if (e.target.dataset.k) press(e.target.dataset.k); });
+let touch = null;
+$('c').addEventListener('pointerdown', e => { touch = { id: e.pointerId, x: e.clientX, y: e.clientY }; $('c').setPointerCapture(e.pointerId); });
+$('c').addEventListener('pointermove', e => { if (touch?.id === e.pointerId) stick = { dx: Math.max(-1, Math.min(1, (e.clientX - touch.x) / 40)), dz: Math.max(-1, Math.min(1, (e.clientY - touch.y) / 40)) }; });
+for (const t of ['pointerup', 'pointercancel']) $('c').addEventListener(t, () => { touch = null; stick = null; });
+
+/* ---------- go ---------- */
+for (const id of MAP_IDS) { const o = new Option(`${id}${maps[id] ? '' : ' (lab floor)'}${packs[id] ? '' : ' (sample)'}`, id); $('map').add(o); }
+$('map').value = mapId; $('quest').value = qIndex;
+$('map').onchange = () => { mapId = $('map').value; start(); };
+$('quest').onchange = () => { qIndex = +$('quest').value; start(); };
+$('go').onclick = () => start();
+$('skip').onclick = () => press('n');
+$('bot').onclick = toggleBot;
+$('bot').textContent = 'Bot: ' + (botOn ? 'on' : 'off');
+
+if (mode === 'quest') start(+params.get('step') || 0);
+else {
+  for (const id of ['bar', 'pad', 'hud', 'speech']) $(id).hidden = true;
+  // a pretend save with `chairs` neighbours helped, in story order
+  let save = newSave();
+  const want = +params.get('chairs') || 0;
+  if (want) {
+    save.seen.push('spill');
+    for (let guard = 0; guard < 120 && progress(save).chairs < want; guard++) {
+      const p = progress(save), target = p.gate ?? p.open.find(id => !save.q[MAP_IDS.indexOf(id)] && (p.act !== 3 || MAP_IDS.indexOf(id) >= 33) && (p.act !== 4 || MAP_IDS.indexOf(id) >= 49)) ?? p.open.find(id => !save.q[MAP_IDS.indexOf(id)]);
+      if (!target) break;
+      save = complete(save, target, 0).save;
+    }
+  }
+  const store = { 'lg-saga': JSON.stringify(save) };
+  const content = { ...packs };
+  for (const id of MAP_IDS) content[id] ??= { ...samplePack(id), npc: { ...samplePack(id).npc, rig: undefined } };
+  saga = createSaga({ THREE, kit, parent: document.body, storage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } }, tone, say, portals, packs: content });
+  if (mode === 'camp') saga.camp.show({ onEnter: id => banner(id, 'entered'), intro: false });
+  if (mode === 'map') saga.map.show({ isHost: params.get('host') !== '0', onPick: id => banner(id, 'picked'), onClose: () => {} });
+  if (mode === 'cine') saga.cine.play(params.get('cine') ?? 'spill');
+  if (params.get('map') && mode === 'map') saga.map.select(params.get('map'));
+}
+
+let last = performance.now(), frozen = false;
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (frozen) return;
+  step(dt); paint();
+});
+
+/* for scripted checks */
+window.__lab = {
+  errors, renderer, camera, L, start, jump,
+  get Q() { return Q; }, get saga() { return saga; }, gobs, get gates() { return gates; }, get problems() { return problems; }, packs, maps,
+  freeze(v = true) { frozen = v; },
+  run(secs, dt = 1 / 30) { for (let t = 0; t < secs; t += dt) step(dt); paint(); },
+  bot(v = true) { if (botOn !== v) toggleBot(); },
+  // where a goblin is on screen, in CSS pixels
+  onScreen(i = 0) { const g = gobs[i], p = [0, 1.6].map(h => new THREE.Vector3(g.x, g.y + h, g.z).project(camera)); return { x: (p[0].x + 1) / 2 * innerWidth, top: (1 - p[1].y) / 2 * innerHeight, bottom: (1 - p[0].y) / 2 * innerHeight }; },
+  calls() { renderer.info.autoReset = false; renderer.info.reset(); paint(); const c = renderer.info.render.calls, t = renderer.info.render.triangles; renderer.info.autoReset = true; return [c, t]; },
+  ready: true
+};
+</script>
+</body>
+</html>
