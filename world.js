@@ -774,6 +774,7 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
       style.rim(e, cell);
       if (ix ? walk(i + ix, j) : walk(i, j + iz)) e.box(cell, 0, .7, .06, 1.52, .2, .2, cell.n % 2 ? curb : shade(curb, .86), 'stone');
     }
+    barriers(B, layout, cells, gateTower, campSet, walk);
     // alcove floors: a low dais with a bright lip
     for (const k of bay) {
       const i = Math.floor(k / N), j = k % N, x = toWorld(i), z = toWorld(j), y = ground(x, z);
@@ -856,6 +857,32 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     q.k = 1 + (big - 1) * far; q.lift = rise * far;
     q.g.scale.setScalar(q.s * q.k);
     q.g.position.set(q.ax + (q.at.x - q.ax) * q.k, q.ay + (q.at.y - q.ay) * q.k + q.lift, q.az + (q.at.z - q.az) * q.k);
+  }
+
+  /* ---------- barriers: wherever a goblin is stopped, something stands there to stop it ---------- */
+  // a solid wall (the gate set into it) between one area and the next, a railing everywhere else
+  function barriers(B, layout, cells, gateTower, campSet, walk) {
+    const N = layout.N, key = (i, j) => i * N + j, fenced = new Set();
+    const gateCells = new Set(layout.gates.flatMap(q => q.cells.map(([i, j]) => key(i, j))));
+    const between = j => layout.gates.some(q => Math.abs(j - q.j - .5) <= 2.5);
+    for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) {
+      if (!cells[i][j] || gateCells.has(key(i, j)) || campSet.has(key(i, j)) || gateTower(i, j)) continue;
+      if ([-1, 0, 1].some(a => [-1, 0, 1].some(b => walk(i + a, j + b)))) fenced.add(key(i, j));
+    }
+    const wall = S.tones[0], post = shade(S.tones[0], .72), rail = shade(S.cap, .9);
+    for (const k of fenced) {
+      const i = Math.floor(k / N), j = k % N, x = toWorld(i), z = toWorld(j), y = ground(x, z), big = between(j), tall = big ? 1.9 : 1.05;
+      B(x, y + tall / 2 - .2, z, big ? .55 : .3, tall + .4, big ? .55 : .3, post, 'stone');
+      B(x, y + tall + .08, z, big ? .72 : .44, .18, big ? .72 : .44, S.cap, 'stone');
+      for (const [a, b] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+        if (!fenced.has(key(i + a, j + b)) || (a && b && (fenced.has(key(i + a, j)) || fenced.has(key(i, j + b))))) continue;
+        const len = 1.5 * Math.hypot(a, b), turn = Math.atan2(-b, a), mx = x + a * .75, mz = z + b * .75, my = ground(mx, mz);
+        if (big || between(j + b)) {
+          B(mx, my + .6, mz, len, 1.6, .3, wall, 'brick', turn);
+          B(mx, my + 1.5, mz, len, .2, .44, S.cap, 'stone', turn);
+        } else for (const h of [.45, .88]) B(mx, my + h, mz, len, .15, .13, rail, 'wood', turn);
+      }
+    }
   }
 
   /* ---------- gatehouses and the barrier in each pass ---------- */
