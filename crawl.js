@@ -6,6 +6,8 @@ export function createCrawl(api) {
   const ease = v => v * v * (3 - 2 * v), outBack = v => 1 + 2.7 * (v - 1) ** 3 + 1.7 * (v - 1) ** 2;
   const turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * Math.min(1, k);
   const N = 41;
+  const seeded = seed => { let a = seed >>> 0 || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+  const shuffled = (list, R) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = R() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
   /* ---------- biomes ---------- */
   const BIOMES = [
@@ -18,7 +20,8 @@ export function createCrawl(api) {
   ];
 
   /* ---------- procedural floor layouts ---------- */
-  function generate(kind, biome) {
+  function generate(kind, biome, R) {
+    const pick = a => a[R() * a.length | 0];
     const g = Array.from({ length: N }, () => Array(N).fill(1));   // 1 wall, 0 floor
     const carve = (i0, j0, i1, j1) => { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (i > 0 && j > 0 && i < N - 1 && j < N - 1) g[i][j] = 0; };
     if (kind === 'arena') {
@@ -27,7 +30,7 @@ export function createCrawl(api) {
     } else if (kind === 'rooms') {
       const rooms = [];
       for (let k = 0; k < 60 && rooms.length < 10; k++) {
-        const w = 5 + (Math.random() * 5 | 0), h = 5 + (Math.random() * 5 | 0), i = 1 + (Math.random() * (N - w - 2) | 0), j = 1 + (Math.random() * (N - h - 2) | 0);
+        const w = 5 + (R() * 5 | 0), h = 5 + (R() * 5 | 0), i = 1 + (R() * (N - w - 2) | 0), j = 1 + (R() * (N - h - 2) | 0);
         if (rooms.some(r => i < r.i + r.w + 1 && r.i < i + w + 1 && j < r.j + r.h + 1 && r.j < j + h + 1)) continue;
         rooms.push({ i, j, w, h, ci: i + (w >> 1), cj: j + (h >> 1) }); carve(i, j, i + w - 1, j + h - 1);
       }
@@ -35,7 +38,7 @@ export function createCrawl(api) {
       for (let k = 1; k < rooms.length; k++) join(rooms[k - 1], rooms[k]);
       for (let k = 0; k < 3; k++) join(pick(rooms), pick(rooms));
     } else if (kind === 'cave') {
-      let c = g.map((col, i) => col.map((_, j) => (i < 2 || j < 2 || i > N - 3 || j > N - 3 || Math.random() < 0.43) ? 1 : 0));
+      let c = g.map((col, i) => col.map((_, j) => (i < 2 || j < 2 || i > N - 3 || j > N - 3 || R() < 0.43) ? 1 : 0));
       for (let step = 0; step < 4; step++) c = c.map((col, i) => col.map((v, j) => {
         let n = 0;
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += c[i + a]?.[j + b] ?? 1;
@@ -45,8 +48,8 @@ export function createCrawl(api) {
     } else {                                                        // open field with copses and ruins
       carve(1, 1, N - 2, N - 2);
       for (let k = 0; k < 46; k++) {
-        const i = 3 + (Math.random() * (N - 7) | 0), j = 3 + (Math.random() * (N - 7) | 0), w = 1 + (Math.random() * 3 | 0), h = 1 + (Math.random() * 3 | 0);
-        for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) if (Math.random() < 0.85) g[i + a][j + b] = 1;
+        const i = 3 + (R() * (N - 7) | 0), j = 3 + (R() * (N - 7) | 0), w = 1 + (R() * 3 | 0), h = 1 + (R() * 3 | 0);
+        for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) if (R() < 0.85) g[i + a][j + b] = 1;
       }
     }
     // keep only the largest connected area so everything can be reached
@@ -60,7 +63,7 @@ export function createCrawl(api) {
       }
       if (area.length > best.length) best = area;
     }
-    if (best.length < 350) return generate(kind, biome);
+    if (best.length < 350) return generate(kind, biome, R);
     const open = new Set(best.map(([i, j]) => i * N + j));
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (!open.has(i * N + j)) g[i][j] = 1;
     const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -73,7 +76,7 @@ export function createCrawl(api) {
       for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (a * a + b * b <= r * r && g[ci + a]?.[cj + b] === 0) hazards.push([ci + a, cj + b, biome.ice ? 2 : 1]);
     }
     const bad = new Set(hazards.filter(h => h[2] === 1).map(h => h[0] * N + h[1]));
-    const spots = best.filter(c => !bad.has(c[0] * N + c[1]) && dist(c, start) > 9).sort(() => Math.random() - 0.5);
+    const spots = shuffled(best.filter(c => !bad.has(c[0] * N + c[1]) && dist(c, start) > 9), R);
     return { g, start, exit, hazards, spots };
   }
   function floorDef(layout, biome) {
@@ -155,7 +158,7 @@ export function createCrawl(api) {
   const ROSTER = [['slime', 'bat'], ['slime', 'bat', 'skeleton'], ['skeleton', 'bat', 'archer'], ['slime', 'skeleton', 'boar', 'archer'], ['skeleton', 'archer', 'boar', 'mage', 'bat']];
 
   /* ---------- run state ---------- */
-  const run = { on: false, floor: 1, lives: 3, level: 1, xp: 0, kills: 0, coins: 0, relics: [], mobs: [], tele: [], bolts: [], boss: null, portal: null, exit: [0, 0], biome: null, cine: 0, choosing: false, over: false, time: 0, combo: 0, comboT: 0, final: null, seq: 0, order: [] };
+  const run = { host: true, age: 0, hits: [], hseq: 0, done: new Map(), seen: new Set(), blasts: [], shotsSent: [], killed: [], eseq: 0, tag: 'x', seed: 1, picked: 0, phase: 'play', on: false, floor: 1, lives: 3, level: 1, xp: 0, kills: 0, coins: 0, relics: [], mobs: [], tele: [], bolts: [], boss: null, portal: null, exit: [0, 0], biome: null, cine: 0, choosing: false, over: false, time: 0, combo: 0, comboT: 0, final: null, seq: 0, order: [] };
   const RELICS = [
     ['vamp', 'Vampire Spoon', 'Heal 4 HP for every monster you beat'], ['boom', 'Volatile Remains', 'Monsters explode and hurt their friends'],
     ['chain', 'Static Socks', 'Hits sometimes arc lightning to a second foe'], ['armor', 'Pot Lid Armor', 'Take 18% less damage'],
@@ -186,14 +189,22 @@ export function createCrawl(api) {
   /* ---------- danger warnings on the floor, and monster shots ---------- */
   const glow = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
   const discGeo = new THREE.CircleGeometry(1, 32), edgeGeo = new THREE.RingGeometry(.9, 1, 32), lineGeo = new THREE.PlaneGeometry(1, 1);
-  function warn(o) {                                   // o: {x,z,r} circle or {x,z,dir,len,width} lane; then o.done()
+  function warn(o, remote) {               // a danger marked on the floor that goes off after o.time seconds
     const g = new THREE.Group(), color = o.color ?? '#ff3b4f', y = api.heightAt(o.x, o.z) + .09;
     const back = new THREE.Mesh(o.r ? edgeGeo : lineGeo, glow(color, o.r ? .9 : .2)), fill = new THREE.Mesh(o.r ? discGeo : lineGeo, glow(color, .38));
     back.rotation.x = fill.rotation.x = -Math.PI / 2;
     if (o.r) { back.scale.setScalar(o.r); g.position.set(o.x, y, o.z); }
     else { g.position.set(o.x, y, o.z); g.rotation.y = o.dir; back.scale.set(o.width, o.len, 1); back.position.z = o.len / 2; }
     g.add(back, fill); scene.add(g);
-    run.tele.push({ ...o, g, fill, t: 0 });
+    const w = { ...o, id: o.id ?? nextEvent(), g, fill, t: o.t ?? 0 };
+    run.tele.push(w);
+    return w;
+  }
+  function goOff(w) {                       // every device judges its own goblin
+    if (w.fx === 'boom') { boom(w.x, 0, w.z); emit(w.x, .5, w.z, [w.color ?? '#ff3b4f', '#fff'], { n: 30, speed: 8, up: 6, size: .28 }); }
+    if (w.fx === 'ring') { ring(w.x, 0, w.z, w.color, w.r + 1, .4); shake(.35); }
+    if (w.fx === 'leap') { boom(w.x, 0, w.z); ring(w.x, 0, w.z, w.color, 6, .5); emit(w.x, .4, w.z, [w.color, '#fff'], { n: 70, speed: 9, up: 5, size: .3 }); shake(.6); if (run.boss) run.boss.squash = .55; }
+    if (w.dmg && inCircle(w)) strikePlayer(w.dmg, ...away(w.x, w.z), w.knock);
   }
   function stepWarnings(dt) {
     for (let k = run.tele.length - 1; k >= 0; k--) {
@@ -201,9 +212,21 @@ export function createCrawl(api) {
       const f = Math.min(1, w.t / w.time);
       if (w.r) w.fill.scale.setScalar(Math.max(.01, w.r * f)); else { w.fill.scale.set(w.width, Math.max(.01, w.len * f), 1); w.fill.position.z = w.len * f / 2; }
       w.fill.material.opacity = .25 + f * .35 + (f > .75 ? Math.sin(w.t * 40) * .15 : 0);
-      if (w.t >= w.time) { scene.remove(w.g); w.g.children.forEach(c => c.material.dispose()); run.tele.splice(k, 1); w.done(w); }
+      if (w.t >= w.time) { dropWarning(w); run.tele.splice(k, 1); goOff(w); }
     }
   }
+  function dropWarning(w) { scene.remove(w.g); w.g.children.forEach(c => c.material.dispose()); }
+  // an instant hit around a point: circle, ring (inner > 0) or cone (arc > 0)
+  function blast(o, remote) {
+    const e = { inner: 0, arc: 0, dir: 0, knock: 8, ...o, id: o.id ?? nextEvent(), born: run.time };
+    if (!remote) run.blasts.push(e);
+    if (run.seen.has(e.id)) return;
+    const d = Math.hypot(me.x - e.x, me.z - e.z);
+    if (d >= e.r + .3 || d < e.inner) return;
+    if (e.arc && Math.abs(Math.atan2(Math.sin(Math.atan2(me.x - e.x, me.z - e.z) - e.dir), Math.cos(Math.atan2(me.x - e.x, me.z - e.z) - e.dir))) > e.arc) return;
+    run.seen.add(e.id); strikePlayer(e.dmg, ...away(e.x, e.z), e.knock);
+  }
+  const nextEvent = () => run.tag + (++run.eseq);
   const inCircle = (w, pad = .3) => Math.hypot(me.x - w.x, me.z - w.z) < w.r + pad;
   const inLane = w => { const dx = me.x - w.x, dz = me.z - w.z, u = dx * Math.sin(w.dir) + dz * Math.cos(w.dir), v = dx * Math.cos(w.dir) - dz * Math.sin(w.dir); return u > -.3 && u < w.len && Math.abs(v) < w.width / 2 + .35; };
   function strikePlayer(dmg, dx, dz, knock = 7) {
@@ -211,7 +234,10 @@ export function createCrawl(api) {
     hurt('mob', 'm' + (++run.seq), { damage: scaled, knock }, 0, dx, dz);
   }
   const away = (x, z) => { const d = Math.hypot(me.x - x, me.z - z) || 1; return [(me.x - x) / d, (me.z - z) / d]; };
-  function bolt(x, y, z, dir, speed, color, dmg, size = .26, life = 2.6) {
+  function bolt(x, y, z, dir, speed, color, dmg, size = .26, life = 2.6, id = null, age = 0) {
+    const e = { id: id ?? nextEvent(), x, y, z, dir, speed, color, dmg, size, life, born: run.time };
+    if (!id) run.shotsSent.push(e);
+    x += Math.sin(dir) * speed * age; z += Math.cos(dir) * speed * age; life -= age;
     const mesh = blocks([[color, size, size, size * 1.6, 0, 0, 0, 1], ['#ffffff', size * .5, size * .5, size * 2, 0, 0, 0, 1]]);
     mesh.position.set(x, y, z); mesh.rotation.y = dir; scene.add(mesh);
     run.bolts.push({ mesh, x, y, z, dx: Math.sin(dir), dz: Math.cos(dir), speed, color, dmg, size, life });
@@ -249,7 +275,7 @@ export function createCrawl(api) {
       m.rig.root.scale.setScalar(m.scale * Math.max(.01, 1 - Math.max(0, m.dead - .25) * 3));
       return m.dead < .6;
     }
-    const dx = me.x - m.x, dz = me.z - m.z, d = Math.hypot(dx, dz), seen = me.dead <= 0 && me.ghost <= 0;
+    const prey = nearestPlayer(m.x, m.z), dx = prey.x - m.x, dz = prey.z - m.z, d = Math.hypot(dx, dz), seen = prey.alive;
     if (!m.awake && d < 12 && seen) { m.awake = true; emit(m.x, m.y + m.target.height, m.z, '#ffd23d', { n: 5, speed: 1, up: 2 }); }
     m.stun -= dt; m.strike = Math.max(0, m.strike - dt * 4.5); let moving = false;
     const D = m.d, speed = D.speed * (m.elite ? 1.1 : 1) * (1 + (run.floor - 1) * .02);
@@ -259,36 +285,36 @@ export function createCrawl(api) {
         const nx = m.x + Math.sin(m.face) * 11 * dt, nz = m.z + Math.cos(m.face) * 11 * dt;
         if (api.solid(api.toCell(nx + Math.sin(m.face) * .5), api.toCell(nz + Math.cos(m.face) * .5))) { m.charging = 0; m.stun = 1.4; shake(.2); emit(nx, m.y + .5, nz, '#c8b8a0', { n: 16, speed: 4 }); }
         else { m.x = nx; m.z = nz; emit(m.x, m.y + .1, m.z, '#c8b8a0', { n: 1, speed: 1 }); }
-        if (d < 1 && !m.hitDone) { m.hitDone = true; strikePlayer(D.dmg, Math.sin(m.face), Math.cos(m.face), 16); }
+        blast({ id: m.chargeId, x: m.x, z: m.z, r: .75, dmg: D.dmg, knock: 16 });
       } else if (m.wind > 0) {
         m.wind += dt / D.wind;
         if (!D.charge) m.face = turnTo(m.face, Math.atan2(dx, dz), dt * 5);
         if (m.wind >= 1) {
           m.wind = 0; m.strike = 1; m.rest = D.rest * rand(.8, 1.2);
-          if (D.charge) { m.charging = .75; m.hitDone = false; tone(130, 60, .4, 'sawtooth', .12); }
+          if (D.charge) { m.charging = .75; m.chargeId = nextEvent(); tone(130, 60, .4, 'sawtooth', .12); }
           else if (D.ranged) {
             const dir = Math.atan2(dx, dz);
             for (const off of m.elite ? [-.22, 0, .22] : [0]) bolt(m.x + Math.sin(dir) * .5, m.y + .9, m.z + Math.cos(dir) * .5, dir + off, D.blink ? 6.5 : 9.5, D.ranged, D.dmg, D.blink ? .36 : .18);
             tone(700, 300, .15, 'triangle', .07);
           } else {
-            if (d < D.reach * m.scale + .25) strikePlayer(D.dmg, dx / (d || 1), dz / (d || 1), m.elite ? 10 : 6);
+            blast({ x: m.x, z: m.z, r: D.reach * m.scale + .1, dir: Math.atan2(dx, dz), arc: 1.3, dmg: D.dmg, knock: m.elite ? 10 : 6 });
             emit(m.x + Math.sin(m.face) * D.reach * .7, m.y + .7, m.z + Math.cos(m.face) * D.reach * .7, '#ffffff', { n: 6, speed: 2, life: .25 });
           }
         }
       } else {
         m.rest -= dt; m.think -= dt;
-        const clear = d < 11 && api.inSight(m.x, m.z, me.x, me.z);
+        const clear = d < 11 && api.inSight(m.x, m.z, prey.x, prey.z);
         if (m.rest <= 0 && d < D.reach * (D.charge || D.ranged ? 1 : m.scale) && clear && (!D.charge || d > 2)) {
           m.wind = .001; m.face = Math.atan2(dx, dz);
-          if (D.charge) warn({ x: m.x, z: m.z, dir: m.face, len: 8, width: 1.2, time: D.wind, done() {} });
-          if (D.blink && d < 4) { emit(m.x, m.y + .8, m.z, '#ff5ef0', { n: 20, speed: 3 }); for (let k = 0; k < 12; k++) { const a = Math.random() * 6.28, x = me.x + Math.sin(a) * 7, z = me.z + Math.cos(a) * 7; if (!api.solid(api.toCell(x), api.toCell(z)) && api.hazardAt(x, z) !== 1) { m.x = x; m.z = z; break; } } emit(m.x, m.y + .8, m.z, '#ff5ef0', { n: 20, speed: 3 }); }
+          if (D.charge) warn({ x: m.x, z: m.z, dir: m.face, len: 8, width: 1.2, time: D.wind });
+          if (D.blink && d < 4) { emit(m.x, m.y + .8, m.z, '#ff5ef0', { n: 20, speed: 3 }); for (let k = 0; k < 12; k++) { const a = Math.random() * 6.28, x = prey.x + Math.sin(a) * 7, z = prey.z + Math.cos(a) * 7; if (!api.solid(api.toCell(x), api.toCell(z)) && api.hazardAt(x, z) !== 1) { m.x = x; m.z = z; break; } } emit(m.x, m.y + .8, m.z, '#ff5ef0', { n: 20, speed: 3 }); }
         } else if (!(D.ranged && d < 6 && clear)) {
           if (D.ranged && d < 3) moving = walk(m, m.x - dx, m.z - dz, speed, dt, false);
           else if (d > (D.charge ? 2 : D.reach * .75)) {
-            if (m.think <= 0) { m.think = .5 + Math.random() * .3; m.path = clear ? [] : api.route(m, me).slice(0, 8); }
+            if (m.think <= 0) { m.think = .5 + Math.random() * .3; m.path = clear ? [] : api.route(m, prey).slice(0, 8); }
             const c = m.path[0];
             if (c) { const px = api.toWorld(c[0]), pz = api.toWorld(c[1]); moving = walk(m, px, pz, speed, dt, m.type === 'bat'); if (Math.hypot(px - m.x, pz - m.z) < .4) m.path.shift(); }
-            else moving = walk(m, me.x, me.z, speed, dt, m.type === 'bat');
+            else moving = walk(m, prey.x, prey.z, speed, dt, m.type === 'bat');
           }
         } else m.face = turnTo(m.face, Math.atan2(dx, dz), dt * 6);
       }
@@ -297,6 +323,11 @@ export function createCrawl(api) {
     if (Math.hypot(m.kx, m.kz) > .05) { const nx = m.x + m.kx * dt, nz = m.z + m.kz * dt; if (!api.solid(api.toCell(nx), api.toCell(m.z))) m.x = nx; if (!api.solid(api.toCell(m.x), api.toCell(nz))) m.z = nz; const f = Math.exp(-9 * dt); m.kx *= f; m.kz *= f; }
     m.y = api.heightAt(m.x, m.z);
     m.moving += ((moving ? 1 : 0) - m.moving) * Math.min(1, dt * 10); m.gait += dt * speed * 1.6 * m.moving + (m.charging > 0 ? dt * 6 : 0);
+    animateMob(m, dt, t);
+    return true;
+  }
+  function animateMob(m, dt, t) {
+    const tg = m.target;
     Object.assign(tg, { x: m.x, y: m.y, z: m.z });
     m.rig.root.position.set(m.x, m.y - (1 - m.born) * 1.2, m.z); m.rig.root.rotation.y = m.face;
     const flinch = Math.max(0, tg.flashT) * 2.2;
@@ -304,30 +335,46 @@ export function createCrawl(api) {
     m.rig.pose(m, t);
     if (m.stun > 0 && Math.random() < dt * 12) emit(m.x, m.y + tg.height, m.z, ['#cdefff', '#fff'], { n: 1, speed: .8, up: .6 });
     if (m.elite && Math.random() < dt * 9) emit(m.x + rand(-.5, .5), m.y + .2, m.z + rand(-.5, .5), ['#ffd23d', '#ff8c32'], { n: 1, speed: .2, up: 1.6, g: -1.5, life: .7 });
-    return true;
   }
 
   /* ---------- taking damage from the player ---------- */
   function damageNumber(x, y, z, n, crit) { floatText(x, y, z, (crit ? '★' : '') + n, crit ? '#ff8c32' : '#ffd23d'); }
+  const stunFor = w => w?.freeze ?? (w?.bubble ? 2.5 : w?.flat ? 1.2 : 0);
   function hitMob(o, wid, damage, knock, dx, dz, w) {
     const boss = o.boss, m = boss ? run.boss : o.mob;
     if (!m || m.dead || (boss && (m.intro > 0 || m.invuln > 0))) return;
     const crit = Math.random() < .18 * has('crit');
     const plus = me.slots[me.cur]?.plus ?? 0;
-    let dmg = Math.max(1, Math.round(damage * power(plus) * (crit ? 3 : 1)));
-    m.hp -= dmg; o.flashT = .12; o.hurtX = dx; o.hurtZ = dz;
+    const dmg = Math.max(1, Math.round(damage * power(plus) * (crit ? 3 : 1)));
+    o.flashT = .12; o.hurtX = dx; o.hurtZ = dz;
     damageNumber(o.x + rand(-.3, .3), o.y + (o.height ?? 1.6), o.z, dmg, crit);
     emit(o.x, o.y + (boss ? 1.6 : .7), o.z, ['#fff', '#ffd23d', m.color], { n: boss ? 14 : 9, speed: 4, life: .35 });
-    if (!boss) {
-      m.kx += dx * Math.abs(knock) * (knock < 0 ? -1 : 1) * (m.elite ? .35 : .7); m.kz += dz * Math.abs(knock) * (knock < 0 ? -1 : 1) * (m.elite ? .35 : .7); m.awake = true;
-      if (w?.freeze || w?.flat || w?.bubble) m.stun = w.freeze ?? (w.bubble ? 2.5 : 1.2); else if (!m.elite && m.wind < .6) { m.wind = 0; m.stun = .16; }
-    }
+    deal(boss ? 0 : m.id, dmg, dx, dz, knock, stunFor(w));
     if (has('chain') && Math.random() < .25 * has('chain')) {
       const other = targets().find(q => q !== o && Math.hypot(q.x - o.x, q.z - o.z) < 4.5);
-      if (other) { for (let k = 0; k <= 6; k++) emit(o.x + (other.x - o.x) * k / 6 + rand(-.2, .2), o.y + .9 + rand(-.2, .2), o.z + (other.z - o.z) * k / 6, ['#7ef9ff', '#fff36b'], { n: 2, speed: .3, up: 0, g: 0, life: .2 }); const share = Math.round(dmg * .4); (other.boss ? run.boss : other.mob).hp -= share; damageNumber(other.x, other.y + 1.4, other.z, share); tone(1500, 100, .15, 'sawtooth', .08); }
+      if (other) { for (let k = 0; k <= 6; k++) emit(o.x + (other.x - o.x) * k / 6 + rand(-.2, .2), o.y + .9 + rand(-.2, .2), o.z + (other.z - o.z) * k / 6, ['#7ef9ff', '#fff36b'], { n: 2, speed: .3, up: 0, g: 0, life: .2 }); const share = Math.round(dmg * .4); damageNumber(other.x, other.y + 1.4, other.z, share); deal(other.boss ? 0 : other.mob.id, share, 0, 0, 0, 0); tone(1500, 100, .15, 'sawtooth', .08); }
     }
-    for (const q of [...run.mobs]) if (!q.dead && q.hp <= 0) killMob(q);
-    if (run.boss && !run.boss.dead && run.boss.hp <= 0) killBoss();
+  }
+  function deal(id, dmg, dx, dz, knock, stun) {      // id 0 is the boss
+    if (run.host) return applyHit(id, dmg, dx, dz, knock, stun, api.myPeer());
+    run.hits.push({ n: ++run.hseq, id, dmg, dx: Math.round(dx * 100) / 100, dz: Math.round(dz * 100) / 100, knock, stun, born: run.time });
+    if (run.hits.length > 16) run.hits.shift();
+  }
+  function applyHit(id, dmg, dx, dz, knock, stun, by) {
+    if (!id) {
+      const b = run.boss;
+      if (!b || b.dead || b.intro > 0 || b.invuln > 0) return;
+      b.hp -= dmg; b.target.flashT = .12;
+      if (b.hp <= 0) killBoss();
+      return;
+    }
+    const m = run.mobs.find(m => m.id === id);
+    if (!m || m.dead) return;
+    m.hp -= dmg; m.target.flashT = .12; m.target.hurtX = dx; m.target.hurtZ = dz; m.awake = true;
+    const push = Math.sign(knock) * Math.abs(knock) * (m.elite ? .35 : .7);
+    m.kx += dx * push; m.kz += dz * push;
+    if (stun) m.stun = stun; else if (!m.elite && m.wind < .6) { m.wind = 0; m.stun = .16; }
+    if (m.hp <= 0) killMob(m, by);
   }
   function gainXp(n) {
     run.xp += n;
@@ -336,19 +383,26 @@ export function createCrawl(api) {
       ring(me.x, me.y, me.z, '#ffd23d', 4, .7); emit(me.x, me.y + .5, me.z, ['#ffd23d', '#fff'], { n: 50, up: 7, g: 2 }); api.callout('LEVEL ' + run.level); [523, 659, 784, 1046].forEach((f, i) => tone(f, f, .12, 'square', .08, i * .08));
     }
   }
-  function killMob(m) {
-    m.dead = .001; m.bar.remove(); run.kills++; run.combo = run.comboT > 0 ? run.combo + 1 : 1; run.comboT = 3;
-    emit(m.x, m.y + .7, m.z, [m.color, '#fff', '#ffc83d'], { n: 26, speed: 5, up: 4, life: .8 }); ring(m.x, m.y, m.z, m.color, 1.8, .3); tone(320, 60, .22, 'square', .1);
-    hitStop(m.elite ? .12 : .035);
-    gainXp(m.d.xp * (m.elite ? 3 : 1));
-    if (has('vamp')) { me.hp = Math.min(100, me.hp + 4 * has('vamp')); emit(me.x, me.y + 1, me.z, '#ff5d5d', { n: 6, up: 3, g: -1 }); }
-    if (has('boom')) { ring(m.x, m.y, m.z, '#ff8c32', 2.6); emit(m.x, m.y + .5, m.z, ['#ff8c32', '#ffd23d'], { n: 24, speed: 7 }); for (const q of run.mobs) if (!q.dead && Math.hypot(q.x - m.x, q.z - m.z) < 2.6) { q.hp -= 14 * has('boom') * (1 + run.floor * .1); q.target.flashT = .1; } }
-    if (run.combo === 3 || run.combo === 5 || run.combo === 8) api.callout(run.combo === 3 ? 'TRIPLE!' : run.combo === 5 ? 'MASSACRE!' : 'GOBLIN GOD!');
+  function killMob(m, by) {                 // host only
+    run.killed.push({ id: m.id, by, born: run.time });
+    killFx(m, by);
+    const booms = api.boomsOf(by);
+    if (booms) { ring(m.x, m.y, m.z, '#ff8c32', 2.6); emit(m.x, m.y + .5, m.z, ['#ff8c32', '#ffd23d'], { n: 24, speed: 7 }); for (const q of run.mobs) if (!q.dead && Math.hypot(q.x - m.x, q.z - m.z) < 2.6) applyHit(q.id, Math.round(14 * booms * (1 + run.floor * .1)), 0, 0, 0, 0, by); }
     const drop = Math.random();
     if (m.elite) api.drop(m.x, m.z, [api.lootWeapon(run.floor + 2), 40, 43, 43]);
     else if (drop < .1) api.drop(m.x, m.z, [40]);
     else if (drop < .17) api.drop(m.x, m.z, [api.lootWeapon(run.floor)]);
     else if (drop < .55) api.drop(m.x, m.z, [43]);
+  }
+  function killFx(m, by) {                  // what everyone sees, and shared experience
+    m.dead = .001; m.bar.remove(); run.kills++;
+    emit(m.x, m.y + .7, m.z, [m.color, '#fff', '#ffc83d'], { n: 26, speed: 5, up: 4, life: .8 }); ring(m.x, m.y, m.z, m.color, 1.8, .3); tone(320, 60, .22, 'square', .1);
+    gainXp(m.d.xp * (m.elite ? 3 : 1));
+    if (by !== api.myPeer()) return;
+    hitStop(m.elite ? .12 : .035);
+    run.combo = run.comboT > 0 ? run.combo + 1 : 1; run.comboT = 3;
+    if (has('vamp')) { me.hp = Math.min(100, me.hp + 4 * has('vamp')); emit(me.x, me.y + 1, me.z, '#ff5d5d', { n: 6, up: 3, g: -1 }); }
+    if (run.combo === 3 || run.combo === 5 || run.combo === 8) api.callout(run.combo === 3 ? 'TRIPLE!' : run.combo === 5 ? 'MASSACRE!' : 'GOBLIN GOD!');
   }
 
   /* ---------- bosses ---------- */
@@ -485,7 +539,7 @@ export function createCrawl(api) {
 
   function startBoss(key) {
     const def = BOSSES[key], rig = def.make();
-    const scale = run.floor >= 9 ? 1.1 : 1, hp = Math.round(def.hp * (1 + (run.floor - 3) * .16));
+    const scale = run.floor >= 9 ? 1.1 : 1, hp = Math.round(def.hp * (1 + (run.floor - 3) * .16) * (1 + .7 * (party().length - 1)));
     const x = api.toWorld(20), z = api.toWorld(17);
     scene.add(rig.root);
     const b = run.boss = { key, def, rig, x, y: 0, z, face: 0, hp, max: hp, scale, color: def.color, intro: 3.4, invuln: 0, rage: false, move: null, wind: 0, strike: 0, cool: 1.5, gait: 0, moving: 0, squash: 0, charging: 0, casting: 0, breathing: 0, queue: [...def.moves], dead: 0, air: 0, fist: null };
@@ -496,22 +550,22 @@ export function createCrawl(api) {
   }
 
   const MOVE_TIME = { slam: 1, sweep: .85, charge: .8, ringshot: .9, meteors: .7, breath: 1, spiral: .8, summon: 1, leap: .7, fists: .5, blink: .6, blades: .9 };
-  function release(b) {                                         // the attack actually happens
-    const rage = b.rage ? 1.35 : 1, dir = Math.atan2(me.x - b.x, me.z - b.z), R = b.def.radius;
+  function release(b) {                                         // the attack actually happens (host)
+    const prey = nearestPlayer(b.x, b.z), rage = b.rage ? 1.35 : 1, dir = Math.atan2(prey.x - b.x, prey.z - b.z), R = b.def.radius;
     switch (b.move) {
       case 'slam': {
         const fx = b.x + Math.sin(b.face) * 2.2, fz = b.z + Math.cos(b.face) * 2.2;
-        if (Math.hypot(me.x - fx, me.z - fz) < 3.1) strikePlayer(24, ...away(fx, fz), 15);
+        blast({ x: fx, z: fz, r: 2.8, dmg: 24, knock: 15 });
         boom(fx, 0, fz); ring(fx, 0, fz, '#ffd23d', 6, .6); shake(.55);
-        for (const [k, rr] of [[1, 5.2], ...(b.rage ? [[2, 8]] : [])]) setTimeoutGame(k * .42, () => { ring(fx, 0, fz, b.def.color, rr, .35); const d = Math.hypot(me.x - fx, me.z - fz); if (d < rr && d > rr - 1.7) strikePlayer(14, ...away(fx, fz), 9); });
+        for (const [k, rr] of [[1, 5.2], ...(b.rage ? [[2, 8]] : [])]) setTimeoutGame(k * .42, () => { ring(fx, 0, fz, b.def.color, rr, .35); blast({ x: fx, z: fz, r: rr - .3, inner: rr - 1.7, dmg: 14, knock: 9 }); });
         break;
       }
       case 'sweep': {
-        const d = Math.hypot(me.x - b.x, me.z - b.z); if (d < R + 3.6 && me.dodgeT <= 0) strikePlayer(22, ...away(b.x, b.z), 18);
+        blast({ x: b.x, z: b.z, r: R + 3.3, dmg: 22, knock: 18 });
         for (let k = 0; k < 24; k++) emit(b.x + Math.sin(k / 24 * 6.28) * (R + 2.8), .9, b.z + Math.cos(k / 24 * 6.28) * (R + 2.8), ['#fff', b.def.color], { n: 3, speed: 2, life: .35, size: .22 });
         ring(b.x, 0, b.z, '#ffffff', R + 3.6, .3); shake(.3); tone(200, 50, .35, 'sawtooth', .18); break;
       }
-      case 'charge': b.charging = .9; b.hitDone = false; tone(90, 200, .5, 'sawtooth', .2); break;
+      case 'charge': b.charging = .9; b.chargeId = nextEvent(); tone(90, 200, .5, 'sawtooth', .2); break;
       case 'ringshot': {
         const n = b.rage ? 22 : 15;
         for (const [wave, off] of [[0, 0], ...(b.rage ? [[1, .5]] : [])]) setTimeoutGame(wave * .45, () => { for (let k = 0; k < n; k++) bolt(b.x, 1, b.z, (k + off) / n * 6.283, 6, b.def.color, 12, .34); tone(500, 120, .3, 'square', .12); });
@@ -520,8 +574,8 @@ export function createCrawl(api) {
       case 'meteors': {
         const n = Math.round(6 * rage);
         for (let k = 0; k < n; k++) setTimeoutGame(k * .2, () => {
-          const x = me.x + (k ? rand(-4.5, 4.5) : 0), z = me.z + (k ? rand(-4.5, 4.5) : 0);
-          warn({ x, z, r: 1.9, time: 1, color: b.def.color, done: w => { boom(w.x, 0, w.z); emit(w.x, .5, w.z, [b.def.color, '#fff'], { n: 26, speed: 7, up: 7, size: .28 }); if (inCircle(w)) strikePlayer(20, ...away(w.x, w.z), 12); } });
+          const t = pick(party().filter(q => q.alive)) ?? prey, x = t.x + (k > 1 ? rand(-4.5, 4.5) : 0), z = t.z + (k > 1 ? rand(-4.5, 4.5) : 0);
+          warn({ x, z, r: 1.9, time: 1, color: b.def.color, fx: 'boom', dmg: 20, knock: 12 });
         });
         break;
       }
@@ -531,23 +585,23 @@ export function createCrawl(api) {
         for (let k = 0; k < (b.rage ? 4 : 2); k++) { const a = k * 1.7 + 1, i = api.toCell(b.x + Math.sin(a) * 4), j = api.toCell(b.z + Math.cos(a) * 4); if (!api.solid(i, j)) { const m = spawnMob(b.key === 'slimeking' ? 'slime' : 'bat', i, j, false); m.awake = true; emit(m.x, .6, m.z, b.def.color, { n: 24, speed: 4 }); } }
         tone(300, 900, .5, 'square', .12); break;
       }
-      case 'leap': b.air = 1.15; b.from = [b.x, b.z]; b.to = [me.x, me.z]; warn({ x: me.x, z: me.z, r: 3, time: 1.15, color: b.def.color, done: w => { boom(w.x, 0, w.z); ring(w.x, 0, w.z, b.def.color, 6, .5); emit(w.x, .4, w.z, [b.def.color, '#fff'], { n: 70, speed: 9, up: 5, size: .3 }); shake(.6); b.squash = .55; if (inCircle(w)) strikePlayer(26, ...away(w.x, w.z), 16); if (b.rage) for (let k = 0; k < 10; k++) bolt(w.x, .8, w.z, k / 10 * 6.283, 5, b.def.color, 10, .3); } }); tone(150, 700, .5, 'square', .14); break;
+      case 'leap': b.air = 1.15; b.from = [b.x, b.z]; b.to = [prey.x, prey.z]; warn({ x: prey.x, z: prey.z, r: 3, time: 1.15, color: b.def.color, fx: 'leap', dmg: 26, knock: 16 }); if (b.rage) setTimeoutGame(1.15, () => { for (let k = 0; k < 10; k++) bolt(b.to[0], .8, b.to[1], k / 10 * 6.283, 5, b.def.color, 10, .3); }); tone(150, 700, .5, 'square', .14); break;
       case 'fists': {
         const launch = side => {
           if (!run.boss || run.boss.dead) return;
-          const tx = me.x, tz = me.z;
-          warn({ x: tx, z: tz, r: 2, time: .85, color: '#ff6a1f', done: w => { boom(w.x, 0, w.z); if (inCircle(w)) strikePlayer(22, ...away(w.x, w.z), 14); } });
+          const t = pick(party().filter(q => q.alive)) ?? prey, tx = t.x, tz = t.z;
+          warn({ x: tx, z: tz, r: 2, time: .85, color: '#ff6a1f', fx: 'boom', dmg: 22, knock: 14 });
           b.fist = { side, t: 0, tx, tz, x: 0, y: 2, z: 0, spin: 0 };
         };
         launch(-1); setTimeoutGame(1.05, () => { b.move = 'fists'; launch(1); }); if (b.rage) setTimeoutGame(2.1, () => { b.move = 'fists'; launch(-1); }); break;
       }
       case 'blink': {
         emit(b.x, 2, b.z, ['#b06bff', '#ff3bd4'], { n: 60, speed: 6 }); ring(b.x, 0, b.z, '#b06bff', 3);
-        const a = me.face + Math.PI; let x = me.x + Math.sin(a) * 2.6, z = me.z + Math.cos(a) * 2.6;
-        if (api.solid(api.toCell(x), api.toCell(z))) { x = me.x; z = me.z; }
-        b.x = x; b.z = z; b.face = Math.atan2(me.x - x, me.z - z);
+        const a = Math.random() * 6.283; let x = prey.x + Math.sin(a) * 2.6, z = prey.z + Math.cos(a) * 2.6;
+        if (api.solid(api.toCell(x), api.toCell(z))) { x = prey.x; z = prey.z; }
+        b.x = x; b.z = z; b.face = Math.atan2(prey.x - x, prey.z - z);
         emit(x, 2, z, ['#b06bff', '#fff'], { n: 60, speed: 6 }); tone(1200, 80, .3, 'sine', .2);
-        warn({ x, z, r: 3.2, time: .65, color: '#ff3bd4', done: w => { ring(w.x, 0, w.z, '#ff3bd4', 4, .4); shake(.4); if (inCircle(w)) strikePlayer(22, ...away(w.x, w.z), 14); } });
+        warn({ x, z, r: 3.2, time: .65, color: '#ff3bd4', fx: 'ring', dmg: 22, knock: 14 });
         break;
       }
       case 'blades': b.casting = 2.6; b.shotT = 0; break;
@@ -570,23 +624,25 @@ export function createCrawl(api) {
         for (let k = 0; k < 5; k++) ring(b.x, k * .5, b.z, k % 2 ? '#ffd23d' : b.def.color, 4 + k * 2, .5 + k * .15);
         emit(b.x, 1.5, b.z, [b.def.color, '#fff', '#ffd23d', '#ff3bd4'], { n: 260, speed: 12, up: 11, life: 1.8, size: .3 });
         scene.remove(b.rig.root); $('bossBar').hidden = true; run.boss = null; api.music('crawl');
-        api.drop(b.x, b.z, [api.lootWeapon(run.floor + 6), api.lootWeapon(run.floor + 4), 40, 44, 43, 43, 43, 43]);
-        if (b.def.final) victory(); else openPortal();
+        if (run.host) api.drop(b.x, b.z, [api.lootWeapon(run.floor + 6), api.lootWeapon(run.floor + 4), 40, 44, 43, 43, 43, 43]);
+        if (b.def.final) victory(); else if (run.host) openPortal();
       }
       return;
     }
-    const dx = me.x - b.x, dz = me.z - b.z, d = Math.hypot(dx, dz);
+    const near = nearestPlayer(b.x, b.z), dx = near.x - b.x, dz = near.z - b.z, d = Math.hypot(dx, dz);
     b.squash *= Math.exp(-6 * dt); b.strike = Math.max(0, b.strike - dt * 1.7);
+    if (!run.host) return mirrorBoss(b, dt, t);
+    const prey = nearestPlayer(b.x, b.z);
     if (b.intro > 0) {
       b.intro -= dt; b.face = turnTo(b.face, Math.atan2(dx, dz), dt * 3);
       if (Math.random() < dt * 30) emit(b.x + rand(-2, 2), 0, b.z + rand(-2, 2), [b.def.color, '#fff'], { n: 2, speed: .5, up: 6, g: -1, life: 1 });
       if (b.intro <= 1 && !b.roared) { b.roared = true; shake(.8); ring(b.x, 0, b.z, b.def.color, 9, .7); flash(b.def.color); b.invuln = 1; b.squash = -.3; }
-    } else if (me.dead <= 0) {
+    } else if (near.alive) {
       if (!b.rage && b.hp < b.max * .5) {                           // second phase
         b.rage = true; b.invuln = 1.6; b.move = null; b.wind = 0; api.callout('ENRAGED!'); shake(.7); flash('#ff2a3d');
         for (let k = 0; k < 4; k++) ring(b.x, 0, b.z, '#ff2a3d', 3 + k * 2.4, .4 + k * .18);
         emit(b.x, 2, b.z, ['#ff2a3d', b.def.color], { n: 120, speed: 9, up: 8, size: .26 }); tone(60, 300, 1.2, 'sawtooth', .25);
-        if (d < 6) { const [ax, az] = away(b.x, b.z); me.kx += ax * 18; me.kz += az * 18; }
+        
       }
       b.invuln -= dt;
       const speed = b.def.speed * (b.rage ? 1.3 : 1);
@@ -595,7 +651,7 @@ export function createCrawl(api) {
         const nx = b.x + Math.sin(b.face) * 12 * dt, nz = b.z + Math.cos(b.face) * 12 * dt;
         if (api.solid(api.toCell(nx + Math.sin(b.face) * 1.2), api.toCell(nz + Math.cos(b.face) * 1.2))) { b.charging = 0; shake(.5); boom(nx, 0, nz); b.cool = 1.6; }
         else { b.x = nx; b.z = nz; emit(b.x, .2, b.z, ['#c8b8a0', b.def.color], { n: 3, speed: 3 }); }
-        if (d < b.def.radius + .7 && !b.hitDone) { b.hitDone = true; strikePlayer(24, Math.sin(b.face), Math.cos(b.face), 20); }
+        blast({ id: b.chargeId, x: b.x, z: b.z, r: b.def.radius + .4, dmg: 24, knock: 20 });
       } else if (b.air > 0) {
         b.air -= dt;
         const f = 1 - Math.max(0, b.air) / 1.15; b.x = b.from[0] + (b.to[0] - b.from[0]) * f; b.z = b.from[1] + (b.to[1] - b.from[1]) * f; b.y = Math.sin(f * Math.PI) * 5; b.squash = -.3 * Math.sin(f * Math.PI);
@@ -603,13 +659,12 @@ export function createCrawl(api) {
         b.breathing -= dt;
         const a = b.sweepFrom + (1 - b.breathing / 1.7) * 1.8; b.face = a;
         for (let k = 0; k < 5; k++) { const u = rand(1, 9); emit(b.x + Math.sin(a) * u + rand(-.3, .3), rand(.3, 1.4), b.z + Math.cos(a) * u + rand(-.3, .3), ['#bff2ff', '#7ad8ff', '#fff'], { n: 2, speed: 1.5, up: .5, g: 0, life: .35, size: .24 }); }
-        const off = Math.atan2(Math.sin(Math.atan2(dx, dz) - a), Math.cos(Math.atan2(dx, dz) - a));
         b.tick = (b.tick ?? 0) - dt;
-        if (d < 9.5 && Math.abs(off) < .28 && b.tick <= 0) { b.tick = .5; strikePlayer(14, Math.sin(a), Math.cos(a), 8); }
+        if (b.tick <= 0) { b.tick = .3; blast({ x: b.x, z: b.z, r: 9.2, dir: a, arc: .26, dmg: 11, knock: 8 }); }
       } else if (b.casting > 0) {
         b.casting -= dt; b.shotT -= dt;
         if (b.move === 'spiral' && b.shotT <= 0) { b.shotT = .07; b.spin += .42; for (const off of b.rage ? [0, 2.09, 4.19] : [0, Math.PI]) bolt(b.x, 1, b.z, b.spin + off, 5.5, b.def.color, 9, .28); tone(700, 500, .05, 'square', .04); }
-        if (b.move === 'blades') { b.x += dx / (d || 1) * speed * 1.5 * dt; b.z += dz / (d || 1) * speed * 1.5 * dt; if (b.shotT <= 0 && d < 4) { b.shotT = .55; strikePlayer(13, ...away(b.x, b.z), 9); } if (Math.random() < dt * 30) emit(b.x + rand(-3, 3), 1.2, b.z + rand(-3, 3), ['#e8d8ff', '#b06bff'], { n: 1, speed: 1, life: .25 }); }
+        if (b.move === 'blades') { b.x += dx / (d || 1) * speed * 1.5 * dt; b.z += dz / (d || 1) * speed * 1.5 * dt; if (b.shotT <= 0) { b.shotT = .55; blast({ x: b.x, z: b.z, r: 3.7, dmg: 13, knock: 9 }); } if (Math.random() < dt * 30) emit(b.x + rand(-3, 3), 1.2, b.z + rand(-3, 3), ['#e8d8ff', '#b06bff'], { n: 1, speed: 1, life: .25 }); }
       } else if (b.wind > 0) {
         b.wind += dt / (MOVE_TIME[b.move] / (b.rage ? 1.3 : 1));
         if (b.move !== 'charge') b.face = turnTo(b.face, Math.atan2(dx, dz), dt * 2.5);
@@ -625,15 +680,14 @@ export function createCrawl(api) {
         if (b.cool <= 0 && !b.fist) {
           if (!b.queue.length) b.queue = [...b.def.moves].sort(() => Math.random() - .5);
           b.move = b.queue.shift();
-          if (b.move === 'slam') { const fx = b.x + Math.sin(b.face) * 2.2, fz = b.z + Math.cos(b.face) * 2.2; warn({ x: fx, z: fz, r: 3.1, time: MOVE_TIME.slam / (b.rage ? 1.3 : 1), done() {} }); }
-          if (b.move === 'sweep') warn({ x: b.x, z: b.z, r: b.def.radius + 3.6, time: MOVE_TIME.sweep / (b.rage ? 1.3 : 1), done() {} });
-          if (b.move === 'charge') { b.face = Math.atan2(dx, dz); warn({ x: b.x, z: b.z, dir: b.face, len: 12, width: b.def.radius * 2.2, time: MOVE_TIME.charge / (b.rage ? 1.3 : 1), done() {} }); }
-          if (b.move === 'breath') warn({ x: b.x, z: b.z, dir: Math.atan2(dx, dz) - .9, len: 9, width: 1.2, time: MOVE_TIME.breath, color: '#7ad8ff', done() {} });
+          if (b.move === 'slam') { const fx = b.x + Math.sin(b.face) * 2.2, fz = b.z + Math.cos(b.face) * 2.2; warn({ x: fx, z: fz, r: 3.1, time: MOVE_TIME.slam / (b.rage ? 1.3 : 1) }); }
+          if (b.move === 'sweep') warn({ x: b.x, z: b.z, r: b.def.radius + 3.6, time: MOVE_TIME.sweep / (b.rage ? 1.3 : 1) });
+          if (b.move === 'charge') { b.face = Math.atan2(dx, dz); warn({ x: b.x, z: b.z, dir: b.face, len: 12, width: b.def.radius * 2.2, time: MOVE_TIME.charge / (b.rage ? 1.3 : 1) }); }
+          if (b.move === 'breath') warn({ x: b.x, z: b.z, dir: Math.atan2(dx, dz) - .9, len: 9, width: 1.2, time: MOVE_TIME.breath, color: '#7ad8ff' });
           b.wind = .001; tone(140, 280, .3, 'sawtooth', .08);
         }
       }
-      if (d < b.def.radius + .45 && b.air <= 0) { const [ax, az] = away(b.x, b.z); me.kx += ax * 14 * dt * 8; me.kz += az * 14 * dt * 8; }
-    }
+      }
     if (b.fist) {                                                   // a thrown fist flies out and back
       const q = b.fist; q.t += dt;
       const out = q.t < .85 ? ease(q.t / .85) : Math.max(0, 1 - (q.t - .85) / .35), s = Math.sin(b.face), c = Math.cos(b.face);
@@ -642,6 +696,11 @@ export function createCrawl(api) {
       if (q.t > 1.2) b.fist = null;
     }
     if (b.air <= 0 && !(b.moving > .2 && b.key === 'slimeking')) b.y = 0;
+    drawBoss(b, dt, t);
+  }
+  function drawBoss(b, dt, t) {
+    const tg = b.target;
+    if (b.intro <= 0 && b.air <= 0 && me.dead <= 0 && Math.hypot(me.x - b.x, me.z - b.z) < b.def.radius + .45) { const [ax, az] = away(b.x, b.z); me.kx += ax * 110 * dt; me.kz += az * 110 * dt; }
     Object.assign(tg, { x: b.x, y: b.y, z: b.z });
     if (!b.rig.world) { b.rig.root.position.set(b.x, b.y, b.z); b.rig.root.rotation.y = b.face; }
     const grow = b.intro > 2 ? Math.max(.02, outBack(Math.min(1, (3.4 - b.intro) / 1.3))) : 1, flinch = Math.max(0, tg.flashT) * .5;
@@ -650,14 +709,30 @@ export function createCrawl(api) {
     if (b.rage && Math.random() < dt * 14) emit(b.x + rand(-1.2, 1.2), rand(.2, 3), b.z + rand(-1.2, 1.2), ['#ff2a3d', '#ff8c32'], { n: 1, speed: .2, up: 2, g: -2, life: .6 });
     $('bossFill').style.width = Math.max(0, b.hp / b.max * 100) + '%';
   }
+  function mirrorBoss(b, dt, t) {           // follow what the host reports, smoothly
+    const n = b.net;
+    if (b.intro > 0) b.intro -= dt;
+    if (n) {
+      const k = Math.min(1, dt * 14);
+      b.x += (n.x - b.x) * k; b.z += (n.z - b.z) * k; b.y += (n.y - b.y) * k; b.face = turnTo(b.face, n.face, k);
+      Object.assign(b, { hp: n.hp, max: n.max, move: n.move, wind: n.wind, casting: n.casting, breathing: n.breathing, charging: n.charging, air: n.air, invuln: n.invuln, moving: n.moving });
+      if (n.strike > b.strike + .25) b.strike = n.strike;
+      if (n.squash > b.squash + .15) b.squash = n.squash;
+      if (n.fist) b.fist = b.fist?.side === n.fist.side ? Object.assign(b.fist, n.fist) : { ...n.fist, spin: 0 }; else b.fist = null;
+      if (b.fist) b.fist.spin += dt * 14;
+      if (n.rage && !b.rage) { b.rage = true; api.callout('ENRAGED!'); shake(.7); flash('#ff2a3d'); for (let k = 0; k < 4; k++) ring(b.x, 0, b.z, '#ff2a3d', 3 + k * 2.4, .4 + k * .18); tone(60, 300, 1.2, 'sawtooth', .25); }
+    }
+    b.gait += dt * b.def.speed * 1.7 * b.moving;
+    drawBoss(b, dt, t);
+  }
   function killBoss() {
     const b = run.boss;
     b.dead = .001; b.hp = 0; b.wind = 0; b.casting = b.breathing = b.charging = 0; $('bossFill').style.width = '0%';
     clearDangers(); api.callout('BOSS DOWN!'); hitStop(.5); flash('#ffffff'); run.kills++; gainXp(120 + run.floor * 20);
-    for (const m of run.mobs) if (!m.dead) { m.hp = 0; killMob(m); }
+    if (run.host) for (const m of run.mobs) if (!m.dead) { m.hp = 0; killMob(m, api.myPeer()); }
   }
   function clearDangers() {
-    for (const w of run.tele) { scene.remove(w.g); w.g.children.forEach(c => c.material.dispose()); }
+    for (const w of run.tele) dropWarning(w);
     for (const b of run.bolts) scene.remove(b.mesh);
     run.tele.length = run.bolts.length = 0; timers.length = 0;
   }
@@ -670,21 +745,29 @@ export function createCrawl(api) {
     if (run.portal) { scene.remove(run.portal.g); run.portal = null; }
     $('bossBar').hidden = true;
   }
+  const BOSS_KEYS = ['slimeking', 'colossus', 'wyrm', 'titan', 'voidking'];
+  function setSeed(seed) {
+    run.seed = seed;
+    const R = seeded(seed);
+    run.order = [BIOMES[0], ...shuffled(BIOMES.slice(1), R)];
+    run.final = BOSS_KEYS[2 + (R() * 3 | 0)];
+  }
   function loadFloor() {
     clearFloor();
     const bossFloor = run.floor % 3 === 0, biome = run.order[(run.floor - 1) % run.order.length];
-    const layout = generate(bossFloor ? 'arena' : biome.gen, biome);
-    run.biome = biome; run.exit = layout.exit;
+    const R = seeded(run.seed + run.floor * 7919);
+    const layout = generate(bossFloor ? 'arena' : biome.gen, biome, R);
+    run.biome = biome; run.exit = layout.exit; run.loaded = run.floor; run.phase = 'play'; run.seen.clear();
     api.loadLevel(floorDef(layout, biome), N);
-    const chests = bossFloor ? 0 : 3 + (Math.random() * 3 | 0);
-    api.setChests(chests);
+    const chests = bossFloor ? 0 : 3 + (R() * 3 | 0);
+    api.setChests(chests, run.floor);
     api.place(layout.start, layout.exit);
-    if (bossFloor) {
-      const key = run.floor >= 9 ? run.final : run.floor === 3 ? 'slimeking' : 'colossus';
-      startBoss(key);
-    } else {
-      const kinds = ROSTER[Math.min(ROSTER.length - 1, run.floor - 1)], count = Math.min(24, 9 + run.floor * 2), elites = Math.min(4, Math.floor(run.floor / 2));
-      layout.spots.slice(8, 8 + count).forEach(([i, j], k) => spawnMob(pick(kinds), i, j, k < elites));
+    if (bossFloor) startBoss(run.floor >= 9 ? run.final : run.floor === 3 ? 'slimeking' : 'colossus');
+    else {
+      if (run.host) {
+        const extra = party().length - 1, kinds = ROSTER[Math.min(ROSTER.length - 1, run.floor - 1)], count = Math.min(22, 9 + run.floor * 2 + extra * 3), elites = Math.min(4, Math.floor(run.floor / 2) + (extra ? 1 : 0));
+        layout.spots.slice(8, 8 + count).forEach(([i, j], k) => { const m = spawnMob(pick(kinds), i, j, k < elites); m.max = m.hp = Math.round(m.hp * (1 + .5 * extra)); });
+      }
       api.banner(biome.name, 'Floor ' + run.floor, '#ffc83d'); api.music('crawl');
     }
     run.cine = bossFloor ? 3.4 : 1.6;
@@ -699,6 +782,7 @@ export function createCrawl(api) {
     toast('The portal is open!'); [392, 523, 659, 784].forEach((f, i) => tone(f, f * 1.01, .3, 'triangle', .1, i * .12));
   }
   function victory() {
+    if (run.over) return;
     run.over = true;
     setTimeoutGame(3, () => api.ending(true, summary()));
     api.callout('VICTORY!');
@@ -707,13 +791,104 @@ export function createCrawl(api) {
 
   function chooseRelic() {
     run.choosing = true;
-    const options = [...RELICS].sort(() => Math.random() - .5).slice(0, 3);
-    api.offer('Floor ' + run.floor + ' cleared', options, id => {
+    const floor = run.floor, options = [...RELICS].sort(() => Math.random() - .5).slice(0, 3);
+    api.offer('Floor ' + floor + ' cleared', options, id => {
+      if (run.floor !== floor) return;
       run.relics.push(id);
       if (id === 'life') run.lives++;
       if (id === 'swift') me.swift = has('swift');
-      run.choosing = false; run.floor++; me.hp = Math.min(100, me.hp + 45); loadFloor();
+      run.picked = floor;
+      if (party().length > 1) toast('Waiting for your party to choose');
     });
+  }
+  function nextFloor() {                    // runs on every device when the floor number moves on
+    run.choosing = false; api.closeOffer();
+    if (run.lives <= 0) { run.lives = 1; me.dead = 0; toast('Your party revived you'); }
+    me.hp = Math.min(100, me.hp + 45);
+    loadFloor();
+  }
+
+  /* ---------- the party: who is here, who runs the monsters ---------- */
+  function party() {                        // me first
+    return [{ peer: api.myPeer(), age: run.age, x: me.x, y: me.y, z: me.z, alive: me.dead <= 0 && me.ghost <= 0, lives: run.lives, picked: run.picked, c: null }, ...api.mates()];
+  }
+  function nearestPlayer(x, z) {
+    let best = null, d = Infinity;
+    for (const q of party()) if (q.alive) { const e = Math.hypot(q.x - x, q.z - z); if (e < d) { d = e; best = q; } }
+    return best ?? { x: me.x, z: me.z, alive: false };
+  }
+  const older = (a, b) => (b.age > a.age + 400 || (Math.abs(b.age - a.age) <= 400 && b.peer < a.peer)) ? b : a;
+
+  /* ---------- what goes over the network ---------- */
+  const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+  const TYPE_KEYS = Object.keys(TYPES);
+  function pack() {
+    const c = { st: 'run', a: Math.round(run.age), seed: run.seed, floor: run.floor, lv: run.lives, pk: run.picked, boom: has('boom') };
+    if (!run.host) { c.hit = run.hits.filter(h => run.time - h.born < 1.5).map(h => [h.n, h.id, h.dmg, h.dx, h.dz, r1(h.knock), h.stun]); return c; }
+    c.ph = run.phase;
+    c.m = run.mobs.filter(m => !m.dead).slice(0, 24).map(m => [m.id, TYPE_KEYS.indexOf(m.type), r1(m.x), r1(m.z), r2(m.face), Math.max(0, Math.round(m.hp)), m.max, r2(m.wind), r1(m.strike), m.charging > 0 ? 1 : 0, m.stun > 0 ? 1 : 0, m.elite ? 1 : 0, m.d.colors.indexOf(m.color), r1(m.moving)]);
+    const b = run.boss;
+    c.b = b ? [BOSS_KEYS.indexOf(b.key), r1(b.x), r1(b.y), r1(b.z), r2(b.face), Math.max(0, Math.round(b.hp)), b.max, b.rage ? 1 : 0, b.def.moves.indexOf(b.move), r2(b.wind), r1(b.strike), r1(b.casting), r1(b.breathing), r1(b.charging), r1(b.air), r1(b.invuln), r2(b.squash), r1(b.moving), b.dead ? 1 : 0, b.fist ? [b.fist.side, r1(b.fist.x), r1(b.fist.y), r1(b.fist.z)] : 0] : 0;
+    c.po = run.portal ? 1 : 0;
+    c.k = run.killed.filter(k => run.time - k.born < 1.5).slice(-10).map(k => [k.id, k.by]);
+    c.w = run.tele.slice(-8).map(w => [w.id, r1(w.x), r1(w.z), r1(w.r ?? 0), r2(w.dir ?? 0), r1(w.len ?? 0), r1(w.width ?? 0), r2(w.time), r2(w.t), w.color ?? '', w.fx ?? '', w.dmg ?? 0, w.knock ?? 0]);
+    c.bl = run.blasts.filter(e => run.time - e.born < .7).slice(-6).map(e => [e.id, r1(e.x), r1(e.z), r1(e.r), r1(e.inner), r2(e.dir), r2(e.arc), e.dmg, e.knock]);
+    c.bo = run.shotsSent.filter(e => run.time - e.born < .6).slice(-28).map(e => [e.id, r1(e.x), r1(e.y), r1(e.z), r2(e.dir), e.speed, e.color, e.dmg, e.size, Math.round((run.time - e.born) * 100)]);
+    return c;
+  }
+  const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e7;
+  const rows = (list, n, max) => Array.isArray(list) ? list.slice(0, max).filter(r => Array.isArray(r) && r.length === n) : [];
+  const nums = (r, ...skip) => r.every((v, i) => skip.includes(i) || num(v));
+  const HEX = /^#[0-9a-f]{6}$/i;
+  function mirror(host) {                   // guests copy the host's world
+    const c = host.c;
+    if (!c || c === run.lastPacket) return;
+    run.lastPacket = c;
+    const keep = new Set();
+    for (const r of rows(c.m, 14, 24)) {
+      const [id, type, x, z, face, hp, max, wind, strike, charging, stun, elite, color, moving] = r;
+      if (!nums(r) || !TYPE_KEYS[type] || !Number.isInteger(id)) continue;
+      keep.add(id);
+      let m = run.mobs.find(m => m.id === id);
+      if (!m) {
+        m = spawnMob(TYPE_KEYS[type], api.toCell(x), api.toCell(z), !!elite);
+        run.seq = Math.max(run.seq, id); m.id = id; m.target.peer = 'm' + id; m.x = x; m.z = z;
+        const tint = m.d.colors[color] ?? m.color;
+        if (tint !== m.color) { scene.remove(m.rig.root); m.color = tint; m.rig = RIGS[m.type](tint); m.rig.root.scale.setScalar(m.scale); scene.add(m.rig.root); }
+      }
+      m.net = { x, z, face, moving }; m.hp = hp; m.max = max; m.wind = wind; m.strike = Math.max(m.strike, strike); m.charging = charging; m.stun = stun; m.awake = true;
+    }
+    for (const r of rows(c.k, 2, 10)) { const m = run.mobs.find(m => m.id === r[0]); if (m && !m.dead) { m.hp = 0; killFx(m, String(r[1])); } }
+    for (let i = run.mobs.length - 1; i >= 0; i--) if (!run.mobs[i].dead && !keep.has(run.mobs[i].id)) { removeMob(run.mobs[i]); run.mobs.splice(i, 1); }
+    const b = run.boss;
+    if (b && Array.isArray(c.b) && c.b.length === 20 && nums(c.b, 19)) {
+      const [, x, y, z, face, hp, max, rage, move, wind, strike, casting, breathing, charging, air, invuln, squash, moving, dead, fist] = c.b;
+      b.net = { x, y, z, face, hp, max, rage, move: b.def.moves[move] ?? null, wind, strike, casting, breathing, charging, air, invuln, squash, moving, fist: Array.isArray(fist) && fist.length === 4 && nums(fist) ? { side: fist[0], x: fist[1], y: fist[2], z: fist[3] } : null };
+      if (dead && !b.dead) { b.hp = 0; killBoss(); }
+    } else if (b && !c.b && !b.dead && b.intro <= 0) { b.hp = 0; killBoss(); }
+    if (c.po === 1 && !run.portal && !run.over) openPortal();
+    for (const r of rows(c.w, 13, 8)) {
+      const [id, x, z, rad, dir, len, width, time, t, color, fx, dmg, knock] = r;
+      if (!nums(r, 0, 9, 10) || typeof id !== 'string' || run.seen.has('w' + id) || t >= time) continue;
+      run.seen.add('w' + id);
+      warn({ id, x, z, r: rad || undefined, dir, len, width, time, t, color: HEX.test(color) ? color : undefined, fx: String(fx), dmg, knock });
+    }
+    for (const r of rows(c.bl, 9, 6)) { const [id, x, z, rad, inner, dir, arc, dmg, knock] = r; if (nums(r, 0) && typeof id === 'string') blast({ id, x, z, r: rad, inner, dir, arc, dmg, knock }, true); }
+    for (const r of rows(c.bo, 10, 28)) {
+      const [id, x, y, z, dir, speed, color, dmg, size, age] = r;
+      if (!nums(r, 0, 6) || typeof id !== 'string' || !HEX.test(color) || run.seen.has('b' + id)) continue;
+      run.seen.add('b' + id); bolt(x, y, z, dir, speed, color, dmg, size, 2.6, id, age / 100);
+    }
+  }
+  function mirrorMob(m, dt, t) {
+    m.born = Math.min(1, m.born + dt * 2.4); m.target.flashT -= dt;
+    if (m.dead) return stepMob(m, dt, t);
+    const n = m.net;
+    if (n) { const k = Math.min(1, dt * 14); m.x += (n.x - m.x) * k; m.z += (n.z - m.z) * k; m.face = turnTo(m.face, n.face, k); m.moving += (n.moving - m.moving) * Math.min(1, dt * 10); }
+    m.strike = Math.max(0, m.strike - dt * 4.5);
+    m.y = api.heightAt(m.x, m.z); m.gait += dt * m.d.speed * 1.6 * m.moving + (m.charging ? dt * 6 : 0);
+    animateMob(m, dt, t);
+    return true;
   }
 
   /* ---------- public ---------- */
@@ -723,40 +898,70 @@ export function createCrawl(api) {
     if (run.boss && !run.boss.dead && run.boss.intro <= 0) list.push(run.boss.target);
     return list;
   }
-  function start() {
-    Object.assign(run, { on: true, floor: 1, lives: 3, level: 1, xp: 0, kills: 0, relics: [], over: false, choosing: false, combo: 0, comboT: 0 });
-    run.order = [BIOMES[0], ...BIOMES.slice(1).sort(() => Math.random() - .5)];
-    run.final = pick(['wyrm', 'titan', 'voidking']);
+  function start(join) {                    // join: the host's packet, if a run is already under way
+    Object.assign(run, { on: true, floor: join ? join.floor : 1, lives: 3, level: 1, xp: 0, kills: 0, relics: [], over: false, choosing: false, combo: 0, comboT: 0, picked: 0, age: join ? -2000 : 0, host: !join, lastPacket: null, hits: [], hseq: 0, done: new Map(), eseq: 0, tag: Math.random().toString(36).slice(2, 5), time: 0, phase: 'play', wait: 0 });
+    setSeed(join ? join.seed : 1 + (Math.random() * 1e6 | 0));
     me.swift = 0;
     loadFloor();
   }
   function stop() { clearFloor(); run.on = false; }
   function onDeath() {
     run.lives--;
-    if (run.lives <= 0) { run.over = true; api.ending(false, summary()); me.dead = 9999; }
-    else { me.dead = 2.5; toast(`${run.lives} ${run.lives === 1 ? 'life' : 'lives'} left`); for (const m of run.mobs) { m.awake = false; m.wind = 0; m.charging = 0; } clearDangers(); }
+    if (run.lives <= 0) { me.dead = 9999; if (party().length > 1) toast('Out of lives. Watching your party until the next floor.'); }
+    else { me.dead = 2.5; toast(`${run.lives} ${run.lives === 1 ? 'life' : 'lives'} left`); if (party().length === 1) { for (const m of run.mobs) { m.awake = false; m.wind = 0; m.charging = 0; } clearDangers(); } }
   }
   function update(dt) {
-    if (!run.on || run.choosing) return;
-    run.time += dt; run.comboT -= dt; run.cine -= dt;
+    if (!run.on) return;
+    run.time += dt; run.age += dt * 1000; run.comboT -= dt; run.cine -= dt;
+    const all = party(), host = all.reduce(older);
+    const wasHost = run.host; run.host = host === all[0];
+    if (!run.host) {
+      if (host.c.seed !== run.seed) { setSeed(host.c.seed); run.floor = host.c.floor; nextFloor(); }
+      else if (host.c.floor !== run.floor) { run.floor = host.c.floor; nextFloor(); }
+      run.phase = host.c.ph ?? 'play';
+      mirror(host);
+    } else {
+      if (!wasHost) {                                             // take over cleanly: drop half-finished attacks
+        toast('You are running the dungeon now');
+        for (const m of run.mobs) { m.path = []; m.think = 0; m.rest = 1; m.kx = m.kz = m.wind = m.charging = 0; }
+        const b = run.boss;
+        if (b) { Object.assign(b, { cool: 1.5, move: null, wind: 0, casting: 0, breathing: 0, charging: 0, air: 0, fist: null, net: null }); b.y = 0; b.queue ??= []; }
+      }
+      for (const q of all.slice(1)) {                               // apply the hits guests report
+        let done = run.done.get(q.peer) ?? 0;
+        for (const r of rows(q.c.hit, 7, 16).sort((a, b) => a[0] - b[0])) {
+          const [n, id, dmg, dx, dz, knock, stun] = r;
+          if (!nums(r) || n <= done || dmg < 0 || dmg > 2000) continue;
+          done = n; applyHit(id, dmg, dx, dz, knock, stun, q.peer);
+        }
+        run.done.set(q.peer, done);
+      }
+    }
+    if (run.phase === 'play' && run.portal && run.portal.open >= 1 && run.host && all.some(q => q.alive && Math.hypot(q.x - run.portal.x, q.z - run.portal.z) < 1.3)) { run.phase = 'relic'; run.wait = 25; }
+    if (run.phase === 'relic') {
+      if (!run.choosing && run.picked !== run.floor) { flash('#bff6ff'); tone(200, 1600, .5, 'sine', .18); chooseRelic(); }
+      if (run.host) { run.wait -= dt; if (run.picked === run.floor && (all.every(q => q.picked === run.floor) || run.wait <= 0) || run.wait <= -1) { run.floor++; nextFloor(); } }
+    }
     for (let k = timers.length - 1; k >= 0; k--) if ((timers[k].t -= dt) <= 0) timers.splice(k, 1)[0].f();
     if (has('regen') && me.dead <= 0) me.hp = Math.min(100, me.hp + dt * 1.6 * has('regen'));
     for (let k = run.mobs.length - 1; k >= 0; k--) {
       const m = run.mobs[k];
-      if (run.cine > 0 && !m.dead) { m.rig.pose(m, run.time); continue; }
-      if (!stepMob(m, dt, run.time)) { removeMob(m); run.mobs.splice(k, 1); }
+      if ((run.cine > 0 || run.phase !== 'play') && !m.dead) { m.rig.pose(m, run.time); continue; }
+      if (!(run.host ? stepMob : mirrorMob)(m, dt, run.time)) { removeMob(m); run.mobs.splice(k, 1); }
     }
+    if (run.phase !== 'play') clearDangers();
     stepBoss(dt, run.time); stepWarnings(dt); stepBolts(dt);
+    for (const list of [run.blasts, run.shotsSent, run.killed]) while (list.length && run.time - list[0].born > 2) list.shift();
+    if (run.lives <= 0 && me.dead > 0) { const friend = all.find(q => q.alive); if (friend) { me.x = friend.x; me.z = friend.z; me.y = friend.y ?? 0; } }
+    if (!run.over && all.every(q => q.lives <= 0)) { run.over = true; api.ending(false, summary()); }
     const left = run.mobs.filter(m => !m.dead).length;
-    if (!run.over && !run.boss && !run.portal && run.floor % 3 !== 0 && left <= 2) openPortal();
-    if (run.floor % 3 === 0 && !run.boss && !run.portal && !run.over && run.cine <= 0) openPortal();
+    if (run.host && !run.over && !run.boss && !run.portal && run.cine <= 0 && (run.floor % 3 === 0 || left <= 2)) openPortal();
     const p = run.portal;
     if (p) {
       p.open = Math.min(1, p.open + dt * 1.5);
       p.g.scale.setScalar(outBack(p.open));
       p.rings.forEach((r, k) => { r.rotation.y = run.time * (2 + k); r.rotation.x = Math.sin(run.time * 1.4 + k) * .6; });
       if (Math.random() < dt * 25) emit(p.x + rand(-1, 1), 0, p.z + rand(-1, 1), ['#7ef9ff', '#b06bff', '#fff'], { n: 1, speed: .2, up: 3, g: -1, life: 1 });
-      if (p.open >= 1 && me.dead <= 0 && Math.hypot(me.x - p.x, me.z - p.z) < 1.1) { flash('#bff6ff'); tone(200, 1600, .5, 'sine', .18); scene.remove(p.g); run.portal = null; chooseRelic(); }
     }
     // HUD
     const goal = run.boss ? 'Defeat the boss' : p ? 'Find the portal' : `Monsters left: ${Math.max(0, left - 2)}`;
@@ -793,5 +998,5 @@ export function createCrawl(api) {
     return true;
   }
   const lock = () => run.boss && !run.boss.dead && run.boss.intro <= .5 ? run.boss : null;
-  return { cameraShot, lock, run, start, stop, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, openPortal, loadFloor, BOSSES: Object.keys(BOSSES) };
+  return { cameraShot, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, openPortal, loadFloor, BOSSES: Object.keys(BOSSES) };
 }

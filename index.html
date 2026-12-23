@@ -168,6 +168,7 @@ claude-share{display:flex;justify-content:center;margin-top:8px}
 #results{z-index:4;background:none}
 #results .card{pointer-events:auto}
 .rank{display:flex;align-items:center;gap:10px;background:rgba(10,7,18,.65);border-left:6px solid var(--c);border-radius:10px;padding:6px 10px;margin-top:6px;text-align:left}
+.rank span{font-size:12px;color:var(--mute)}
 .rank b{flex:1;font:400 18px var(--display);color:var(--c)}
 .rank:first-of-type{background:linear-gradient(90deg,rgba(255,200,61,.28),rgba(10,7,18,.65))}
 
@@ -261,8 +262,9 @@ body.menu :is(#emotes,#me,#top,#corner,#stick,#knob,#buttons,#toast,#callout),bo
 <div id="crawlTop" class="hud"><div id="crawlFloor"></div><div id="crawlStats"></div><div class="xp"><i id="xpFill"></i></div><div id="crawlGoal"></div></div>
 <div id="bossBar" class="hud" hidden><div id="bossName"></div><div class="track"><i id="bossFill"></i></div></div>
 <div id="arrow" class="hud" hidden>▲</div>
+<div id="lobby" class="veil" hidden><div class="card"><h2>Dungeon party</h2><div id="lobbyList"></div><p class="fine" id="lobbyHint"></p><button class="big" id="lobbyStart" type="button">Start alone</button><button class="row" id="lobbyBack" type="button" style="margin-top:12px">Back</button></div></div>
 <div id="relics" class="veil" hidden><div class="card"><h2 id="relicTitle"></h2><p class="fine">Choose a relic to keep for the rest of this run.</p><div id="relicList"></div></div></div>
-<div id="ending" class="veil" hidden><div class="card"><h1 id="endTitle"></h1><p class="fine" id="endText"></p><button class="big" id="endAgain" type="button">New run</button><button class="row" id="endLeave" type="button" style="margin-top:8px">Main menu</button></div></div>
+<div id="ending" class="veil" hidden><div class="card"><h1 id="endTitle"></h1><p class="fine" id="endText"></p><button class="big" id="endAgain" type="button">Back to the lobby</button><button class="row" id="endLeave" type="button" style="margin-top:8px">Main menu</button></div></div>
 
 <div id="menu" class="veil">
   <div class="card">
@@ -276,7 +278,7 @@ body.menu :is(#emotes,#me,#top,#corner,#stick,#knob,#buttons,#toast,#callout),bo
     <div class="pane" id="paneMap" hidden><div id="maps" role="group" aria-label="Map"></div></div>
     <div class="go"><button id="play" class="big" type="button">Play</button>
     <button id="practice" class="row" type="button">Practice with bots</button></div>
-    <button id="crawlButton" class="big crawlgo" type="button">Dungeon crawl (solo)</button>
+    <button id="crawlButton" class="big crawlgo" type="button">Dungeon crawl</button>
     <p class="fine" id="menuRoom">Checking who else is here</p>
     <claude-share></claude-share>
     <p id="err"></p>
@@ -1516,7 +1518,7 @@ function stepZones(dt) {
       emit(z.x + Math.sin(a) * d, z.y + 0.4 + Math.random() * 1.6, z.z + Math.cos(a) * d, ['#b06bff', '#ff5ef0', '#fff'], { n: 3, speed: 0, up: 0, g: 0, life: 0.45, size: 0.14 });
       for (const q of parts.slice(n0)) { q.vx = (z.x - q.x) * 2.2; q.vz = (z.z - q.z) * 2.2; q.vy = (z.y + 1 - q.y) * 2.2; }
       const mx = z.x - me.x, mz = z.z - me.z, md = Math.hypot(mx, mz);
-      if (!mine(z) && started && me.dead <= 0 && me.dodgeT <= 0 && md < 5 && md > 0.3) move(mx / md * 4.2 * dt, mz / md * 4.2 * dt);
+      if (!mine(z) && mode !== 'crawl' && started && me.dead <= 0 && me.dodgeT <= 0 && md < 5 && md > 0.3) move(mx / md * 4.2 * dt, mz / md * 4.2 * dt);
       shake = Math.max(shake, 0.03);
       if (z.t >= z.life) {
         boom(z.x, z.y + 0.6, z.z); ring(z.x, z.y, z.z, '#b06bff', 5, 0.6); flash('#b06bff'); done = true;
@@ -1544,6 +1546,7 @@ function flash(color) { const el = $('flash'); el.style.transition = 'none'; el.
 const OOPS = ['zap', 'shrink', 'bubble', 'flat', 'warp', 'heal'];
 function freeBubble() { me.bubble = 0; me.immune = RULES.immune; emit(me.x, me.y + 0.8, me.z, ['#8ff3ff', '#fff'], { n: 30, speed: 5 }); }
 function hurt(from, id, w, wid, dx, dz) {
+  if (mode === 'crawl' && from !== 'mob') return false;       // your party cannot hurt you
   if (!started || show || me.dead > 0 || me.dodgeT > 0 || overNow()) return false;
   const ack = () => { myHits.push({ from, id, born: performance.now() }); if (myHits.length > 12) myHits.shift(); };
   if (me.shieldT > 0) { ack(); return true; }
@@ -1611,10 +1614,10 @@ const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= l
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const idOk = v => typeof v === 'string' && /^[a-z0-9]{1,12}$/.test(v);
 const peerOk = v => typeof v === 'string' && v.length <= 40;
-const LIM = (N * T) / 2;
+const LIM = 32;                          // half the width of the largest map (the 41-cell dungeon)
 function readState(p) {
   const q = p?.s;
-  if (p.v !== 7 || !Array.isArray(q) || q.length !== 20) return null;
+  if (p.v !== 8 || !Array.isArray(q) || q.length !== 20) return null;
   const [x, y, z, face, flags, atk, w, hp, color, coins, hat, mug, cape, skin, back, pet, emote, bites, lava, rolls] = q;
   if (!(int(skin, 0, SKINS.length - 1) && int(back, 0, BACKS.length - 1) && int(pet, 0, PETS.length - 1))) return null;
   if (!(int(emote, 0, 4) && int(bites, 0, 999) && int(lava, 0, 999) && int(rolls, 0, 9999))) return null;
@@ -1647,6 +1650,8 @@ function receive(o, p, now) {
     o.t = p.t;
   }
   if (num(p.j, 0, 1e9)) o.age = p.j;
+  const c = p.c;
+  o.c = c && typeof c === 'object' && c.st === 'run' && num(c.a, -1e5, 1e10) && int(c.seed, 1, 1e7) && int(c.floor, 1, 99) && int(c.lv, -1, 20) && int(c.pk, 0, 99) && int(c.boom, 0, 20) ? c : null;
   o.request = p.q && typeof p.q === 'object' ? p.q : null;
   o.drop = Array.isArray(p.dr) ? p.dr : null;
   o.round = int(p.r, 0, 1e6) ? p.r : 0;
@@ -1717,8 +1722,9 @@ function netUpdate(dt, now) {
   for (const [peer, o] of remotes) {
     if (!o.bot && !here.has(peer)) { o.goblin.remove(); o.tag.remove(); remotes.delete(peer); continue; }
     const st = o.state;
-    o.visible = !!st && now - o.at < NET.silentMs;
+    o.visible = !!st && now - o.at < NET.silentMs && (mode === 'crawl') === !!o.c;
     o.tag.hidden = !o.visible || !!(st.flags & (FLAG.dead | FLAG.ghost));
+    if (!o.visible) o.goblin.root.visible = o.goblin.shadow.visible = false;
     if (!o.visible) { o.pending.length = 0; o.goblin.root.visible = o.goblin.shadow.visible = false; continue; }
     if (o.bot) {
       for (let i = o.pending.length - 1; i >= 0; i--) if (now >= o.pending[i].hitAt) {
@@ -2062,18 +2068,25 @@ function myFlags() {
 function send() {
   if (!room) return;
   const now = performance.now();
-  if (!started || mode === 'crawl') return void room.presence({ v: 7, s: null, g: null }).catch(() => {});
+  const name = $('nick').value.trim().slice(0, 12);
+  if (!started) return void room.presence({ v: 8, s: null, g: null, n: name, col: me.color, c: lobby ? { st: 'lobby', a: Math.round(now - lobby.since) } : null }).catch(() => {});
   const echo = {};
   for (const o of remotes.values()) if (o.t !== null) echo[o.peer] = [o.t, Math.round(now - o.at)];
-  room.presence({
-    v: 7, n: $('nick').value.trim().slice(0, 12), t: Math.round(now), j: Math.round(now - joinedAt), e: echo, r: G.r,
+  const crawling = mode === 'crawl';
+  const state = {
+    v: 8, c: crawling ? crawl.pack() : null, n: $('nick').value.trim().slice(0, 12), t: Math.round(now), j: Math.round(now - joinedAt), e: echo, r: G.r,
     s: [r2(me.x), r2(me.y), r2(me.z), r2(angleDiff(me.face, 0)), myFlags(), r2(me.attackT), weaponId(), Math.round(me.hp), me.color, me.coins, ...look, me.emoteT > 0 ? me.emote : 0, stats.bites, stats.lava, stats.rolls],
     a: myAttacks.filter(a => now - a.born < NET.keepMs).map(a => [a.id, a.w, r2(a.x), r2(a.y), r2(a.z), r2(a.dx), r2(a.dz), Math.round(now - a.born), r2(a.extra)]),
     h: myHits.filter(h => now - h.born < NET.keepMs).map(h => [h.from, h.id]),
     d: myDeaths, k: myKo, dr: myDrop && now - myDrop[5] < 3000 ? myDrop.slice(0, 5) : null,
     q: request ? (request.c ? { c: request.c } : { i: request.i }) : null,
-    g: amHost ? { r: G.r, m: G.m, intro: Math.round(G.intro), left: Math.round(G.left), over: Math.round(G.over), legend: Math.round(Math.max(0, G.legend)), c: G.c, i: G.i, win: G.win } : null
-  }).catch(() => {});
+    g: (crawling ? crawl.isHost() : amHost) ? { r: G.r, m: G.m, intro: Math.round(G.intro), left: Math.round(G.left), over: Math.round(G.over), legend: Math.round(Math.max(0, G.legend)), c: G.c, i: G.i, win: G.win } : null
+  };
+  if (crawling) {                          // the room carries at most 4 KiB: drop the least vital first
+    const c = state.c, trim = [() => c.bo?.splice(0, Math.ceil(c.bo.length / 2)), () => state.a.splice(0, Math.ceil(state.a.length / 2)), () => c.bo?.splice(0), () => c.w?.splice(0, Math.ceil(c.w.length / 2)), () => c.m?.splice(16), () => state.g?.i.splice(8), () => c.m?.splice(10)];
+    for (let i = 0; i < trim.length && JSON.stringify(state).length > 3900; i++) trim[i]();
+  }
+  room.presence(state).catch(() => {});
 }
 setInterval(send, NET.sendMs);
 setInterval(() => {
@@ -2333,18 +2346,28 @@ function g_restore() { scene.background = sky; sky.set(theme.sky); }
 const sky = new THREE.Color();
 
 /* ---------- dungeon crawl: glue between the engine and crawl.js ---------- */
-function soloLoot() {                    // on your own, you are your own referee for chests and pickups
-  if (G.i.some(i => i[4] && got.has(i[0]))) G.i = G.i.filter(i => !(i[4] && got.has(i[0])));
-  if (!request) return;
-  if (request.c) {
-    const [k, gen] = request.c, c = G.c[k];
-    if (c[1] === 0 && c[2] === gen) {
-      c[1] = 1; c[3] = myPeer; c[4] = Math.random() < 0.08 ? 1 : 0;
-      const floor = crawl.run.floor;
-      scatter(CHESTS[k].x, CHESTS[k].z, [lootWeapon(floor + c[0] * 2), Math.random() < 0.6 ? 40 : [41, 42, 44][Math.random() * 3 | 0], 43, 43]);
+const taken = new Map();
+function partyLoot(now) {                  // whoever runs the dungeon also referees chests and pickups
+  if (!crawl.isHost()) {
+    const host = [...remotes.values()].find(o => o.visible && o.c && o.g), g = host && readG(host.g);
+    if (g && host.g !== hostOnly.seen) { hostOnly.seen = host.g; G = structuredClone(g); }
+    return;
+  }
+  const askers = [{ peer: myPeer, q: request, x: me.x, z: me.z }];
+  for (const o of remotes.values()) if (o.visible) askers.push({ peer: o.peer, q: o.request, x: o.state.x, z: o.state.z });
+  for (const a of askers) {
+    const q = a.q;
+    if (q && Array.isArray(q.c) && int(q.c[0], 0, 5)) {
+      const k = q.c[0], c = G.c[k];
+      if (c[1] === 0 && c[2] === q.c[1] && Math.hypot(CHESTS[k].x - a.x, CHESTS[k].z - a.z) < 2.8) {
+        c[1] = 1; c[3] = a.peer; c[4] = Math.random() < 0.08 ? 1 : 0;
+        const floor = crawl.run.floor, party = askers.length;
+        scatter(CHESTS[k].x, CHESTS[k].z, [lootWeapon(floor + c[0] * 2), ...(party > 1 ? [lootWeapon(floor + c[0])] : []), Math.random() < 0.6 ? 40 : [41, 42, 44][Math.random() * 3 | 0], 43, 43]);
+      }
     }
-    request = null;
-  } else { const item = G.i.find(i => i[0] === request.i); if (item && !item[4]) item[4] = myPeer; else request = null; }
+    if (q && idOk(q.i)) { const item = G.i.find(i => i[0] === q.i); if (item && !item[4] && Math.hypot(item[2] - a.x, item[3] - a.z) < 2.6) { item[4] = a.peer; taken.set(item[0], now); } }
+  }
+  G.i = G.i.filter(i => !i[4] || now - (taken.get(i[0]) ?? 0) < 1500);
 }
 function lootWeapon(floor) {             // deeper floors roll rarer weapons
   const rank = Math.max(1, Math.min(5, Math.floor(floor * 0.45 + Math.random() * 2.2)));
@@ -2363,6 +2386,9 @@ const crawlApi = {
   drop: (x, z, kinds) => scatter(x, z, kinds),
   banner: (title, sub, color) => { banner(title, sub, color); $('banner').classList.add('low'); clearTimeout(crawlApi.timer); crawlApi.timer = setTimeout(() => { $('banner').classList.remove('low'); if (!show) $('banner').hidden = true; }, 2600); },
   loadLevel: (def, size) => { N = size; dropEverything(); buildLevel(-1, def); CHESTS.forEach((c, k) => { const [i, j] = def.chests[k]; Object.assign(c, { x: toWorld(i), z: toWorld(j), y: heightAt(toWorld(i), toWorld(j)) }); }); resetChestViews(); },
+  mates: () => [...remotes.values()].filter(o => o.visible && o.c).map(o => ({ peer: o.peer, age: o.c.a, x: o.state.x, y: o.state.y, z: o.state.z, alive: !(o.state.flags & (FLAG.dead | FLAG.ghost)), lives: o.c.lv, picked: o.c.pk, c: o.c })),
+  myPeer: () => myPeer, boomsOf: peer => peer === myPeer ? crawl.has('boom') : remotes.get(peer)?.c?.boom ?? 0,
+  closeOffer: () => $('relics').hidden = true,
   setChests: n => { G = { r: G.r + 1, m: G.m, intro: 0, left: RULES.round, over: 0, legend: RULES.legendEvery, c: CHESTS.map((c, k) => [Math.random() < 0.3 ? 1 : 0, k < n ? 0 : 1, 0, '', 0]), i: [], win: '' }; },
   place: ([i, j], [ei, ej]) => { me.x = toWorld(i); me.z = toWorld(j); me.y = heightAt(me.x, me.z); me.shieldT = 3; yawGoal = camYaw = Math.atan2(i - ei, j - ej); me.face = angleDiff(camYaw + Math.PI, 0); updateCamera(0, true); },
   offer: (title, options, done) => {
@@ -2377,14 +2403,59 @@ const crawlApi = {
   },
   ending: (won, text) => { $('endTitle').textContent = won ? 'The dungeon is yours!' : 'Your run is over'; $('endText').textContent = text; $('ending').hidden = false; music('menu'); }
 };
-function enterCrawl() {
+function enterCrawl(join) {
   if (!crawl) return toast('The dungeon could not load. Reload the page.');
-  unlockAudio(); removeBots();
-  for (const [k, o] of remotes) { o.goblin.remove(); o.tag.remove(); remotes.delete(k); }
+  unlockAudio(); removeBots(); closeLobby(); taken.clear(); hostOnly.seen = null;
   brawlG ??= G; mode = 'crawl'; started = true; show = null; $('menu').hidden = true; $('ending').hidden = true; $('results').hidden = true; document.activeElement?.blur();
   document.body.classList.add('crawl');
   me.slots = [{ w: 0 }, null]; me.cur = 0; me.coins = 0; got.clear();
-  crawl.start(); send();
+  crawl.start(join); send();
+}
+/* ---------- the lobby: gather your party before going down ---------- */
+let lobby = null;                          // { since, timer } while the lobby is open
+function lobbyMates() {
+  const list = [];
+  for (const q of room?.peers() ?? []) {
+    const p = q.presence;
+    if (q.sameTab || q.kind !== 'viewer' || p?.v !== 8 || !p.c || (p.c.st !== 'lobby' && p.c.st !== 'run') || !num(p.c.a, -1e5, 1e10)) continue;
+    list.push({ peer: q.peer, name: typeof p.n === 'string' && p.n.trim() ? p.n.trim().slice(0, 12) : 'Goblin', color: int(p.col ?? p.s?.[8], 0, COLORS.length - 1) ? p.col ?? p.s[8] : 0, c: p.c });
+  }
+  return list;
+}
+function openLobby() {
+  if (!crawl) return toast('The dungeon could not load. Reload the page.');
+  unlockAudio();
+  lobby = { since: performance.now(), shown: '' };
+  lobby.timer = setInterval(refreshLobby, 200);
+  $('menu').hidden = true; $('lobby').hidden = false; send(); refreshLobby();
+}
+function closeLobby() {
+  if (lobby) clearInterval(lobby.timer);
+  lobby = null; $('lobby').hidden = true;
+}
+function refreshLobby() {
+  if (!lobby) return;
+  const mates = lobbyMates(), mine = performance.now() - lobby.since;
+  const waiting = mates.filter(m => m.c.st === 'lobby'), inside = mates.filter(m => m.c.st === 'run' && int(m.c.seed, 1, 1e7) && int(m.c.floor, 1, 99));
+  const running = inside.sort((a, b) => b.c.a - a.c.a)[0];
+  if (running && running.c.a + 700 < mine) return enterCrawl(running.c);      // the party set off while you were waiting here
+  const leader = !running && waiting.every(m => mine > m.c.a + 300 || (Math.abs(mine - m.c.a) <= 300 && myPeer < m.peer));
+  const rows = [{ name: ($('nick').value.trim() || 'You') + ' (you)', color: me.color, note: leader ? 'Leader' : 'Ready' },
+    ...mates.map(m => ({ name: m.name, color: m.color, note: m.c.st === 'run' ? 'Floor ' + m.c.floor : 'Ready' }))];
+  const shown = JSON.stringify([rows, leader, !!running, !!room]);
+  if (shown === lobby.shown) return;
+  lobby.shown = shown;
+  $('lobbyList').replaceChildren(...rows.map(row => {
+    const el = document.createElement('div'), name = document.createElement('b'), note = document.createElement('span');
+    el.className = 'rank'; el.style.setProperty('--c', COLORS[row.color]); name.textContent = row.name; note.textContent = row.note; el.append(name, note); return el;
+  }));
+  $('lobbyHint').textContent = !room ? 'Multiplayer is not available here, so this will be a solo run.'
+    : running ? `A run is under way on floor ${running.c.floor}.`
+      : mates.length ? (leader ? 'Press Start when everyone is in.' : 'Waiting for the leader to start.')
+        : 'Ask your brother to tap Dungeon crawl on his device. Or start alone.';
+  $('lobbyStart').hidden = !leader && !running;
+  $('lobbyStart').textContent = running ? 'Join the run' : mates.length ? `Start with ${mates.length + 1} goblins` : 'Start alone';
+  $('lobbyStart').onclick = () => enterCrawl(running?.c);
 }
 function leaveCrawl() {
   if (mode !== 'crawl') return;
@@ -2406,7 +2477,7 @@ function update(dt) {
   if (attackHeld && weaponId() === 0 && me.cool <= 0 && me.bubble <= 0) attack();      // hold to keep swinging
   for (const t of ['dodgeCd', 'cool', 'shieldT', 'boots', 'shrunk', 'immune', 'flat', 'giant', 'frozen', 'ghost', 'emoteT']) me[t] = Math.max(0, me[t] - dt);
   me.flashT -= dt;
-  if (mode === 'crawl') { soloLoot(); crawl.update(dt); }
+  if (mode === 'crawl') { netUpdate(dt, now); partyLoot(now); crawl.update(dt); music(crawl.run.boss ? 'boss' : 'crawl'); }
   else { netUpdate(dt, now); if (started) hostStep(dt, now); syncMap(); stepIntro(dt); music(started ? 'fight' : 'menu'); }
   stepZones(dt); ambience(dt);
   if (me.dead > 0 && (me.dead -= dt) <= 0) respawn();
@@ -2903,8 +2974,13 @@ addEventListener('pointerdown', () => { if (started) unlockAudio(); });
 if (started) start();
 
 try { crawl = (await import('./crawl.js')).createCrawl(crawlApi); } catch (e) { console.warn('crawl', e); }
-$('crawlButton').onclick = enterCrawl;
-$('endAgain').onclick = () => { $('ending').hidden = true; crawl.stop(); enterCrawl(); };
+$('crawlButton').onclick = openLobby;
+$('lobbyBack').onclick = () => { closeLobby(); $('menu').hidden = false; send(); };
+setInterval(() => {                        // show on the menu when someone is waiting downstairs
+  const n = started || lobby ? 0 : lobbyMates().length;
+  $('crawlButton').textContent = n ? `Dungeon crawl (${n} waiting)` : 'Dungeon crawl';
+}, 700);
+$('endAgain').onclick = () => { leaveCrawl(); $('menu').hidden = true; openLobby(); };
 $('endLeave').onclick = leaveCrawl;
 const musicLabel = () => $('musicButton').textContent = 'Music: ' + (musicOn ? 'on' : 'off');
 $('musicButton').onclick = () => { musicOn = !musicOn; musicLabel(); try { localStorage.setItem('lg-music', musicOn ? 'on' : 'off'); } catch {} };
@@ -2926,7 +3002,7 @@ addEventListener('pointerdown', unlockAudio);
   room.onPeers(show, offline);
   room.onConnection(show, offline);
 })();
-window.__lootGoblins = { crawl: () => crawl, mode: () => mode, enterCrawl, leaveCrawl, rarity: RARITY, cam, emote, bots: () => botList(), icons: ICONS, show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, hurt, scores, setYaw: v => camYaw = yawGoal = v };
+window.__lootGoblins = { openLobby, crawl: () => crawl, mode: () => mode, enterCrawl, leaveCrawl, rarity: RARITY, cam, emote, bots: () => botList(), icons: ICONS, show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, hurt, scores, setYaw: v => camYaw = yawGoal = v };
 </script>
 </body>
 </html>
