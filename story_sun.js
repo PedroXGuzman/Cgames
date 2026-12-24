@@ -14,9 +14,12 @@ const hook = (b, g) => {
   for (const s of [-1, 1]) g(s * .45, 3.65, .63, .3, .16, .04, '#fff2a8');
   b(0, 2.1, 0, .1, 2.4, .1, '#c8a870', 'cloth'); b(0, .95, 0, .5, .14, .14, '#c8ccd8', 'metal'); b(.24, .72, 0, .14, .5, .14, '#c8ccd8', 'metal'); b(.08, .5, 0, .4, .14, .14, '#c8ccd8', 'metal');
 };
-const jar = (b, g) => {
+const cage = (b, g) => {
   b(0, .1, 0, 1.7, .2, 1.7, '#6a4228', 'wood'); b(0, 2, 0, 1.5, .18, 1.5, '#c8ccd8', 'metal'); b(0, 2.2, 0, .7, .24, .7, '#8a5a3a', 'wood');
   for (const x of [-.72, .72]) for (const z of [-.72, .72]) b(x, 1.05, z, .08, 1.8, .08, '#bfe8ff', 'metal');
+};
+const jar = (b, g) => {
+  cage(b, g);
   g(0, 1.05, 0, .8, .8, .8, '#ffd23d', 'plain', 0, .785); g(0, 1.05, 0, .95, .5, .5, '#ffb02a', 'plain', .785);
 };
 const flower = up => (b, g) => {
@@ -65,6 +68,25 @@ const baron = {
   }
 };
 
+// the sun itself, small enough for a jar: a face that floats
+const sunny = {
+  name: 'The Sun', vo: [520, 8, 'sine'], ink: '#ffd23d', size: 1, tall: .1,
+  rig: {
+    glow: [[0, .46, 0, .78, .78, .44, '#ffd23d'], [0, .96, 0, .2, .2, .14, '#ffb02a', 'plain', 0, 0, .785], [0, -.04, 0, .2, .2, .14, '#ffb02a', 'plain', 0, 0, .785], [-.5, .46, 0, .2, .2, .14, '#ffb02a', 'plain', 0, 0, .785], [.5, .46, 0, .2, .2, .14, '#ffb02a', 'plain', 0, 0, .785], [-.37, .83, 0, .14, .14, .1, '#ffe680'], [.37, .83, 0, .14, .14, .1, '#ffe680'], [-.37, .09, 0, .14, .14, .1, '#ffe680'], [.37, .09, 0, .14, .14, .1, '#ffe680'], [-.14, .57, .23, .12, .17, .03, '#7a3a10'], [.14, .57, .23, .12, .17, .03, '#7a3a10'], [-.26, .42, .228, .12, .06, .02, '#ff8a4a'], [.26, .42, .228, .12, .06, .02, '#ff8a4a'], [0, .3, .23, .24, .06, .02, '#7a3a10']]
+  }
+};
+
+/* ---------- the landlord's attic ---------- */
+function attic(b, g) {
+  b(0, 3.2, -4.6, 14, 6.4, .5, '#4a3050', 'wood'); for (const x of [-6, -2, 2, 6]) b(x, 3.2, -4.3, .4, 6.4, .3, '#3a2438', 'wood');
+  b(0, 5.2, -3.2, 14, .4, .4, '#3a2438', 'wood');
+  g(0, 3.4, -4.3, 2.4, 2, .04, '#101040'); for (const [x, y] of [[-.7, 3.9], [.5, 3.1], [.8, 4], [-.3, 2.8]]) g(x, y, -4.25, .09, .09, .02, '#fff6d0');
+  b(0, 3.4, -4.22, .12, 2.1, .06, '#8a6a4a', 'wood'); b(0, 3.4, -4.22, 2.5, .12, .06, '#8a6a4a', 'wood');
+  for (const [x, z, h] of [[-4.6, -2.8, 1.4], [-3.6, -3.4, .9], [4.4, -3, 1.8]]) { b(x, h / 2, z, 1.1, h, 1.1, '#7a5030', 'wood'); b(x, h + .06, z, .7, .12, .5, '#f4ecd8', 'cloth'); }
+  for (const [x, z] of [[-3.2, -1], [3.4, -1.2]]) { b(x, .7, z, .12, 1.4, .12, '#3a3048', 'metal'); g(x, 1.55, z, .26, .36, .26, '#ffc860'); }
+  b(0, .02, -.4, 5.6, .03, 3.8, '#3a1c5a', 'cloth');
+}
+
 /* ---------- camp: the sky warms with every piece brought home ---------- */
 const SKIES = [['#08081e', '#241c48'], ['#120e38', '#4a2c66'], ['#22164e', '#7a3e6e'], ['#32226a', '#b8586a'], ['#46429a', '#f08c60'], ['#4a98ee', '#ffd8a8']];
 const camp = {
@@ -100,12 +122,13 @@ export default {
       goblin: { skin: '#9ad06a', coat: '#2a6a8a', hat: [[0, .31, 0, .68, .15, .6, '#4a3a5a', 'cloth'], [0, .46, 0, .3, .2, .3, '#3a3048', 'metal'], [0, .46, .17, .2, .14, .04, '#ffd23d'], [0, .62, 0, .4, .08, .4, '#3a3048', 'metal']], body: [[.34, -.04, .22, .18, .24, .18, '#ffc860'], [.34, .11, .22, .22, .05, .22, '#3a3048', 'metal']] }
     },
     reg: rooster,
-    baron,
+    baron, sunny,
     posy: { resident: 'sky_farm' }, tendril: { resident: 'sky_stalk' }, gail: { resident: 'sky_works' }, prudence: { resident: 'sky_spire' }
   },
-  props: { sun, shard, hook, jar, notice, droop: flower(false), bloom: flower(true) },
+  props: { sun, shard, hook, jar, cage, notice, droop: flower(false), bloom: flower(true) },
   sets: {
-    valley: { sky: ['#3a2a78', '#ff9a5a'], ground: '#3a5e4c', light: { hemi: ['#d8c0f0', '#4a3a50', 1.9], sun: ['#ffd8a8', 1.3] }, build: valley }
+    valley: { sky: ['#3a2a78', '#ff9a5a'], ground: '#3a5e4c', light: { hemi: ['#d8c0f0', '#4a3a50', 1.9], sun: ['#ffd8a8', 1.3] }, build: valley },
+    attic: { sky: ['#0a0820', '#1c1640'], ground: '#4a3228', light: { hemi: ['#b8a8e8', '#3a2030', 1.8], sun: ['#ffd8a0', 1] }, build: attic }
   },
   camp,
   say: { 'Have your rain': 'Have your sun', 'No rent, no rain': 'No rent, no sun', 'No rain, no soup': 'No rent, no sun', 'I shall bring rain': 'I shall return the sun', 'Gran hauls you home. Have some stew and try again': 'Tilly hauls you home. Catch your breath and try again' },
@@ -130,7 +153,7 @@ export default {
     {
       id: 'farm', map: 'sky_farm', name: 'The Dark Farm', reason: 'Something bright fell near the dry well.', host: 'posy', beside: ['droop', 'bloom'], boss: false,
       arrive: {
-        things: { flower: { is: 'droop', at: [1.85, -.45] } },
+        things: { flower: { is: 'droop', at: [2.1, .35] } },
         shots: [
           { dur: 2.8, card: { small: 'SUNBEAM ONE', big: 'THE DARK FARM', sub: 'Where the first piece fell' }, cam: 'wide', sfx: 'chime' },
           { who: 'host', line: 'My sunflowers have been asleep since Tuesday.', dur: 3.4, do: [[0, 'mood', 'host', 'sad'], [1, 'face', 'host', 'flower']] },
@@ -139,7 +162,7 @@ export default {
         ]
       },
       payoff: {
-        things: { flower: { is: 'droop', at: [1.85, -.45] }, up: { is: 'bloom', at: [1.85, -.45], hidden: true, scale: .2 }, shard: { is: 'shard', at: [-.2, 1.4, -.9], hidden: true, scale: .2 } },
+        things: { flower: { is: 'droop', at: [2.1, .35] }, up: { is: 'bloom', at: [2.1, .35], hidden: true, scale: .2 }, shard: { is: 'shard', at: [.9, 1.5, .1], hidden: true, scale: .2 } },
         shots: [
           { who: 'host', line: 'A piece of SUN! Warm as a bun.', dur: 3.6, cam: 'wide', do: [[0, 'show', 'shard'], [0, 'grow', 'shard', 1, .5], [0, 'spin', 'shard', 2], [.6, 'hide', 'flower'], [.6, 'grow', 'up', 1.3, .7], [.6, 'sfx', 'mend'], [.6, 'burst', 'up', ['#ffd23d', '#fff6e0'], 50], [1, 'mood', 'host', 'cheer'], [1, 'mood', 'team', 'cheer']] },
           { who: 'sidekick', line: 'Cock-a-doo... doo... Hm. Only half.', dur: 3.2, do: [[0, 'mood', 'team', 'idle'], [0, 'mood', 'host', 'idle'], [0, 'mood', 'sidekick', 'think']] }
@@ -186,12 +209,23 @@ export default {
       intro: { actors: { sidekick: [.8, 0], team: [-1.2, -.4] }, shots: [{ who: 'sidekick', line: 'Excuse me! That baton is a CRANE LEVER!', dur: 3, do: [[0, 'mood', 'sidekick', 'angry'], [0, 'mood', 'team', 'ready']] }] },
       payoff: [
         { who: 'host', line: 'My crane! And a sunbeam, in my lunch box.', dur: 3.6, cam: 'wide', do: [[0, 'mood', 'host', 'cheer'], [0, 'burst', 'host', ['#ffd23d', '#8ae8ff'], 60], [0, 'sfx', 'mend']] },
-        { who: 'host', line: 'Funny thing. The sun never wriggled. Not once.', dur: 3.8, do: [[0, 'mood', 'host', 'think']] }
+        { who: 'host', line: 'Funny thing. The sun never wriggled. Not once.', dur: 3.8, do: [[0, 'mood', 'host', 'think']] },
+        { who: 'sidekick', line: 'If somebody grabbed ME, I would wriggle.', dur: 3.4, do: [[0, 'mood', 'host', 'idle'], [0, 'mood', 'sidekick', 'think']] },
+        { who: 'host', line: 'Unless it wanted to go. Go and read that lease.', dur: 3.6, do: [[0, 'mood', 'host', 'point'], [1.5, 'pop', 'team', '?']] }
       ],
-      after: [
-        { who: 'sidekick', line: 'If somebody grabbed ME, I would wriggle.', dur: 3.4, do: [[0, 'mood', 'sidekick', 'think']] },
-        { who: 'guide', line: 'Unless it wanted to go. Let us read that lease.', dur: 3.8, do: [[0, 'mood', 'guide', 'think'], [1.5, 'pop', 'team', '?']] }
-      ]
+      after: {
+        on: 'attic',
+        actors: { baron: [1.3, 0], sunny: [-1.1, 0] },
+        things: { glass: { is: 'cage', at: [-1.1, 0] } },
+        shots: [
+          { dur: 3, card: { small: 'MEANWHILE', big: 'THE LANDLORD\'S ATTIC', sub: 'Where it is still very late' }, cam: { pos: [0, 3, -9], look: [0, 1.8, 1], pos2: [0, 2.4, -7.6] } },
+          { who: 'baron', line: 'Comfy? Rent is one sunbeam a day. In advance.', dur: 3.8, cam: { on: ['baron', 'glass'] }, do: [[0, 'face', 'baron', 'sunny'], [0, 'mood', 'baron', 'point']] },
+          { who: 'sunny', line: 'Take your time. It is nice to be looked at.', dur: 3.6, cam: { on: ['sunny', 'glass'], min: 4 }, do: [[0, 'mood', 'baron', 'idle']] },
+          { who: 'baron', line: 'Nice? You are REPOSSESSED. It is not nice!', dur: 3.4, cam: { on: ['baron', 'glass'] }, do: [[0, 'mood', 'baron', 'angry'], [0, 'shake', .08, .5]] },
+          { who: 'sunny', line: 'You said hello. Nobody has in ages.', dur: 3.6, do: [[0, 'mood', 'baron', 'shock'], [1.6, 'mood', 'baron', 'think']] },
+          { who: 'baron', line: '...I said PAY UP. Stop glowing at me.', dur: 3.6, cam: { on: ['baron'], min: 4.4 }, do: [[0, 'face', 'baron', 'viewer'], [0, 'mood', 'baron', 'sad'], [1.4, 'pop', 'baron', '?'], [1.6, 'sfx', 'chime']] }
+        ]
+      }
     },
     {
       id: 'spire', map: 'sky_spire', name: 'The Filing Spire', reason: 'Every lease in the sky is filed at the top.', host: 'prudence', boss: false,
@@ -201,9 +235,9 @@ export default {
         { who: 'sidekick', line: 'All the way up THERE?', dur: 2.8, do: [[0, 'mood', 'sidekick', 'shock'], [1, 'mood', 'team', 'ready']] }
       ],
       payoff: {
-        things: { lease: { is: 'notice', at: [1.7, -.4] } },
+        things: { lease: { is: 'notice', at: [1.9, .7] } },
         shots: [
-          { who: 'host', line: 'Here is the form. The sun signed it ITSELF.', dur: 3.6, cam: { on: ['host', 'lease'] }, do: [[0, 'face', 'host', 'lease'], [0, 'mood', 'host', 'shock']] },
+          { who: 'host', line: 'Here is the form. The sun signed it ITSELF.', dur: 3.6, cam: { on: ['host'], min: 4.4, yaw: 0 }, do: [[0, 'mood', 'host', 'shock']] },
           { who: 'host', line: '"Reason: nobody says good morning any more."', dur: 3.8, do: [[0, 'mood', 'host', 'sad'], [0, 'mood', 'team', 'sad'], [0, 'sfx', 'sad']] },
           { who: 'sidekick', line: '...I used to. Every single day.', dur: 3.4, cam: { on: ['sidekick'], min: 3 }, do: [[0, 'mood', 'sidekick', 'sad']] }
         ]
@@ -231,15 +265,16 @@ export default {
 
   ending: {
     on: 'valley',
-    actors: { tilly: [-1.9, 0], reg: [.2, -.8], team: [-3.2, -.8] },
-    things: { jar: { is: 'jar', at: [1.4, .6] }, sun: { is: 'sun', at: [1.4, 1.1, .6], hidden: true, scale: .35 } },
+    actors: { tilly: [-1.9, 0], reg: [.2, -.8], team: [-3.2, -.8], sunny: [1.4, .6] },
+    things: { glass: { is: 'cage', at: [1.4, .6], hidden: true }, jar: { is: 'jar', at: [1.4, .6] }, sun: { is: 'sun', at: [1.4, 1.1, .6], hidden: true, scale: .35 } },
     shots: [
-      { who: 'tilly', line: 'The lid is off. It will not come out.', dur: 3.4, cam: { on: ['jar', 'tilly', 'reg'] }, do: [[0, 'sky', ['#06061a', '#1c1640'], 0], [0, 'light', 1, 0], [0, 'mood', 'tilly', 'sad']] },
+      { who: 'tilly', line: 'The lid is off. It will not come out.', dur: 3.4, cam: { on: ['jar', 'tilly', 'reg'] }, do: [[0, 'hide', 'sunny'], [0, 'sky', ['#06061a', '#1c1640'], 0], [0, 'light', 1, 0], [0, 'mood', 'tilly', 'sad']] },
       { who: 'reg', line: 'G... good... GOOD MORNING!', dur: 3.6, cam: { on: ['reg', 'jar'], min: 3.2 }, do: [[0, 'face', 'reg', 'jar'], [0, 'mood', 'reg', 'shiver'], [1.6, 'mood', 'reg', 'cheer']] },
-      { who: 'team', line: 'GOOD MORNING!', dur: 3, cam: { on: ['team', 'tilly', 'reg', 'jar'] }, do: [[0, 'mood', 'team', 'cheer'], [0, 'mood', 'tilly', 'cheer'], [.6, 'show', 'sun'], [.6, 'grow', 'sun', 1, .8], [.6, 'sfx', 'mend']] },
+      { who: 'team', line: 'GOOD MORNING!', dur: 3, cam: { on: ['team', 'tilly', 'reg', 'jar'] }, do: [[0, 'mood', 'team', 'cheer'], [0, 'mood', 'tilly', 'cheer'], [.6, 'hide', 'jar'], [.6, 'show', 'glass'], [.6, 'show', 'sunny'], [.6, 'sfx', 'mend']] },
+      { who: 'sunny', line: 'Oh! Good morning to you, too.', dur: 3.4, cam: { on: ['sunny', 'glass', 'reg'] }, do: [[0, 'mood', 'team', 'idle'], [0, 'mood', 'tilly', 'idle'], [0, 'burst', 'sunny', ['#ffd23d', '#fff6e0'], 50]] },
       {
         dur: 4.4, cam: { pos: [-1, 2.2, -10], look: [1, 4, 4] },
-        do: [[0, 'move', 'sun', [1, 7.5, 7], 3], [0, 'grow', 'sun', 1.8, 3], [0, 'spin', 'sun', .4], [.4, 'sky', ['#4a98ee', '#ffd8a8'], 2.8], [.4, 'light', 2.4, 2.8], [1, 'sfx', 'fanfare'], [2.6, 'burst', [1, 4, 4], ['#ffd23d', '#ff8ab8', '#8ae8ff'], 120]]
+        do: [[0, 'hide', 'sunny'], [0, 'show', 'sun'], [0, 'grow', 'sun', 1, .5], [0, 'move', 'sun', [1, 7.5, 7], 3], [0, 'grow', 'sun', 1.8, 3], [0, 'spin', 'sun', .4], [.4, 'sky', ['#4a98ee', '#ffd8a8'], 2.8], [.4, 'light', 2.4, 2.8], [1, 'sfx', 'fanfare'], [2.6, 'burst', [1, 4, 4], ['#ffd23d', '#ff8ab8', '#8ae8ff'], 120]]
       },
       { who: 'reg', line: 'COCK-A-DOODLE-DOOOO!', dur: 3.2, cam: { on: ['reg'], min: 3.2, yaw: .4 }, do: [[0, 'mood', 'reg', 'cheer'], [0, 'burst', 'reg', ['#ffd23d', '#ffffff'], 50]] },
       { dur: 4, card: { small: 'THE END', big: 'GOOD MORNING', sub: 'Say it again tomorrow' }, cam: { pos: [0, 3, -12], look: [0, 4, 5], pos2: [0, 3.4, -13] }, sfx: 'chime', do: [[0, 'mood', 'tilly', 'wave'], [0, 'mood', 'team', 'dance'], [0, 'mood', 'reg', 'dance']] }

@@ -80,7 +80,7 @@
 // =======================================================================================
 import { createTaleStage } from './tale_stage.js';
 
-export const TALE_FILES = ['sun'];
+export const TALE_FILES = ['sun', 'shadow'];
 export const TALES = {};
 await Promise.all(TALE_FILES.map(async name => {
   try { const def = (await import(`./story_${name}.js`)).default; if (def?.id === name && def.chapters?.length) TALES[name] = def; }
