@@ -354,7 +354,7 @@ const birthday = (() => {
     sites, marks, terraces, graph: 'a+b > c > top',
     gates: [
       gate('g1', -24.1, 12.7, -14.6, 4.6, 1.71, ['a', 'b']),                     // the wafer climb
-      gate('g2', 1.9, 13.6, -10, 4.6, -1.87, ['a', 'b']),                        // the icing ramp from the second tier
+      gate('g2', 1.9, 13.6, -9.4, 7, -1.87, ['a', 'b']),                           // the icing ramp from the second tier
       gate('g3', -10.3, 15.4, -25, 4.6, -2.82, ['c'])                            // the way up to the candles
     ],
     zones: [{ x: 3, y: 22, z: -28, r: 8, h: 5, pitch: .72, dist: 8.2 }],
@@ -388,7 +388,7 @@ const sky_stalk = (() => {
       raise(LINE([[-45, -45], [45, -45]], 7, .5), 9, 0),                           // the mossy banks of the valley
       raise(LINE([[-45, -44], [-45, -26]], 7, .8), 7, 5),
       raise(LINE([[45, 44], [45, 30]], 9, .8), 6, 5),
-      level(AT(-18, 12, 11, .15), 4), paint(AT(-18, 12, 11, .15), { skin: 'leafturf' }),       // A: the first leaf mound
+      level(AT(-18, 12, 11, .1), 4), paint(AT(-18, 12, 11, .1), { skin: 'leafturf' }),         // A: the first leaf mound
       level(POLY([[12, -12], [28, -12], [32, -7], [32, 6], [28, 9], [12, 9]]), 14),              // B: the knot
       paint(R4(10, -13, 33, 10), { skin: 'bark' }),
       level(POLY([[-26, -28], [-9, -28], [-6, -25], [-6, -13], [-10, -10], [-23, -10], [-26, -13]]), 24),     // C: the sag leaf
@@ -398,7 +398,7 @@ const sky_stalk = (() => {
       level(AT(2, -8, 5.6, .12), 45),                                                 // the stalk itself
       level(AT(40, -13, 3.6), 14), paint(AT(40, -13, 3.6), { skin: 'leafturf' }),       // a root pillar out on the tendril
       level(AT(6, -34, 5.6), 36), paint(AT(6, -34, 5.6), { skin: 'bud' }),            // the cloud bud
-      level(AT(-41, 17, 5.2, .15), 6),                                               // the mound over the hollow
+      level(AT(-41, 17, 5.2, .05), 6),                                                // the mound over the hollow
       level(AT(-37, 35, 6), 8), paint(AT(-37, 35, 6), { skin: 'leafturf' }),          // the tendril curl (way out)
       trail([[-11, 0, 31], [-17, 4, 21]], 5, { skin: 'soil' }),
       trail([[1, 0, 15], [-9, 4, 12]], 4.5, { skin: 'soil' }),
@@ -419,7 +419,8 @@ const sky_stalk = (() => {
       // the hollow under the west mound
       chamber(AT(-39.8, 16, 3.4), 0, 4.2, { skin: 'warren', rough: 0 }),
       tunnel([[-39, 0, 15], [-33, 0, 12.5]], 3.6, 4.2, { skin: 'warren', rough: 0 }),
-      level({ rect: [-18, 12, 13, 13] }, 4), level({ rect: [20, -2, 13, 13] }, 14), level({ rect: [-16, -20, 13, 13] }, 24)
+      level({ rect: [-18, 12, 13, 13] }, 4), level({ rect: [20, -2, 13, 13] }, 14), level({ rect: [-16, -20, 13, 13] }, 24),
+      { op: 'raise', shape: { rect: [0.5, -32.5, 1, 1] }, y: 24 }       // a slot in the rock a goblin could drop into and never leave: filled
     ]
   };
   const pieces = [
@@ -556,7 +557,7 @@ const sky_stalk = (() => {
     sites, marks, terraces, graph: 'a|b > c > top',
     gates: [
       gate('g1', -19, 23.6, -7, 4.8, 0, ['a', 'b'], true),                        // across the great vine
-      gate('g2', -.6, 24, -28.6, 4.6, -2.84, ['c'])                               // the stair round the bud
+      gate('g2', -1.6, 24.56, -37.65, 4.6, 2.69, ['c'])                             // the stair round the bud
     ],
     zones: [
       { x: 6, y: 30, z: -34, r: 10.5, h: 7, yaw: 'path', pitch: .82, dist: 7.6 }
@@ -592,7 +593,7 @@ const river_sea = (() => {
     ops: [
       { op: 'bumps', shape: R4(-44, -44, 44, 44), amp: .18, freq: .13 },
       // the rim of the sea floor
-      raise(LINE([[-44, 44], [-44, -30]], 6, .9), 2, 5), raise(LINE([[44, 44], [44, -44]], 5, .9), 4, 5),
+      raise(LINE([[-44, 44], [-44, -30]], 6, .35), 2), raise(LINE([[44, 44], [44, -44]], 5, .35), 4),     // sheer: a slope here wedged goblins against the edge
       level(POLY([[27, 10], [45, 10], [45, 36], [30, 36], [27, 30]]), 4), paint(R4(26, 9, 45, 37), { skin: 'beach' }),     // S shell beach
       level(POLY([[7, 18], [20, 18], [23, 22], [23, 33], [18, 35], [8, 34], [5, 30], [5, 22]], .2), 0), paint(R4(4, 17, 24, 36), { skin: 'reef' }),   // A low reef
       level(POLY([[-29, 10], [-15, 10], [-12, 14], [-12, 28], [-30, 28], [-31, 23], [-31, 13]]), 8), paint(R4(-32, 9, -11, 29), { skin: 'pearlfloor' }),   // B clam hill
@@ -607,22 +608,24 @@ const river_sea = (() => {
       // coral chimneys standing on the floor
       level(AT(-2, 16, 3.4, .35), -1), level(AT(3, -10, 2.8, .3), 3), level(AT(30, 12, 2.2, .3), -2),
       level(AT(-40, -4, 3, .3), 1), level(AT(-33, -26, 3.6, .3), 5), level(AT(17, 8, 2.4, .3), -2), level(AT(-6, -40, 3, .3), 7), level(AT(36, -30, 4, .3), 3),
-      level(R4(-21, 31, -14, 35), 1.2),                                             // a ledge only a high tide floats you to
-      level(AT(11, 40, 2.4, .3), 2), level(AT(-28, 42, 2.4, .2), -1), level(AT(-7, 28, 4, .25), 5), level(AT(-2, 33, 3.4, .25), 6), level(AT(-3, 24, 2, .2), -2),
+      level(R4(-21, 31, -14, 35), -1.4),                                            // a ledge only a high tide floats you to
+      level(AT(-7, 28, 4, .25), 5), level(AT(-2, 33, 3.4, .25), 6), level(AT(-3, 24, 2, .2), -2),
       // sea caves through the causeways
       tunnel([[22, -6, 5], [34, -6, 5]], 4.6, 5.4, { skin: 'cavesand', rough: .3 }),
       tunnel([[-25, -6, 1], [-11, -6, 1]], 5, 5.6, { skin: 'cavesand', rough: .3 }),
       tunnel([[6, -6, -23], [6, -6, -6]], 5, 5.6, { skin: 'cavesand', rough: .3 }),
-      tunnel([[11, -6, 29], [20, -6, 25]], 4.6, 4.6, { skin: 'cavesand', rough: 0 }),                    // a grotto under the reef
-      tunnel([[25, -6, 24], [19, -6, 26]], 4.4, 4.6, { skin: 'cavesand', rough: 0 }),
-      level({ rect: [14, 26, 13, 13] }, 0), level({ rect: [-22, 18, 13, 13] }, 8), level({ rect: [-16, -18, 13, 13] }, 14)
+      tunnel([[11, -6, 29], [20, -6, 25]], 4.6, 5, { skin: 'cavesand', rough: 0 }),                      // a grotto under the reef (roof clear of the high tide)
+      tunnel([[25, -6, 24], [19, -6, 26]], 4.4, 5, { skin: 'cavesand', rough: 0 }),
+      level({ rect: [14, 26, 13, 13] }, 0), level({ rect: [-22, 18, 13, 13] }, 8), level({ rect: [-16, -18, 13, 13] }, 14),
+      // no cracks between the trails and the sea wall
+      raise(R4(40, -33, 42, -27), 3), raise(R4(40, -6, 42, -4), -3), raise(R4(41, 7, 42, 11), 2)
     ]
   };
   const pieces = [
     // the coral arch from the low reef to the clam hill, the narrow way
     bridge([5.6, 0, 23.6], [-.8, 4, 18.2], 3, { skin: 'coral', sag: .12 }), disc(-2.8, 4, 17, 2.4, { skin: 'coral' }), bridge([-4.6, 4, 17], [-12.2, 8, 18.6], 3, { skin: 'coral', sag: .08 }),
     // the sunken bell on the sea bed, dry only when the tide is out
-    room(0, -6, 2, 10, 10, { h: 4, walls: 'nes', roof: 'dome', skin: 'bell', doors: [{ side: 's', at: 1.5, w: 3.6 }, { side: 'e', at: -1, w: 3.6 }] }),
+    room(0, -6, 2, 10, 10, { h: 4.8, walls: 'nes', roof: 'dome', skin: 'bell', doors: [{ side: 's', at: 1.5, w: 3.6 }, { side: 'e', at: -1, w: 3.6 }] }),
     // the two ways to the high shell
     deck(-9, 14, -26.9, 3.4, 5, { skin: 'kelp' }),
     helix(-9, -34.6, 5.5, 3, 14, 24, 0, -4.5, { skin: 'shell', look: 'stairs' }),
@@ -632,6 +635,8 @@ const river_sea = (() => {
     path([[19.4, 24, -26], [12.5, 24, -28.5]], 3, { skin: 'coral' }),
     // the turtle that walks from the sea floor up to the clam
     lift(-5, -5.9, 9, 3.4, 3.4, undefined, { pts: [[-7.5, 8.6, 12], [-14, 8.06, 15]], look: 'creature', mode: 'call', color: '#4a9a6a', speed: 4.5, draw: turtle }),
+    // the sea wall stands all round: swimming never carries a goblin off the edge of the world
+    ...[[0, -44.75, 90.6, 1.2], [0, 44.75, 90.6, 1.2], [-44.75, 0, 1.2, 88.4], [44.75, 0, 1.2, 88.4]].map(([x, z, w, d]) => block(x, z, w, d, -10, -1.3, { top: false })),
     climb([-15, 28], [-21, 28], -6, 8, 0, 'vine'),                                // kelp rope up the back of the clam hill
     climb([18, -1], [18, -6], -6, 8, -PI / 2, 'vine'),                           // and up to the pearl dishes
     { k: 'pad', kind: 'geyser', x: 35, y: -6, z: -19, to: [27, 8, -12], h: 4, every: 5 },
@@ -754,24 +759,24 @@ const river_sea = (() => {
     },
     pieces,
     flags: [], switches: [],
-    volumes: [{ k: 'water', id: 'tide', x: 0, z: 0, w: 88, d: 88, bed: -9, levels: [-7.2, .4], level: { period: 40, hold: 8 }, deep: 'swim' }],
+    volumes: [{ k: 'water', id: 'tide', x: 0, z: 0, w: 88, d: 88, bed: -9, levels: [-7.2, -2.3], level: { period: 40, hold: 8 }, deep: 'swim' }],
     lights: [{ at: [-16, -3, 1], r: 6 }, { at: [6, -3, -15], r: 6 }],
     start: [34, 4, 20], exit: [-18, 8, -7],
     checkpoints: [[34, 4, 20], [14, 0, 26], [-22, 8, 18], [-16, 14, -18], [8, 24, -30], [-18, 8, -7], [24, 8, -8]],
     sites, marks, terraces, graph: 'b|a > c > top',
     gates: [
-      gate('g1', -29.2, 13.6, -13.9, 5, -.56, ['a', 'b'], true),                   // the top of the kelp stair
+      gate('g1', -32, 12.75, -7.6, 5.4, 0, ['a', 'b'], true),                       // half way up the kelp stair
       gate('g2', -4.6, 14, -18, 5, -PI / 2, ['a', 'b'], true),                     // where the pearl road meets the terrace
-      gate('g3', -9, 14, -27, 3.4, 0, ['c']),
-      gate('g4', 27, 8, -16.2, 3, 0, ['c'])
+      gate('g3', -12.95, 15.78, -30.8, 4.4, -2.37, ['c']),
+      gate('g4', 33.4, 10.85, -21.9, 4.4, 2.57, ['c'])
     ],
     zones: [
       { x: -9, y: 19, z: -34.6, r: 7.5, h: 5.5, yaw: 'path', pitch: .9, dist: 7.4 },
       { x: 27, y: 16, z: -26, r: 8.5, h: 8, yaw: 'path', pitch: .86, dist: 7.6 }
     ],
-    secrets: [[-17.5, 1.2, 33], [8, 24, -37], [19, -6, 26]],
-    chests: [[-19, 1.2, 33], [28, -6, 5], [29, 8, -13], [-3, -6, 4]],
-    nooks: [[-17.5, 1.2, 33], [8, 24, -37], [19, -6, 26], [-3, -6, 4], [28, -6, 5], [6, -6, -14]],
+    secrets: [[-17.5, -1.4, 33], [8, 24, -37], [19, -6, 26]],
+    chests: [[-19, -1.4, 33], [28, -6, 5], [29, 8, -13], [-3, -6, 4]],
+    nooks: [[-17.5, -1.4, 33], [8, 24, -37], [19, -6, 26], [-3, -6, 4], [28, -6, 5], [6, -6, -14]],
     find: { id: 'sea_bottle', name: 'The Bottle Post', at: [0, -6, -1], r: 2, v: 'HOLD', p: { latch: true } },
     mechanic: { id: 'tide', family: 'water level' },
     props: ['giant clam', 'shell spiral stairs', 'sea snail herd', 'mother of pearl dishes', 'anchor and chain', 'kelp ropes', 'sunken bell'],
@@ -830,7 +835,8 @@ const game_dice = (() => {
       tunnel([[14, 0, 37], [21, -3.4, 37], [28, -6, 32]], 4.4, 4.6, { skin: 'leather', rough: 0 }),
       chamber(R4(24, 24, 36, 34), -6, 4.6, { skin: 'leather', rough: 0 }),
       tunnel([[27, -6, 26], [19, -6, 6], [17, -6, -1]], 4.4, 4.6, { skin: 'leather', rough: 0 }),
-      chamber(R4(15, -4, 19, 0), -6, 40, { skin: 'leather', rough: 0 })                               // the lift shaft
+      chamber(R4(15, -4, 19, 0), -6, 40, { skin: 'leather', rough: 0 }),                              // the lift shaft
+      { op: 'raise', shape: { rect: [-3, -30.5, 2, 1] }, y: 16.8 }       // a slot in the rock a goblin could drop into and never leave: filled
     ]
   };
   const pieces = [
@@ -847,7 +853,7 @@ const game_dice = (() => {
     climb([-36, -8], [-36, -4], 0, 10, PI / 2, 'bone'),
     climb([31, 15], [36, 15], 0, 6, 0, 'bone'),
     climb([-18, 16], [-18, 20], 0, 14, PI / 2, 'bone'),                          // and straight up the baffle loft
-    climb([-8.6, -33], [-5.6, -33], 20, 26, 0, 'bone'),                          // the high cube beside the brass way
+    climb([-9.4, -33], [-7, -33], 20, 26, 0, 'bone'),                              // the high cube beside the brass way
     // the house tower
     helix(12, -26, 8.2, 3.2, 20, 30, -PI / 2, -4.4, { skin: 'ivory', look: 'stairs' }),
     deck(13.4, 30, -20.4, 5, 4, { skin: 'brass' }),
@@ -971,7 +977,7 @@ const game_dice = (() => {
     start: [34, 0, 0], exit: [31.6, 20, -40],
     checkpoints: [[34, 0, 0], [10, 4, 24], [-26, 14, 14], [-20, 20, -22], [12, 30, -26], [31.6, 20, -40], [0, 12, 11]],
     sites, marks, terraces, graph: 'b|a > c > top',
-    gates: [gate('g1', 0, 12.4, -16.6, 6, 0, ['a', 'b'], true), gate('g3', -29.4, 19.6, -12.6, 4.6, 2.94, ['a', 'b'], true), gate('g2', .1, 20, -30.9, 4, .76, ['c'])],
+    gates: [gate('g1', -.3, 13.1, -18.3, 6.6, .08, ['a', 'b'], true), gate('g3', -29.7, 18.6, -9, 5.4, 2.96, ['a', 'b'], true), gate('g2', 4.7, 21.25, -30.8, 6.8, 2.59, ['c'])],
     zones: [
       { x: 12, y: 25, z: -26, r: 10.5, h: 6, yaw: 'path', pitch: .82, dist: 7.6 },
       { x: 33, y: 10, z: -20, r: 7, h: 11, yaw: 'path', pitch: .9, dist: 7.4 }
@@ -1183,10 +1189,10 @@ const blades = (() => {
     gates: [
       gate('g1', -5.4, 17.3, -22.3, 3.4, 2.14, ['a', 'b']),                      // the end of the crossguard strap
       gate('g2', -2, 17.9, -17.4, 3.4, 2.66, ['a', 'b']),                        // the end of the sword bridge
-      gate('g3', 10.2, 17, -16.6, 4.8, -2.94, ['a', 'b']),                       // the top of the camp causeway
+      gate('g3', 11, 17, -16.6, 7, -2.94,   ['a', 'b']),                       // the top of the camp causeway
       gate('g4', 17.2, 17.2, -27.3, 4.8, 2.11, ['a', 'b']),                      // the road to the red gap
       gate('g5', 4.2, 19.8, -35.6, 4.4, -2.76, ['c']),                             // the pommel road off the shield
-      gate('g6', -36, 12, -19, 4, PI, ['c'])                                    // the second spiral
+      gate('g6', -36, 12, -21.2, 6.8, PI, ['c'])                                 // the second spiral
     ],
     zones: [
       { x: -10, y: 9, z: 6, r: 7.8, h: 10, yaw: 'path', pitch: .92, dist: 7.4 },
@@ -1241,10 +1247,10 @@ const anvil = (() => {
       { op: 'roof', shape: R4(-39, -28, -29, -17), y: 2, thick: 3, under: 'stalactite', skin: 'slag' },
       // the galleries are hewn: overhangs of rock hang over their backs
       { op: 'roof', shape: R4(-39, 3, -25.5, 27), y: 12, thick: 3, under: 'flat', skin: 'upperrock' },
-      { op: 'roof', shape: R4(27, -6, 40.5, 18), y: 20, thick: 3, under: 'stalactite', skin: 'upperrock' },
+      { op: 'roof', shape: R4(27, -6, 40.5, 12), y: 20, thick: 3, under: 'stalactite', skin: 'upperrock' },   // (stops short of the updraft)
       { op: 'roof', shape: R4(-21, -37.5, -6, -27), y: 19.5, thick: 3, under: 'flat', skin: 'upperrock' },
       // and pillars of the mountain still hold the dome up
-      level(AT(-13, 26, 3.4, .3), 38), level(AT(15, 23, 3, .3), 38), level(AT(-39, -15, 3.4, .3), 38), level(AT(16, -6, 2.6, .25), 38), level(AT(-28, 36, 3, .3), 38), level(AT(12, -40, 3, .25), 38), level(AT(9, -26, 2.6, .2), 38), level(AT(34, -38, 3.6, .25), 38), level(AT(-12.5, 10, 2.4, .2), 38), level(AT(-24, 31, 2.4, .2), 38), level(AT(-28, -40, 3.5, .25), 38), level(AT(24, -16, 3.6, .3), 38), level(AT(-13, -18, 2.6, .25), 38), level(AT(38, 28, 4.5, .3), 38), level(AT(-38, 36, 6, .3), 38), level(AT(19, -38, 4, .3), 38)
+      level(AT(-13, 26, 3.4), 38), level(AT(15, 23, 3), 38), level(AT(-39, -15, 3.4), 38), level(AT(16, -6, 2.6), 38), level(AT(-28, 36, 3), 38), level(AT(12, -40, 3), 38), level(AT(9, -26, 2.6), 38), level(AT(34, -38, 3.6), 38), level(AT(-12.5, 10, 2.4), 38), level(AT(-24, 31, 2.4), 38), level(AT(-28, -40, 3.5), 38), level(AT(24, -16, 3.6), 38), level(AT(-13, -18, 2.6), 38), level(AT(38, 28, 4.5), 38), level(AT(-38, 36, 6), 38), level(AT(19, -38, 4), 38)
     ]
   };
   const chain = (a, b) => bridge(a, b, 2.8, { skin: 'chain', sag: .4 });
@@ -1407,4 +1413,22 @@ const anvil = (() => {
   return map;
 })();
 
-export const MAPS = { birthday, sky_stalk, river_sea, game_dice, blades, anvil };
+// Nothing a goblin can drop on is hollow from above: a prop blocker with higher ground beside it has a walkable,
+// open top, so a jump from up there ends standing on it, not inside it. `top: false` leaves one as it was.
+function solidTops(maps) {
+  for (const m of Object.values(maps)) {
+    if (!m.land) continue;
+    const land = landOf(m);
+    const overlooked = p => {
+      const hw = (p.w ?? p.r * 2) / 2, hd = (p.d ?? p.r * 2) / 2;
+      for (let x = p.x - hw - 5; x <= p.x + hw + 5; x += .5) for (let z = p.z - hd - 5; z <= p.z + hd + 5; z += .5) {
+        const d = Math.hypot(Math.max(0, Math.abs(x - p.x) - hw), Math.max(0, Math.abs(z - p.z) - hd));
+        if (d > .2 && d <= 4.8 && land.topBelow(x, z, 60) > p.y1 - .9) return true;
+      }
+      return false;
+    };
+    m.pieces = m.pieces.map(p => (p.k === 'block' || p.k === 'column') && p.hide && p.top === undefined && overlooked(p) ? { ...p, top: true, open: true } : p);
+  }
+  return maps;
+}
+export const MAPS = solidTops({ birthday, sky_stalk, river_sea, game_dice, blades, anvil });

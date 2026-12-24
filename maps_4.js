@@ -452,6 +452,8 @@ const sky_castle = (() => {
     D(38.5, 8, -8, 3.6, 3.2, { skin: 'timber', when: { flag: 'weight', not: true, on: true } }),
     // behind the barred door
     RM(39.4, -6, 16, 7, 7, { h: 4, roof: 'flat', floor: false, skin: 'cellar', doors: [{ side: 'w', at: 0, w: 3, id: 'oubliette', when: { flag: 'oubliette' } }] }),
+    // the bailey's curtain carried on from the west road's gate, so nobody rolls past the end of its doors
+    { k: 'wall', a: [-11.75, -1, 22.4], b: [-11.2, -1, 25.4], h: 5.8, t: .7, skin: 'ashlar' },
     // things that stand in the way
     HB(27.9, -6, 12.6, 3.4, 1.4, 1), HB(33, -6, 19.5, 2.2, 1.4, 1.4), HB(-4.5, 0, 42, .7, .7, 3), HB(4.5, 0, 42, .7, .7, 3),
     HB(31.4, 12, -19.8, 1.8, 1.4, 2), HB(-35, 8, 4.8, .7, .7, 3), HB(35.6, 8, -2, .7, .7, 3),
@@ -633,7 +635,7 @@ const shadow_gala = (() => {
     // the balconies that hang over the floor: the portrait's west, the way out east
     D(-16, 10, -10, 9, 8, { skin: 'porch', hold: 'none', thick: .5 }), D(16, 10, -10, 9, 10, { skin: 'porch', hold: 'none', thick: .5 }),
     // ropes, curtains and a chandelier chain up to the loft
-    LD(-7.1, -32, 4, 16, -PI / 2, { style: 'rope', skin: 'loft' }),
+    LD(-10.9, -32, 4, 10, PI / 2, { style: 'rope', skin: 'loft' }),
     climb([-3.4, -27], [3.4, -27], 10, 16, 0, 'cloth'),
     swing([0, 21, -10], [-12.4, 10, -10], [12.4, 10, -10], { style: 'chain', dur: 2.4 }),
     // the dumb waiter from the pantry up to the eastern gallery
@@ -795,7 +797,9 @@ const shadow_gala = (() => {
       gate('g2', 16.6, .9, 19.2, 4.2, 0, ['a']),
       gate('g3', -10.4, 4, 37.4, 4.2, PI / 2 + .15, ['a']),
       gate('g4', 10.4, 4, 37.6, 4.2, PI / 2 - .15, ['a']),
-      gate('g5', 25.5, 10, 14, 5, 0, ['a'])
+      gate('g5', 25.5, 10, 14, 5, 0, ['a']),
+      // the curtain up to the chandelier loft stays barred until a second area is done
+      gate('g6', 0, 10, -26.3, 7.4, 0, ['b', 'c'], { any: true })
     ],
     marks: { gate_in: [0, 4, 41, PI], gate_out: [18.6, 10, -12, -PI / 4], centre: [0, 0, CZ] },
     pieces,
@@ -1111,6 +1115,8 @@ const hoard = (() => {
     HB(20.5, 0, 28, 2, 3.6, 2), HB(-3.5, 0, 18, 1.6, 1.6, 1.4), HB(2.2, 0, 18.4, 3, 3, 1.8), HB(-39.4, 0, 14, .8, 4, 3), HB(-11, 18, -24, 6, 3.4, 3), HB(-15.4, 18, -7, 1.6, 1.4, 1.4),
     // the palisade beside the last gate runs out to the edge: no hopping round the end of the doors
     { k: 'wall', a: [-3.4, 17.6, -26.9], b: [-8.8, 17.6, -28.1], h: 4, t: .7, skin: 'planks' },
+    // and its spur out over the drop, so nobody leaps the gap from the thief's back ledge to the strip behind it
+    { k: 'wall', a: [-10.4, 15.4, -28.6], b: [-10.8, 15.4, -33], h: 6.2, t: .7, skin: 'planks' },
     // great stalagmites of gold-veined rock
     ...[[-33, -4], [36, 17], [10, -4], [-12, 26], [26, 18], [-38, 0], [34, -34], [4, -24]].map(([x, z]) => BK(x, 0, 14, z, 2.6, 2.6, { skin: 'cavern' }))
   ];
@@ -1498,4 +1504,14 @@ const wedding = (() => {
   });
 })();
 
+/* ---------- phones: the dark places get their stone and timber lifted a step (glows are left alone) ---------- */
+function brighten(map, k, tint = [1, 1, 1]) {
+  const up = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+    ? '#' + [1, 3, 5].map((i, n) => Math.round(Math.min(255, 255 * (1 - (1 - parseInt(c.slice(i, i + 2), 16) / 255) ** k) * tint[n])).toString(16).padStart(2, '0')).join('') : c;
+  for (const s of [map.palette, ...Object.values(map.skins ?? {})]) for (const key of ['top', 'side', 'under']) if (s?.[key]) s[key] = up(s[key]);
+  const art = map.art, paintWith = w => (x, y, z, sx, sy, sz, c, ...r) => w(x, y, z, sx, sy, sz, up(c), ...r);
+  map.art = a => art({ ...a, box: paintWith(a.box), far: paintWith(a.far), group: (x, y, z, build) => a.group(x, y, z, (b, l) => build?.({ ...b, box: paintWith(b.box) }, l)) });
+}
 export const MAPS = { choco, sky_castle, shadow_gala, leviathan, hoard, wedding };
+brighten(MAPS.hoard, 1.35);
+brighten(MAPS.wedding, 1.2);

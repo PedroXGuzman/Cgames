@@ -38,10 +38,15 @@ const WINGS = {
   blades: { g3: [3, 3.3], g4: [3, 3], g5: [3, 3], g6: [3, 3] },
   boneyard: { g1: [3, 3], g2: [3, 3], g3: [3, 3] },
   chess: { g1: [3, 3], g3: [3, 3] },
-  choco: { g4: [3, 3] },
+  choco: { g3: [3, 3], g4: [3, 3] },
   hoard: { g4: [3, 0] },
   hourglass: { g2: [3, 3] },
+  sky_spire: { g1: [7.2, 4], g2: [3, 3] },     // rolls swung round the posts in mid-air, and a big lunge jumped up to the roof beside g1
   titanwalk: { g1: [3, 3], g2: [3, 0] },
+  river_sea: { g1: [3, 3], g2: [3, 3] },
+  sky_stalk: { g1: [3, 3] },
+  game_dice: { g3: [3, 0] },
+  sky_pastures: { g2: [3, 3] },
   rave: { g2: [0, 3] },
   jelly: { g2: [0, 4] }
 };

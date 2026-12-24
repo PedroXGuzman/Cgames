@@ -501,7 +501,9 @@ const falls = (() => {
     ],
     checkpoints: [[30, 0, 33], [4, 0, 27], [-24, 10, 10], [8, 20, -10], [-12, 30, -31], [30, 14, -18], [33, 6, 4], [-34, 2, -20]],
     sites, graph: 'b|a > c > top',
-    gates: [{ id: 'g1', x: 8, y: 20, z: -20, w: 4, yaw: 0, needs: ['c'] }],
+    gates: [{ id: 'g1', x: 8, y: 20, z: -20, w: 4, yaw: 0, needs: ['c'] },
+      { id: 'g2', x: 16, y: 10, z: -2.3, w: 4.6, yaw: 0, needs: ['a', 'b'], any: true },            // the ice climb to the second shelf
+      { id: 'g3', x: -12.8, y: 20, z: -3.35, w: 3.8, yaw: 0, needs: ['a', 'b'], any: true }],       // and the head of the icicle steps
     portals: { in: { x: 30, y: 0, z: 37.6, yaw: PI }, out: { x: 36.6, y: 6, z: 4, yaw: -PI / 2 } },
     zones: [
       { x: 30, y: 0, z: 33, r: 6, yaw: .7, pitch: .3, dist: 10.5 },
@@ -681,7 +683,10 @@ const citadel = (() => {
     switches: [{ flag: 'moon', k: 'bell', at: [35, 12, -14.2], mode: 'timed', secs: 20 }],
     checkpoints: [[0, 0, 36], [0, 4, 14], [-28, 12, -6], [28, 12, -8], [0, 22, -14], [0, 8, -36], [32, 8, 28], [-30, -4, 27]],
     sites, graph: 'a|b > c > top',
-    gates: [{ id: 'g1', x: 0, y: 8, z: -26, w: 4, yaw: 0, needs: ['c'] }, { id: 'g2', x: -10, y: 12, z: -8, w: 4, yaw: PI / 2, needs: ['c'] }],
+    gates: [{ id: 'g1', x: 0, y: 8, z: -26, w: 4, yaw: 0, needs: ['c'] }, { id: 'g2', x: -10, y: 12, z: -8, w: 4, yaw: PI / 2, needs: ['c'] },
+      { id: 'g3', x: 26, y: 0, z: 4.7, w: 4.6, yaw: 0, needs: ['a', 'b'], any: true },              // the thorn climb to the east bastion
+      { id: 'g4', x: 37.8, y: 7.6, z: 6, w: 7, yaw: 0, needs: ['a', 'b'], any: true },                // the cliff path round the back of it
+      { id: 'g5', x: 22, y: 11.2, z: -25.5, w: 6, yaw: .6, needs: ['a', 'b'], any: true }],         // and the wall walk from the north
     portals: { in: { x: 0, y: 0, z: 39.8, yaw: PI }, out: { x: 36.4, y: 8, z: 28, yaw: -PI / 2 } },
     zones: [
       { x: 0, y: 0, z: 35, r: 5.5, yaw: null, pitch: .2, dist: 11 },
@@ -892,7 +897,9 @@ const clockwork = (() => {
     ],
     checkpoints: [[-34, 4, 31], [-16, 0, 14], [22, 10, 20], [10, 18, -12], [-18, 28, -29], [-28, 10, -8], [30, -2, -29], [31, 26, 2]],
     sites, graph: 'a+b > c > top',
-    gates: [{ id: 'g1', x: -5.5, y: 18, z: -16, w: 4, yaw: PI / 2, needs: ['c'] }],
+    gates: [{ id: 'g1', x: -5.5, y: 18, z: -16, w: 4, yaw: PI / 2, needs: ['c'] },
+      { id: 'g2', x: -12, y: 12.9, z: -8, w: 4, yaw: PI / 2, needs: ['a', 'b'] },                   // across the hour hand
+      { id: 'g3', x: 12, y: 10, z: -1.3, w: 4.6, yaw: 0, needs: ['a', 'b'] }],                      // and at the foot of the tooth ladder
     portals: { in: { x: -34, y: 4, z: 34.4, yaw: PI }, out: { x: 34.6, y: 26, z: 2, yaw: -PI / 2 } },
     zones: [
       { x: -34, y: 4, z: 30, r: 5.5, yaw: -.75, pitch: .42, dist: 10 },
@@ -1012,12 +1019,12 @@ const clockwork = (() => {
    ================================================================================================ */
 const forest = (() => {
   // the great trunks that stand about the floor: [x, z, r, height]
-  const TRUNKS = [[-7, 26.6, 2.4, 18], [-18, 27, 1.8, 20], [8.6, 21, 2.2, 22], [-37.6, 2, 2.4, 18], [33, 32, 3, 18]];
+  const TRUNKS = [[-7, 26.6, 2.4, 18], [-18, 27, 1.8, 20], [8.9, 20.7, 2.4, 22], [-37.6, 2, 2.4, 18], [33, 32, 3, 18]];
   const land = {
     cell: 1, box: [-44, -44, 44, 44], base: -12, y: 0, seed: 46, skin: 'moss', rock: 'bark',
     ops: [
       // the root banks that close the hollow in: tall behind, low by the way you came
-      up(rc(-44, -44, -40, 14, .2), 14), up(rc(-40, -44, 40, -41, .2), 17), up(rc(40, -44, 44, 44, .2), 14), up(rc(-44, 38, -26, 44, .4), 9), up(rc(12, 39, 40, 44, .4), 7),
+      up(rc(-44, -44, -40, 14, .2), 14), up(rc(-40, -44, 40, -41, .2), 17), up(rc(40, -44, 44, 44, .2), 14), up(rc(-44, 38, -26, 46, .4), 9), up(rc(12, 39, 40, 46, .4), 7),   // past the edge: a dash ended in a slot along it
       paint(rc(-44, -44, -39, 15), null, { walk: false }), paint(rc(-40, -44, 40, -39.6), null, { walk: false }), paint(rc(39, -44, 44, 44), null, { walk: false }),
       // the hollow tree: a trunk as wide as a house, walked into at its mouth
       up(rc(14, -18, 34, 1, .15), 22), paint(rc(13, -19, 35, 2), null, { walk: false }),
@@ -1112,7 +1119,12 @@ const forest = (() => {
     ],
     checkpoints: [[0, 0, 36], [-22, 0, 14], [20, 10, 18], [24, 6, -7], [-10, 18, -16], [14, 28, -31], [-33, -5, -18], [-40, 12, 22]],
     sites, graph: 'a+b > c > top',
-    gates: [{ id: 'g1', x: 1, y: 18, z: -27.4, w: 4, yaw: 0, needs: ['c'] }],
+    gates: [{ id: 'g1', x: 1, y: 18, z: -27.4, w: 4, yaw: 0, needs: ['c'] },
+      { id: 'g2', x: -16, y: 8, z: -7.3, w: 6, yaw: 0, needs: ['a', 'b'] },                        // the second trunk climb
+      { id: 'g3', x: 12, y: 6, z: -14.3, w: 4.6, yaw: 0, needs: ['a', 'b'] },                      // the eastern trunk
+      { id: 'g4', x: -22.6, y: 0, z: -11.5, w: 5.6, yaw: 0, needs: ['a', 'b'] },                    // the root lift, from the hollow
+      { id: 'g5', x: -22.6, y: 0, z: -16.4, w: 5.6, yaw: 0, needs: ['a', 'b'] },                    // and from the cellar side
+      { id: 'g6', x: -25, y: 16.2, z: -8, w: 4, yaw: -.82, needs: ['a', 'b'] }],                    // across the high branch walk
     portals: { in: { x: 0, y: 0, z: 39.4, yaw: PI }, out: { x: -42.6, y: 12, z: 20, yaw: PI / 2 } },
     zones: [
       { x: 0, y: 0, z: 35, r: 5.5, yaw: .34, pitch: .24, dist: 11 },
@@ -1229,7 +1241,7 @@ const forest = (() => {
    depths, and a mammoth so big that her back is a meadow and you can walk under her belly
    ================================================================================================ */
 const thaw = (() => {
-  const LAKE = [rc(-44, -4, -31, 44), rc(-32, 19, -20, 44)];
+  const LAKE = [rc(-43, -4, -31, 43), rc(-32, 19, -20, 43)];     // a bank stays along the edge of the world: there is nothing past it
   const FLOES = [[-38.6, 12, 3.2], [-37.6, 30, 3], [-27.6, 29, 2.8], [-24, 38, 2.4]];
   const LEGS = [[-.6, -20.6], [12.6, -20.6], [-.6, -7.4], [12.6, -7.4]];
   const land = {
@@ -1242,7 +1254,7 @@ const thaw = (() => {
       { op: 'gorge', pts: [[-10, 17.5], [-1, 14.6], [13, 11], [29, 15.2]], w: 4, y: 2, rough: .3 },
       { op: 'gorge', pts: [[-6, -28], [4, -30], [12, -27.6]], w: 3.6, y: 2, rough: .3 },
       // the mountains that hold the valley
-      up(rc(-44, -44, -16, -12, .2), 16), up(rc(-16, -44, 44, -40, .3), 22), up(rc(40, -44, 44, 44, .3), 14), up(rc(-4, 40, 24, 44, .3), 5),
+      up(rc(-44, -44, -16, -12, .2), 16), up(rc(-16, -44, 44, -40, .3), 22), up(poly([[40, -44], [46, -44], [46, 44], [40, 44], [40, -6.8], [37.6, -6.8], [37.6, -8.2], [38.8, -8.2], [38.8, -13], [40, -13]], .3), 14), up(rc(-4, 40, 24, 44, .3), 5),   // the spur fills a slot a roll ended in for good
       { op: 'mount', at: [-38, -36], r: 13, y: 31, r1: 2 }, { op: 'mount', at: [40, -40], r: 14, y: 36, r1: 2 },
       paint(rc(-44, -44, -16, -12, .2), null, { walk: false }),
       // the mammoth: her body is a span over the snow, her legs stand under it
@@ -1266,7 +1278,7 @@ const thaw = (() => {
       bore([[-29, 0, -6], [-30, 0, -12], [-32, 4, -22]], 4.4, 5.4),
       hollow(rc(-37, -31, -27, -21), 4, 6),
       bore([[-32, 4, -28], [-27, 7, -34.5], [-23, 9, -36], [-18.6, 11, -35]], 4.4, 5.4),
-      flat(rc(-18, -39, -6, -30), 11),
+      flat(rc(-18, -40.6, -6, -30), 11),       // back into the mountain: no slot behind it to fall down
       trail([[-9, 11, -32], [-8, 9.5, -26.4], [-7, 8, -21]], 4),
       // a snow cave high in the west wall
       hollow(rc(-25, -17, -18, -12), 10, 4.6),
@@ -1322,7 +1334,8 @@ const thaw = (() => {
     volumes: [{ k: 'water', id: 'melt', x: -32, z: 20, w: 25, d: 48, bed: -4, levels: [-.9], deep: 'swim', kind: 'water' }],
     checkpoints: [[0, 8, 3], [-22, 0, 8], [16, 8, 22], [6, 16, -14], [27, 26, -33], [34, 10, -2], [-12, 11, -34], [-32, 4, -26]],
     sites, graph: 'a|b > c > top',
-    gates: [{ id: 'g1', x: 16.7, y: 12, z: -7, w: 6, yaw: PI / 2, needs: ['a', 'b'], any: true }],
+    gates: [{ id: 'g1', x: 16.7, y: 12, z: -7, w: 6, yaw: PI / 2, needs: ['a', 'b'], any: true },
+      { id: 'g2', x: 17.1, y: 17.5, z: -22.2, w: 4.8, yaw: 2.8, needs: ['c'] }],   // across the tusk walk
     portals: { in: { x: 0, y: 8, z: 6.4, yaw: PI }, out: { x: 37.6, y: 10, z: .6, yaw: -PI / 2 } },
     zones: [
       { x: 0, y: 8, z: 3, r: 5, yaw: -.5, pitch: .2, dist: 12 },
@@ -1421,4 +1434,16 @@ const thaw = (() => {
   return map;
 })();
 
+/* ---------- phones: the dark places get their stone and timber lifted a step (glows are left alone) ---------- */
+function brighten(map, k, tint = [1, 1, 1]) {
+  const up = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+    ? '#' + [1, 3, 5].map((i, n) => Math.round(Math.min(255, 255 * (1 - (1 - parseInt(c.slice(i, i + 2), 16) / 255) ** k) * tint[n])).toString(16).padStart(2, '0')).join('') : c;
+  for (const s of [map.palette, ...Object.values(map.skins ?? {})]) for (const key of ['top', 'side', 'under']) if (s?.[key]) s[key] = up(s[key]);
+  const art = map.art, paintWith = w => (x, y, z, sx, sy, sz, c, ...r) => w(x, y, z, sx, sy, sz, up(c), ...r);
+  map.art = a => art({ ...a, box: paintWith(a.box), far: paintWith(a.far), group: (x, y, z, build) => a.group(x, y, z, (b, l) => build?.({ ...b, box: paintWith(b.box) }, l)) });
+}
 export const MAPS = { shrine, river_falls: falls, shadow_citadel: citadel, clock: clockwork, eyes: forest, mammoth: thaw };
+brighten(MAPS.shrine, 1.2);
+brighten(MAPS.shadow_citadel, 1.3);
+brighten(MAPS.clock, 1.35, [1.08, 1, .82]);
+brighten(MAPS.eyes, 1.35);

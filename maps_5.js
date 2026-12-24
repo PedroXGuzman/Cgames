@@ -1948,7 +1948,8 @@ const pinball = (() => {
   const pieces = withJoints(squared([
     D(30, 0, 36, 10, 8, { skin: 'coin' }), D(2, 2, 22, 21, 17, { skin: 'lower' }), D(-28, 10, 0, 15, 19, { skin: 'drop' }),
     D(6, 14, -16, 21, 17, { skin: 'upper' }), D(-12, 24, -36, 12, 8, { skin: 'back' }), D(32, 8, -20, 12, 14, { skin: 'loop' }), D(32, 14, -38, 10, 8, { skin: 'cup' }),
-    Rm(30, -6, 4, 9, 9, { skin: 'trough', h: 4, roof: 'glass', doors: [{ side: 's', w: 3 }, { side: 'w', w: 3 }] }),
+    // the north and east sides stand open on their posts: a goblin thrown off the plunger landed in those walls for good
+    Rm(30, -6, 4, 9, 9, { skin: 'trough', h: 4, roof: 'glass', doors: [{ side: 's', w: 3 }, { side: 'w', w: 3 }, { side: 'n', w: 8 }, { side: 'e', w: 8 }] }),
     Pa([[25.2, 0, 34], [16.4, 1, 33.4], [12.3, 2, 27]], 3.6, { skin: 'lane' }),
     St([[-8.4, 2, 20], [-22, 6, 20], [-28, 10, 9.4]], 3, { skin: 'lane' }),
     { k: 'pad', x: 10.6, y: 2, z: 14.8, to: [10, 14, -33], h: 4, skin: 'back' },
@@ -2017,4 +2018,14 @@ const pinball = (() => {
   };
 })();
 
+/* ---------- phones: the dark places get their stone and timber lifted a step (glows are left alone) ---------- */
+function brighten(map, k, tint = [1, 1, 1]) {
+  const up = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+    ? '#' + [1, 3, 5].map((i, n) => Math.round(Math.min(255, 255 * (1 - (1 - parseInt(c.slice(i, i + 2), 16) / 255) ** k) * tint[n])).toString(16).padStart(2, '0')).join('') : c;
+  for (const s of [map.palette, ...Object.values(map.skins ?? {})]) for (const key of ['top', 'side', 'under']) if (s?.[key]) s[key] = up(s[key]);
+  const art = map.art, paintWith = w => (x, y, z, sx, sy, sz, c, ...r) => w(x, y, z, sx, sy, sz, up(c), ...r);
+  map.art = a => art({ ...a, box: paintWith(a.box), far: paintWith(a.far), group: (x, y, z, build) => a.group(x, y, z, (b, l) => build?.({ ...b, box: paintWith(b.box) }, l)) });
+}
 export const MAPS = { toybox, sky_spire, shadow_archive, cathedral, hourglass, pinball };
+brighten(MAPS.shadow_archive, 1.45);
+brighten(MAPS.cathedral, 1.15);

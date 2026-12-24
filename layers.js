@@ -3680,7 +3680,7 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
           if (lip && !(lip.s.kind === 'cell' && blockedAt(cur.W, x, z, RAD * .9, lip.y + KERB, lip.y + TALL))) { g = lip; body.x = x; body.z = z; }
         }
         if (!g && cur.W.land) {                       // steep rock holds you up too, and tips you off
-          const top = cur.W.land.topBelow(body.x, body.z, y0 + .5), s_ = cur.W.land.solidAt(body.x, top - .05, body.z);
+          const top = cur.W.land.topBelow(body.x, body.z, y0 + KERB + .07), s_ = cur.W.land.solidAt(body.x, top - .05, body.z);
           // once on rock you stay on it all the way down, a brisk slide rather than a slow bounce
           if (y1 < top || (m.rock > 0 && body.vy <= 0 && s_ && !s_.walk && y0 - top < .45)) {
             y1 = top; body.vy = 0;
