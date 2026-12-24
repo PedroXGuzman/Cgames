@@ -3147,6 +3147,12 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
   L.focus = y => { focusY = y; };
   L.ground = (x, z, y) => { if (!cur) return null; const g = topIn(cur.W, x, z, -Infinity, y + STEP); return g ? { y: g.y, piece: g.s.g.p } : null; };
   L.ceiling = (x, z, y) => cur ? ceilingAt(cur.W, x, z, y) : Infinity;
+  /** the ground a monster or a dropped thing can stand on at (x, z) near height y; null where there is none */
+  L.footing = (x, z, y, r = .3) => {
+    if (!cur) return null;
+    const g = topIn(cur.W, x, z, y - .8, y + .8);
+    return !g || blockedAt(cur.W, x, z, r, g.y + KERB, g.y + TALL) ? null : g.y;
+  };
   L.heightAt = (x, z) => {
     if (!cur) return 0;
     if (terrace && Math.abs(x - terrace.x) <= terrace.w / 2 && Math.abs(z - terrace.z) <= terrace.d / 2) return terrace.y;

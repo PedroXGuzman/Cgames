@@ -20,6 +20,9 @@
 //     hit(id, dmg, dx, dz, knock, stun)        // host: applyHit
 //     remove(mob)                              // host: take it out of run.mobs with no loot and no death show
 //     setSpawn([i, j])                         // api.setSpawn
+// On a 3D floor layout is { deep: true, rooms: [places3d plan] }: each room is one of the map's own areas, the barriers
+// are the map's, and ctx also gives: ground(x, z, y) -> height or null, won(site, instant).
+//
 // Mobs the rooms spawn are tagged 'fr' (monsters) and 'frp' (props). Tag a sleeping den 'den' so it is not counted.
 // Nothing else may sweep away tagged mobs, and run.calm must not hold monsters inside a room.
 
@@ -112,11 +115,13 @@ export function createFightRooms(ctx) {
   const extra = () => Math.max(0, ctx.party().length - 1);
   const isProp = m => m.type?.startsWith('fr_');
   const byId = id => id ? ctx.mobs().find(m => m.id === id) : undefined;
-  const enemies = () => cur ? ctx.mobs().filter(m => m.tag && m.tag !== 'den' && !isProp(m) && Math.hypot(m.x - cur.r.cx, m.z - cur.r.cz) < cur.r.R + 14) : [];
+  const enemies = () => cur ? ctx.mobs().filter(m => m.tag && m.tag !== 'den' && !isProp(m) && near3(m) && Math.hypot(m.x - cur.r.cx, m.z - cur.r.cz) < cur.r.R + 14) : [];
   const nearestGoblin = (x, z) => party().reduce((best, q) => !best || Math.hypot(q.x - x, q.z - z) < Math.hypot(best.x - x, best.z - z) ? q : best, null);
 
+  // on a 3D floor a room's things only reach goblins and monsters on its own level
+  const near3 = p => !cur?.r.deep || Math.abs((p.y ?? cur.r.y) - cur.r.y) < 2.6;
   function moveMe(dx, dz) {             // push my own goblin, never through a wall
-    if (me.dead > 0 || me.ghost > 0) return;
+    if (me.dead > 0 || me.ghost > 0 || !near3(me)) return;
     if (cellOk(me.x + dx + Math.sign(dx) * .35, me.z)) me.x += dx;
     if (cellOk(me.x, me.z + dz + Math.sign(dz) * .35)) me.z += dz;
   }
@@ -128,7 +133,7 @@ export function createFightRooms(ctx) {
   const ready = (map, k, gap) => { if ((map.get(k) ?? -9) > clock - gap) return false; map.set(k, clock); return true; };
   // a room's own things hurting my goblin (every device judges its own; a roll slips through)
   function meHit(tag, gap, dmg, dx, dz, knock) {
-    if (me.dead > 0 || me.dodgeT > 0 || !ready(mine, tag, gap)) return false;
+    if (me.dead > 0 || me.dodgeT > 0 || !near3(me) || !ready(mine, tag, gap)) return false;
     ctx.strike(dmg, dx, dz, knock); return true;
   }
   // and hurting a monster (host): a share of its health, so it matters on every floor
@@ -160,6 +165,24 @@ export function createFightRooms(ctx) {
     const r = { ...spec, index, k, cx, cz, R, gate, trig: cz + R - (k === 0 ? 3 : 1), y: ctx.heightAt(cx, cz), waves: spec.twist ? 2 : 3 };
     r.door = makeDoor(r);
     r.mark = makeThreshold(r);
+    return r;
+  }
+
+  // a room on a 3D map: one of its areas, ringed on the ground; the barriers it opens are the map's own
+  function placeDeep(p, index) {
+    const r = { ...p.spec, index, k: index, cx: p.x, cz: p.z, R: p.R, y: p.y, trig: p.z, gate: { i: ctx.toCell(p.x), j: ctx.toCell(p.z), x: p.x, z: p.z }, deep: p, waves: p.spec.twist ? 2 : 3 };
+    r.door = { x: p.x, y: p.y, z: p.z, lamps: [], open: false, write: () => {}, root: null };
+    const g = group(stage);
+    const ring = mesh(g, new THREE.RingGeometry(r.R - .35, r.R, 72), flat('#ffd23d', .42), r.cx, r.y + .08, r.cz, true);
+    // a lantern at each corner of the arena, so the doorstep reads from any side
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const x = r.cx + a * r.R * .707, z = r.cz + b * r.R * .707, y = ctx.ground(x, z, r.y);
+      if (y === null) continue;
+      blocks(g, [[x, y + .55, z, .26, 1.1, .26, '#4a4456', 'metal']], kit.MATS.prop);
+      blocks(g, [[x, y + 1.28, z, .36, .36, .36, '#ffb02e', 'plain', 0, .785]], kit.MATS.propGlow);
+    }
+    const line = { visible: true };
+    r.mark = { g, ring, line };
     return r;
   }
 
@@ -746,7 +769,7 @@ export function createFightRooms(ctx) {
     });
     const level = t => { if (t < 0) return 0; const u = t % 11; return u < 3 ? 0 : smooth((u - 3) / 1.6) * (1 - smooth((u - 9.6) / 1.2)); };
     let layout = -1, was = -1;
-    const wading = (p, h) => h > .45 && Math.hypot(p.x - r.cx, p.z - r.cz) < r.R && !isles.some(i => Math.hypot(p.x - i.x, p.z - i.y) < 2.35);
+    const wading = (p, h) => h > .45 && near3(p) && Math.hypot(p.x - r.cx, p.z - r.cz) < r.R && !isles.some(i => Math.hypot(p.x - i.x, p.z - i.y) < 2.35);
     const last = new Map();             // id -> where it stood a frame ago, to make wading slow
     let meWas = null;
     return {
@@ -910,7 +933,7 @@ export function createFightRooms(ctx) {
           if (t < 0 || rise < .8) continue;
           const touch = (p, size, then) => { const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d < .85 + size) then(dx / (d || 1), dz / (d || 1)); };
           const zing = () => { q.hit = clock; ctx.tone(700, 1400, .1, 'square', .08); ctx.ring(q.x, r.y, q.z, '#3affea', 2, .25); };
-          touch(me, .35, (dx, dz) => { if (me.dead > 0 || !ready(mine, 'bump', .25)) return; me.kx = dx * 20; me.kz = dz * 20; zing(); });
+          touch(me, .35, (dx, dz) => { if (me.dead > 0 || !near3(me) || !ready(mine, 'bump', .25)) return; me.kx = dx * 20; me.kz = dz * 20; zing(); });
           if (ctx.isHost()) for (const m of enemies()) touch(m, m.target?.r ?? .4, (dx, dz) => { if (mobHit(m, 'bump', .7, .22, dx, dz, 19, .9)) zing(); });
         }
       },
@@ -963,7 +986,7 @@ export function createFightRooms(ctx) {
     let best = [r.cx, r.cz], far = -1;
     for (let k = 0; k < 24; k++) {
       const a = hash(n + k, clock * 7) * TAU, d = 2 + hash(n * 3 + k, 17) * (r.R - 3), x = r.cx + Math.sin(a) * d, z = r.cz + Math.cos(a) * d - 1;
-      if (!cellOk(x, z)) continue;
+      if (!cellOk(x, z) || r.deep && ctx.ground(x, z, r.y) === null) continue;
       const near = crew.length ? Math.min(...crew.map(q => Math.hypot(q.x - x, q.z - z))) : 99;
       if (near > 6) return [x, z];
       if (near > far) { far = near; best = [x, z]; }
@@ -998,7 +1021,7 @@ export function createFightRooms(ctx) {
     for (const m of alive) {
       if (crew.length) m.awake = true;
       const d = Math.hypot(m.x - r.cx, m.z - r.cz);
-      if (d > r.R + 1.5) { const k = Math.min(d - r.R - 1.5, 7 * dt) / d; m.x += (r.cx - m.x) * k; m.z += (r.cz - m.z) * k; }
+      if (d > (r.deep ? r.R * 1.45 : r.R + 1.5)) { const k = Math.min(d - r.R - 1.5, 7 * dt) / d; m.x += (r.cx - m.x) * k; m.z += (r.cz - m.z) * k; }
     }
     S.born = cur.queue.some(q => q.wave) ? 0 : 1;
     const holds = cur.twist?.holds?.() ?? false;
@@ -1016,11 +1039,11 @@ export function createFightRooms(ctx) {
 
   function enter(r) {
     cur = { r, time: S.t, queue: [], calm: 0, stuck: 0, twist: r.twist ? TWISTS[r.twist](r) : null, told: S.t > 1.5, cleared: false };
-    ctx.setSpawn?.([ctx.toCell(r.cx), ctx.toCell(r.trig + 2.5)]);                      // a fallen goblin comes back at the doorstep
+    if (!r.deep) ctx.setSpawn?.([ctx.toCell(r.cx), ctx.toCell(r.trig + 2.5)]);         // a fallen goblin comes back at the doorstep
     r.door.write('BEAT THEM ALL!', '#ff5a6e');
     r.mark.ring.material.color.set('#ff3b4f'); r.mark.line.visible = false;
     if (S.phase === 1 && S.t < 1.5) {
-      ctx.banner(r.title ?? 'FIGHT FOR THE GATE', r.how ?? `Beat ${r.waves} waves and the gate opens`, '#ff8ab0');
+      ctx.banner(r.title ?? (r.deep ? 'A FIGHT' : 'FIGHT FOR THE GATE'), r.how ?? (r.deep ? `Beat ${r.waves} waves and the way opens` : `Beat ${r.waves} waves and the gate opens`), '#ff8ab0');
       ctx.tone(110, 70, .7, 'sawtooth', .16); ctx.tone(220, 220, .25, 'square', .1, .2); ctx.tone(330, 330, .35, 'square', .1, .42); ctx.shake(.3);
       fx.shock(r.cx, r.y + .3, r.cz, '#ff3b4f', r.R, .6);
     }
@@ -1031,10 +1054,11 @@ export function createFightRooms(ctx) {
     cur.twist?.end(); cur.twist = null;
     r.mark.ring.material.color.set('#6aff8a');
     ctx.callout('ROOM CLEARED!');
-    if (ctx.isHost()) ctx.drop(r.door.x, r.door.z + 2.5, [43, 43, 43, 40]);
+    if (ctx.isHost()) ctx.drop(r.door.x, r.deep ? r.door.z : r.door.z + 2.5, [43, 43, 43, 40], r.deep ? r.y : undefined);
   }
   function openGate(r, instant) {
     if (r.door.open) return;
+    if (r.deep) { r.door.open = true; r.mark.ring.visible = false; ctx.won(r.deep.site, instant); return; }
     openDoor(r.door, instant); ctx.openWay(r.k, instant);
     r.mark.ring.visible = false; r.mark.line.visible = false;
   }
@@ -1055,6 +1079,7 @@ export function createFightRooms(ctx) {
       L = layout; seed = o.seed || 1;
       roster = [...new Set(o.roster?.length ? o.roster : ctx.roster?.() ?? [])].filter(t => !['nest', 'cage', 'mole'].includes(t) && !t.startsWith('fr_'));
       S = blank(); fresh = true; clock = 0;
+      if (layout?.deep) { rooms = layout.rooms.map(placeDeep); return; }
       const plan = !o.cleared && layout?.areas && layout?.gates ? PLAN[floorKey] ?? [F(1)] : [];
       rooms = plan.map((spec, i) => placeRoom(layout, spec, i));
       for (const k of [0, 1]) if (!rooms.some(r => r.k === k)) ctx.openWay(k, true);
@@ -1068,8 +1093,11 @@ export function createFightRooms(ctx) {
         if (S.room < 0) {
           for (const r of rooms) {
             if (S.done & 1 << r.k) continue;
-            if (party().some(q => q.z < r.trig && q.z > r.gate.z && Math.abs(q.x - r.cx) < 14)) { Object.assign(S, { room: r.index, phase: 1, wave: 0, t: 0, born: 1, x: [] }); }
-            break;                        // rooms are met in order, south to north
+            const hit = r.deep
+              ? party().some(q => Math.abs(q.x - r.cx) < r.deep.w / 2 - .8 && Math.abs(q.z - r.cz) < r.deep.d / 2 - .8 && Math.abs(q.y - r.y) < 1.2)
+              : party().some(q => q.z < r.trig && q.z > r.gate.z && Math.abs(q.x - r.cx) < 14);
+            if (hit) { Object.assign(S, { room: r.index, phase: 1, wave: 0, t: 0, born: 1, x: [] }); break; }
+            if (!r.deep) break;           // flat rooms are met in order, south to north
           }
         }
       }
@@ -1086,10 +1114,10 @@ export function createFightRooms(ctx) {
           r.mark.ring.material.opacity = .4 + .2 * Math.sin(clock * 4);
         } else if (S.phase === 2) {
           if (S.t > .1) openGate(r, false);
-          if (S.t > 2.2 && host) { S.done |= 1 << r.k; S.room = -1; S.phase = 0; S.wave = 0; S.x = []; ctx.setSpawn?.([r.gate.i, r.gate.j - 2]); leave(); }
+          if (S.t > 2.2 && host) { S.done |= 1 << r.k; S.room = -1; S.phase = 0; S.wave = 0; S.x = []; if (!r.deep) ctx.setSpawn?.([r.gate.i, r.gate.j - 2]); leave(); }
         }
       }
-      for (const r of rooms) stepDoor(r.door, dt);
+      for (const r of rooms) if (!r.deep) stepDoor(r.door, dt); else if (r.mark.ring.visible && !(cur && cur.r === r)) r.mark.ring.material.opacity = .34 + .14 * Math.sin(clock * 3);
     },
     state() { return [S.done, S.room, S.phase, S.wave, Math.round(S.t * 10), S.born, ...S.x]; },
     apply(a) {
@@ -1109,6 +1137,7 @@ export function createFightRooms(ctx) {
         return left ? `Wave ${Math.max(1, S.wave)} of ${cur.r.waves} · ${left} left` : `Wave ${Math.max(1, Math.min(cur.r.waves, S.born ? S.wave + 1 : S.wave))} of ${cur.r.waves} coming`;      // born 0: the counted wave is still on its way
       }
       const r = rooms.find(r => !(S.done & 1 << r.k));
+      if (r?.deep) return Math.hypot(me.x - r.cx, me.z - r.cz) < r.R + 7 && Math.abs(me.y - r.y) < 4 ? 'Step into the ring to fight' : '';
       if (!r || me.z <= r.gate.z) return '';
       return S.done ? 'Onward! Step into the next ring' : 'Gate shut! Step into the ring and fight';
     },
@@ -1119,10 +1148,12 @@ export function createFightRooms(ctx) {
         return left.length && left.length <= 2 ? { x: left[0].x, y: left[0].y, z: left[0].z } : null;
       }
       const r = rooms.find(r => !(S.done & 1 << r.k));
+      if (r?.deep) return { x: r.cx, y: r.y, z: r.cz };
       return r && me.z > r.gate.z ? { x: r.cx, y: ctx.heightAt(r.cx, r.cz), z: Math.min(r.trig - 1, r.cz + 3) } : null;
     },
     sway: () => cur?.twist?.sway?.(S.t - GRACE) ?? 0,
-    rooms: () => rooms.map(r => ({ area: r.k, twist: r.twist ?? null, x: r.cx, z: r.cz, R: r.R, gate: r.gate, done: !!(S.done & 1 << r.k) })),
+    level: () => cur?.r.deep ? cur.r.y : null,     // the height the live room is played at (3D floors)
+    rooms: () => rooms.map(r => ({ area: r.k, twist: r.twist ?? null, x: r.cx, y: r.y, z: r.cz, R: r.R, gate: r.gate, site: r.deep?.site ?? null, done: !!(S.done & 1 << r.k) })),
     dispose() {
       if (cur) { cur.twist?.end(); cur = null; }
       for (const r of rooms) { trash(r.door.root); trash(r.mark.g); }

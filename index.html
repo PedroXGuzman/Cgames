@@ -1870,6 +1870,10 @@ function stepShot(key, k, dt) {
   }
   let nx = k.x + k.dx * w.speed * dt, nz = k.z + k.dz * w.speed * dt, hit = false;
   if (land && !layered() && type !== 'bees' && type !== 'chicken') k.y += heightAt(nx, nz) - heightAt(k.x, k.z);       // shots hug the hills
+  else if (layered() && type !== 'bees' && type !== 'chicken') {            // on land they follow a slope, never a cliff
+    const was = layers.ground(k.x, k.z, k.y - 0.4)?.y, next = was === undefined ? undefined : layers.ground(nx, nz, was)?.y;
+    if (next !== undefined && Math.abs(next - was) < 0.3) k.y += next - was;
+  }
   if (type === 'chicken') { const h = (layered() ? layers.ground(k.x, k.z, k.y)?.y ?? -99 : heightAt(k.x, k.z)) + 0.3; k.y = Math.max(h, k.y - 4 * dt); }
   if (type !== 'bees') {
     if (shotBlocked(nx, k.z, k.y)) { k.dx = -k.dx; nx = k.x; hit = true; }
@@ -2403,15 +2407,20 @@ let G = { r: 1, m: 4, intro: 0, left: RULES.round, over: 0, legend: RULES.legend
 let amHost = true;
 const hostOnly = { refill: [0, 0, 0, 0, 0, 0], drops: new Set(), taken: new Map() };
 const overNow = () => G.over > 0;
-const liveItems = () => G.i.filter(i => !i[4] && !parked?.has(i[0])).map(([id, kind, x, z]) => ({ id, kind, x, z }));
+const liveItems = () => G.i.filter(i => !i[4] && !parked?.has(i[0])).map(([id, kind, x, z, , y]) => ({ id, kind, x, z, y }));
 function readG(g) {
   if (!g || !int(g.r, 1, 1e6) || !int(g.m, 0, MAPS.length - 1) || !num(g.intro, 0, RULES.intro) || !num(g.left, 0, RULES.round) || !num(g.over, 0, RULES.over) || !num(g.legend, 0, RULES.legendEvery) || !Array.isArray(g.c) || g.c.length !== 6 || !Array.isArray(g.i) || g.i.length > 30 || !peerOk(g.win)) return null;
   if (!g.c.every(c => Array.isArray(c) && int(c[0], 0, 2) && int(c[1], 0, 1) && int(c[2], 0, 1e6) && peerOk(c[3]) && int(c[4], 0, 1))) return null;
-  if (!g.i.every(i => Array.isArray(i) && idOk(i[0]) && (int(i[1], 1, 999) && isWeapon(i[1]) || int(i[1], 40, 45)) && num(i[2], -LIM, LIM) && num(i[3], -LIM, LIM) && peerOk(i[4]))) return null;
+  if (!g.i.every(i => Array.isArray(i) && idOk(i[0]) && (int(i[1], 1, 999) && isWeapon(i[1]) || int(i[1], 40, 45)) && num(i[2], -LIM, LIM) && num(i[3], -LIM, LIM) && peerOk(i[4]) && (i.length < 6 || num(i[5], -LIM, LIM)))) return null;
   return g;
 }
-function addItem(kind, x, z) {
+// on a layered map several floors share a spot, so loot keeps the height it fell at (a sixth number)
+function addItem(kind, x, z, y) {
   if (G.i.length >= RULES.maxItems) thinItems(G.i, 1);
+  if (layered()) {
+    const hint = y ?? heightAt(x, z), at = layers.footing(x, z, hint) ?? layers.ground(x, z, hint)?.y ?? hint;
+    return void G.i.push([nextId(), kind, r2(x), r2(z), '', r2(at)]);
+  }
   if (blocked(x, z, heightAt(x, z))) { x = toWorld(toCell(x)); z = toWorld(toCell(z)); }
   G.i.push([nextId(), kind, r2(x), r2(z), '']);
 }
@@ -2424,8 +2433,13 @@ function thinItems(list, n) {
     list.splice(at, 1);
   }
 }
-function scatter(x, z, kinds) {
+function scatter(x, z, kinds, y) {
   kinds.forEach((k, n) => { const a = n / kinds.length * 6.283 + Math.random(), d = 0.9 + Math.random() * 0.4; let ix = x + Math.cos(a) * d, iz = z + Math.sin(a) * d;
+    if (layered()) {                                                      // only onto ground at the same level; else at its feet
+      const hint = y ?? heightAt(x, z), g = layers.footing(ix, iz, hint);
+      if (g === null || Math.abs(g - hint) > 0.6) { ix = x; iz = z; }
+      return addItem(k, ix, iz, g !== null && ix !== x ? g : hint);
+    }
     if (blocked(ix, iz, heightAt(x, z)) || Math.abs(heightAt(ix, iz) - heightAt(x, z)) > 0.3) { ix = x; iz = z; } addItem(k, ix, iz); });
 }
 function lootFor(type) {
@@ -2591,7 +2605,7 @@ function worldVisuals(dt, time) {
   if (!G.over && G.legend < RULES.legendWarn && warned !== G.r + '.' + G.c[5][2]) { warned = G.r + '.' + G.c[5][2]; toast('Legendary chest in the center in 10 seconds!'); SFX.horn(); }
   if (!G.over && G.legend < RULES.legendWarn && Math.random() < dt * 30) emit(Math.random() * 1.6 - 0.8, 6, Math.random() * 1.6 - 0.8, ['#ff5ef0', '#ffd23d', '#fff'], { n: 1, speed: 0.1, up: 0, g: 5, life: 1, size: 0.16 });
   const seen = new Set();
-  for (const [id, kind, x, z, owner] of G.i) {
+  for (const [id, kind, x, z, owner, iy] of G.i) {
     if (owner) { if (owner === myPeer && !got.has(id)) { got.add(id); request = null; take(kind); } continue; }
     seen.add(id);
     let v = itemViews.get(id);
@@ -2600,13 +2614,13 @@ function worldVisuals(dt, time) {
       if (isWeapon(kind)) { model.children.forEach(m => m.position.z -= 0.45); gear.ceremony(kind, x, z); }
       const rank = WEAPONS[kind]?.rarity ?? 0; g.add(model, beam(ITEM_GLOW(kind), kind === 43 ? 0.9 : 1.6 + rank * 0.6, kind === 43 ? 0.6 : 1 + rank * 0.12));
       if (rank >= 4) g.add(beam('#ffffff', 2 + rank * 0.6, 0.45));
-      g.position.set(x, groundAt(x, z, me.y + 1), z); scene.add(g); itemViews.set(id, v = { g, model, t: 0 });
+      g.position.set(x, iy ?? groundAt(x, z, me.y + 1), z); scene.add(g); itemViews.set(id, v = { g, model, t: 0 });
     }
     v.g.visible = !parked?.has(id);
     v.t += dt;
     v.model.position.y = 0.55 + Math.sin(time * 3 + x) * 0.12 + Math.max(0, 1 - v.t * 3) * 0.8;
     v.model.rotation.y = time * 2.4 + z;
-    if (kind !== 43 && v.g.visible && Math.random() < dt * (4 + (WEAPONS[kind]?.rarity ?? 0) * 5)) emit(x, groundAt(x, z, me.y + 1) + 0.3, z, ITEM_GLOW(kind), { n: 1, speed: 0.5, up: 1, g: -1, life: 0.8, size: 0.07 });
+    if (kind !== 43 && v.g.visible && Math.random() < dt * (4 + (WEAPONS[kind]?.rarity ?? 0) * 5)) emit(x, (iy ?? groundAt(x, z, me.y + 1)) + 0.3, z, ITEM_GLOW(kind), { n: 1, speed: 0.5, up: 1, g: -1, life: 0.8, size: 0.07 });
   }
   for (const [id, v] of itemViews) if (!seen.has(id)) { emit(v.g.position.x, v.g.position.y + 0.6, v.g.position.z, '#fff', { n: 8, speed: 2 }); scene.remove(v.g); itemViews.delete(id); }
 }
@@ -3084,18 +3098,19 @@ function partyLoot(now) {                  // whoever runs the dungeon also refe
     if (g && host.g !== hostOnly.seen) { hostOnly.seen = host.g; G = structuredClone(g); }
     return;
   }
-  const askers = [{ peer: myPeer, q: request, x: me.x, z: me.z }];
-  for (const o of remotes.values()) if (o.visible) askers.push({ peer: o.peer, q: o.request, x: o.state.x, z: o.state.z });
+  const askers = [{ peer: myPeer, q: request, x: me.x, y: me.y, z: me.z }];
+  for (const o of remotes.values()) if (o.visible) askers.push({ peer: o.peer, q: o.request, x: o.state.x, y: o.state.y, z: o.state.z });
+  const storey = (a, y) => !layered() || y === undefined || Math.abs(a.y - y) < 2;
   for (const a of askers) {
     const q = a.q;
     if (q && Array.isArray(q.c) && int(q.c[0], 0, 5)) {
       const k = q.c[0], c = G.c[k];
-      if (c[1] === 0 && c[2] === q.c[1] && Math.hypot(CHESTS[k].x - a.x, CHESTS[k].z - a.z) < 2.8) {
+      if (c[1] === 0 && c[2] === q.c[1] && Math.hypot(CHESTS[k].x - a.x, CHESTS[k].z - a.z) < 2.8 && storey(a, CHESTS[k].y)) {
         c[1] = 1; c[3] = a.peer; c[4] = Math.random() < 0.08 ? 1 : 0;
-        scatter(CHESTS[k].x, CHESTS[k].z, [...crawl.chestLoot(askers.length), Math.random() < 0.6 ? 40 : [41, 42, 44][Math.random() * 3 | 0], 43, 43]);
+        scatter(CHESTS[k].x, CHESTS[k].z, [...crawl.chestLoot(askers.length), Math.random() < 0.6 ? 40 : [41, 42, 44][Math.random() * 3 | 0], 43, 43], CHESTS[k].y);
       }
     }
-    if (q && idOk(q.i)) { const item = G.i.find(i => i[0] === q.i); if (item && !item[4] && Math.hypot(item[2] - a.x, item[3] - a.z) < 2.6) { item[4] = a.peer; taken.set(item[0], now); } }
+    if (q && idOk(q.i)) { const item = G.i.find(i => i[0] === q.i); if (item && !item[4] && Math.hypot(item[2] - a.x, item[3] - a.z) < 2.6 && storey(a, item[5])) { item[4] = a.peer; taken.set(item[0], now); } }
   }
   G.i = G.i.filter(i => !i[4] || now - (taken.get(i[0]) ?? 0) < 1500);
 }
@@ -3188,8 +3203,8 @@ const crawlApi = {
   setSpawn: ([i, j]) => { SPAWNS = [[i, j]]; },
   THREE, renderer, camera, scene, me, blocks, fx: vfx, weapons: WEAPONS, emit, ring, boom, floatText, toast, flash, tone, hurt, hitStop, callout, route, inSight, $, music,
   shake: v => shake = Math.max(shake, v), toWorld, toCell, solid, heightAt, hazardAt, gear,
-  lay: (x, z, kind) => addItem(kind, x, z),           // exactly there, no scatter
-  drop: (x, z, kinds) => scatter(x, z, kinds),
+  lay: (x, z, kind, y) => addItem(kind, x, z, y),           // exactly there, no scatter
+  drop: (x, z, kinds, y) => scatter(x, z, kinds, y),
   banner: (title, sub, color) => { banner(title, sub, color); bannerUntil = performance.now() + 2600; $('toast').classList.remove('on'); $('banner').classList.add('low'); clearTimeout(crawlApi.timer); crawlApi.timer = setTimeout(() => { $('banner').classList.remove('low'); if (!show) $('banner').hidden = true; }, 2600); },
   setSize: size => { N = size; },          // a floor is planned in world units, so the grid's size comes first
   loadLevel: (def, size) => { N = size; dropEverything(); buildLevel(-1, def); CHESTS.forEach((c, k) => { const [i, j] = def.chests[k]; Object.assign(c, { x: toWorld(i), z: toWorld(j), y: heightAt(toWorld(i), toWorld(j)) }); }); resetChestViews(); },
@@ -3396,7 +3411,7 @@ function update(dt) {
       if (w.wave) { spawnShot(null, { id: (a?.id ?? nextId()) + 'v', w: wid, wave: w.wave, x: me.x, y: me.y, z: me.z, dx: fx0, dz: fz0 }, 0); tone(900, 200, 0.2, 'sawtooth', 0.08); }
       let spent = false, fed = wid !== 0 || mode !== 'crawl';
       for (const o of targets()) {                 // react on my screen right away; their device decides the damage
-        if (!o.visible || o.state.flags & (FLAG.dead | FLAG.dodge) || Math.abs(o.y - me.y) > 1) continue;
+        if (!o.visible || o.state.flags & (FLAG.dead | FLAG.dodge) || Math.abs(o.y - me.y) > (layered() ? 1.5 : 1)) continue;
         const dx = o.x - me.x, dz = o.z - me.z, d = Math.hypot(dx, dz);
         if (d > reach + (o.r ?? 0) || (d > 0.6 + (o.r ?? 0) && Math.abs(angleDiff(Math.atan2(dx, dz), me.face)) > w.arc)) continue;
         if (w.leech) { me.hp = Math.min(100, me.hp + w.leech); emit(me.x, me.y + 1, me.z, '#b06bff', { n: 8, up: 3, g: -1 }); }
@@ -3426,7 +3441,7 @@ function update(dt) {
   if (started && me.dead <= 0 && !request) {          // walk over loot to grab it
     const free = me.slots.some(s => !s || !s.w);
     const item = nearest(liveItems().filter(i => i.kind >= 40 && i.kind < 100 || (free && !me.slots.some(s => s?.w === i.kind))), 0.75);
-    if (item && Math.abs(heightAt(item.x, item.z) - me.y) < 0.8) request = { i: item.id, at: now };
+    if (item && Math.abs((item.y ?? heightAt(item.x, item.z)) - me.y) < 0.8) request = { i: item.id, at: now };
   }
   for (const [key, s] of shots) stepShot(key, s, dt);
   const near = layered() ? -1 : PADS.findIndex(p => Math.hypot(p.x - me.x, p.z - me.z) < 0.7 && Math.abs(heightAt(p.x, p.z) - me.y) < 0.5);
