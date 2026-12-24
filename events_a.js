@@ -45,7 +45,15 @@ export function createEventsA(ctx) {
      It follows along the course, gains whenever the team stalls, slips or misses, and costs ground if it arrives.
      On screen it is drawn closer than it is, and the camera steps back to show it. */
   const chaseGap = (S, i) => clamp(S[2] - S[i], 0, 40);
-  const chaseView = gap => Math.max(0, 16 - gap) * .28;
+  const chaseView = gap => Math.max(0, 16 - gap) * .2;
+  // wide screens: it draws up alongside on the left. Upright phones have their room below the ride: it comes from behind
+  const tall = () => (globalThis.innerHeight ?? 0) > (globalThis.innerWidth ?? 1);
+  function alongside(o, C, F, vd, vx, gap, off, narrow, up) {
+    if (tall()) C.put(o, F, vd - narrow - gap * .25, vx - 2.4, up, 120, 40);
+    else C.put(o, F, vd - (gap - 7) * .3, vx - off, up, 120, 40);
+    o.rotation.y += Math.PI - .5; o.rotation.x = -.6;      // face tipped up at the camera
+    o.visible = o.visible && gap < 24;
+  }
   function angry(parent, body, trim, s = 1) {
     return model(parent, (b, l) => {
       b.box(0, 2 * s, 0, 3.8 * s, 3.2 * s, 3 * s, body, 'plain'); b.box(0, 2 * s, 0, 3.4 * s, 3.6 * s, 2.6 * s, body, 'plain', 0, .785, 0);
@@ -916,9 +924,8 @@ export function createEventsA(ctx) {
         vx = Math.abs(S[3] - vx) > 6 ? S[3] : damp(vx, S[3], 9, dt); va = Math.abs(S[4] - va) > 8 ? S[4] : damp(va, S[4], 8, dt);
         F = C.frame(vd, vx);
         needles({ ...F, y: va - 2 });
-        const gap = chaseGap(S, 13);
-        C.put(chaser, F, vd - (6 + gap * .36), vx * .3, -1.5 + Math.sin(t * 3) * .8, 120, 40);
-        chaser.visible = S[0] === 1 && !S[15] && gap < 24;
+        alongside(chaser, C, F, vd, vx, chaseGap(S, 13), 8.2, 4.6, -.6 + Math.sin(t * 3) * .8);
+        chaser.visible &&= S[0] === 1 && !S[15];
         rings.forEach((r, k) => {
           const v = ringViews[k];
           v.g.visible = k >= S[7] - 1 && r.D - vd < 100 && r.D - vd > -5 && k < S[7] + 3;
@@ -1110,9 +1117,8 @@ export function createEventsA(ctx) {
         F = C.frame(vd, vx);
         const G_ = { ...F, y: F.y + hop };                  // hopping drops the whole world a little
         track(G_);
-        const gap = chaseGap(S, 14), back = vd - (5.6 + gap * .36);
-        C.put(chaser, G_, back, vx * .4, Y, 120, 40);
-        chaser.visible = S[0] === 1 && S[2] < END && gap < 24;
+        alongside(chaser, C, G_, vd, vx, chaseGap(S, 14), 8.4, 6, Y);
+        chaser.visible &&= S[0] === 1 && S[2] < END;
         chaser.position.y += Math.abs(Math.sin(t * 7)) * .5; chaser.rotation.z = Math.sin(t * 7) * .12;
         lumps.forEach((q, k) => { C.put(lumpViews[k], G_, q.D, q.x, Y, 90, 8); lumpViews[k].visible &&= k >= S[6]; lumpViews[k].rotation.y += t * 2; });
         CUP.GAPS.forEach((D, k) => C.put(gapViews[k], G_, D, 0, 0, 120, 24));
@@ -1936,9 +1942,8 @@ export function createEventsA(ctx) {
         vx = Math.abs(S[3] - vx) > 6 ? S[3] : damp(vx, S[3], 8, dt); vr = damp(vr, S[4], 6, dt);
         F = C.frame(vd, vx);
         ground(F);
-        const gap = chaseGap(S, 13);
-        C.put(chaser, F, vd - (8 + gap * .42), vx * .5, G, 120, 40);
-        chaser.visible = S[0] === 1 && S[2] < END && gap < 26;
+        alongside(chaser, C, F, vd, vx, chaseGap(S, 13), 9.6, 10, G + 1.5);
+        chaser.visible &&= S[0] === 1 && S[2] < END;
         chaser.position.y += Math.abs(Math.sin(t * 5)) * .9; chaser.rotation.z = Math.sin(t * 5) * .08;
         things.forEach((o, i) => {
           const v = o.type === 'salt' ? views[i] : views[i].g;
@@ -2238,7 +2243,10 @@ export function createEventsA(ctx) {
         world.position.set(-vx, G - vh, -vz);
         const cat = onWay(S[10]);
         chaser.visible = S[0] === 1 && !S[12];
-        chaser.position.set(cat.x, cat.y + Math.abs(Math.sin(t * 8)) * .7, cat.z); chaser.rotation.y = cat.h + Math.PI; chaser.rotation.z = Math.sin(t * 4) * .06;
+        const near = catGap(), hop = Math.abs(Math.sin(t * 8)) * .7;
+        if (near < 22) { chaser.position.set(vx - (tall() ? 3 : 10), vh + hop, vz + (tall() ? 9 + near * .25 : (near - 9) * .3)); chaser.rotation.y = Math.PI - .5; chaser.rotation.x = -.6; }      // drawn up beside us
+        else { chaser.position.set(cat.x, cat.y + hop, cat.z); chaser.rotation.y = cat.h + Math.PI; chaser.rotation.x = 0; }
+        chaser.rotation.z = Math.sin(t * 4) * .06;
         hoopViews.forEach((h, i) => {
           const k = i + 1;
           h.g.visible = k >= S[6] - 1 && k <= S[6] + 3;
@@ -2257,7 +2265,7 @@ export function createEventsA(ctx) {
       hud() { return `Hoop ${Math.min(N, S[6] + 1)} of ${N} - lean to roll${catGap() < 22 ? '  CAT ' + Math.round(catGap()) + ' behind' : ''}`; },
       target() { const w = waypoint(); return { x: w.x - S[2], y: G + 4 + (floorAt(w.x, w.z, high)?.y ?? high) - high, z: w.z - S[3] }; },
       centre: () => ({ x: 0, y: 1, z: -5 }),
-      camera: () => S[12] > 0 ? view(0, -4, -6, 30, .52, 0) : view(0, -2.4, -3.4, 19.5, .8, .2)
+      camera: () => { const v = Math.max(0, 22 - catGap()) * .45; return S[12] > 0 ? view(0, -4, -6, 30, .52, 0) : view(0, -2.4, -3.4 + v * .7, 19.5 + v, .8, .2); }
     });
     made.peek = { ROOM, HOOPS, waypoint, floorAt };
     return made;
