@@ -24,6 +24,52 @@ await Promise.all(Object.entries(FLOORS_3D).map(async ([file, ids]) => {
     for (const id of ids) if (all?.[id]) MAPS[id] = all[id];
   } catch (e) { console.warn('3D maps missing', file, e); }
 }));
+
+/* ---------- pieces added to the maps, so nothing gets round a shut gate ---------- */
+// The spots are measured on the maps as they stand: a map that is rebuilt needs its lines here checked again.
+// Walls carried on from a gate's posts, where a walkway or a roll could pass the end of its doors. Each entry is
+// how far past the post they run: [towards the gate's local +x, towards -x].
+const WINGS = {
+  blades: { g3: [3, 3.3], g4: [3, 0], g6: [0, 3] },
+  boneyard: { g1: [3, 3] },
+  chess: { g3: [3, 0] },
+  choco: { g5: [2.4, 3.4] }
+};
+// a second shut gate on another way round: it asks for the same rooms as the gate it backs up, so they open together
+const GATES = {
+  // the foot of the chute, and the cellar's bucket piston below its catwalk: both lead round the three river gates
+  // once their switches are thrown
+  choco: [{ id: 'g5', x: 28.9, y: 6, z: 5.4, w: 4.6, yaw: 0, needs: ['a', 'b'] },
+    { id: 'g6', x: -36.35, y: -5, z: -11, w: 3, yaw: Math.PI / 2, needs: ['a', 'b'] }]
+};
+// walls elsewhere on a floor: [from x, z, to x, z, floor height, look]
+const WALLS = {
+  eyes: [[-6.3, -29.3, -6.3, -37.6, 18, { skin: 'branch' }]],
+  hoard: [[-8.8, -28.1, -12.6, -29, 17.6, { skin: 'planks' }]],   // the plank wall beside g4, carried on west
+  chess: [[-3.9, -29.4, -7.2, -29.4, 14]],
+  choco: [[-17.15, -2.4, -17.15, -10.2, 0],                 // the rail that stops a roll over the river on to g1's far side
+    [-41, -9.1, -36.3, -9.1, -5]]                          // the other open side of the piston's cage
+};
+// scenery the art draws over open floor, where a goblin walked inside it and was lost to the camera:
+// [x, z, w, d, floor height, height]
+const SOLIDS = {
+  blades: [[-31, 30.5, 7.2, 10, 0, 1.6]],                                        // the buried helm
+  hoard: [[-6.6, -25.6, 3.2, 2.8, 18, 2], [-4.7, -25.3, 2.2, 2, 18, 1.4]]        // the sleeping dragon's head and snout
+};
+// a wall stands 3 above its floor (no jump clears that) and reaches down past a ledge's lip
+const wall = (x0, z0, x1, z1, y, look) => ({ k: 'wall', a: [x0, y - 2, z0], b: [x1, y - 2, z1], h: 5, t: .7, ...look });
+for (const [id, map] of Object.entries(MAPS)) {
+  const add = [], gates = [...(map.gates ?? []), ...(GATES[id] ?? [])];
+  for (const [gid, [plus, minus]] of Object.entries(WINGS[id] ?? {})) {
+    const g = gates.find(q => q.id === gid);
+    if (!g) continue;
+    const c = Math.cos(g.yaw ?? 0), s = -Math.sin(g.yaw ?? 0), post = g.w / 2 + .6;
+    for (const [e, len] of [[1, plus], [-1, minus]]) if (len) add.push(wall(g.x + c * e * post, g.z + s * e * post, g.x + c * e * (post + len), g.z + s * e * (post + len), g.y));
+  }
+  for (const w of WALLS[id] ?? []) add.push(wall(...w));
+  for (const [x, z, w, d, y, h] of SOLIDS[id] ?? []) add.push({ k: 'block', x, z, w, d, y0: y, y1: y + h, hide: true });
+  if (add.length || GATES[id]) MAPS[id] = { ...map, pieces: [...map.pieces, ...add], gates };
+}
 export const map3d = id => MAPS[id] ?? null;
 export const listed3d = () => Object.keys(MAPS);
 
