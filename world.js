@@ -553,8 +553,8 @@ const EDGES = {
 export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
   const REALMS = SCENES.map(realmOf);
   let root = null, T = 0, ground = () => 0, L = null, S = null;
-  const animated = [], emitters = [], gates = [], beacons = [], sockets = [];
-  let vaultLid = null, vaultAt = null, exitLight = null, camp = null;
+  const animated = [], emitters = [], gates = [], beacons = [];
+  let exitLight = null;
   let loom = null, inSight = false, zooming = false;          // the sight swells while you are far from it (see loomOver)
   const shared = new Set(Object.values(kit.MATS));
   const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
@@ -596,10 +596,8 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
         alcoves.push({ k, i: ci + side * HALF, j, side, index: k * 2 + m });
       }
     }));
-    // the goblins' stew cart, just off the start
-    camp = null;
+    // (no stew cart and no shard vault: a floor holds only what belongs to its place)
     const campCells = [];
-    for (let a = start[0] - 8; a <= start[0] - 6; a++) for (let b = 48; b <= 49; b++) { g[a][b] = 1; campCells.push([a, b]); }
     const zb = gateList.map(q => q.z);
     const terrain = (x, z) => STEP * (smooth((zb[0] + 3 - z) / 6) + smooth((zb[1] + 3 - z) / 6));
     const walk = (i, j) => i >= 0 && j >= 0 && i < N && j < N && !g[i][j];
@@ -836,7 +834,6 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     gatehouses(e, style, layout);
     sideClearings(e, layout);
     plaza(e, layout);
-    stewCart(e, layout);
     if (S.sea) sea(rr);
     heavens(rr);
 
@@ -966,7 +963,7 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     });
   }
 
-  /* ---------- the exit: an open plaza with a dais, and the shard vault beside it ---------- */
+  /* ---------- the exit: an open plaza with a dais ---------- */
   function plaza(e, layout) {
     const { B, G } = e, x = toWorld(layout.exit[0]), z = toWorld(layout.exit[1]), y = ground(x, z);
     const pale = mix(S.cap, '#ffffff', .3), deep = mix(S.tones[2], S.cap, .3);
@@ -976,18 +973,6 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     G(x, y + .1, z, 1, .02, 1, '#b8f8ff', .785); G(x, y + .11, z, .6, .02, .6, '#ffffff');
     for (let q = 0; q < 4; q++) { const a = q * 1.571 + .785; G(x + Math.sin(a) * 5.3, y + .06, z + Math.cos(a) * 5.3, .3, .03, 1.1, '#ffd86a', a); }
     for (const s of [-1, 1]) { const px = x + s * 6, pz = z - 4; B(px, y + .2, pz, .9, .42, .9, deep, 'stone'); B(px, y + .5, pz, .6, .22, .6, pale, 'stone'); G(px, y + .8, pz, .34, .4, .34, '#7ef9ff', .785); }
-    // the vault: a round lid in the floor with three sockets for the hidden shards
-    const vx = x + (x > 0 ? -8.5 : 8.5), vz = z + 2;
-    const lid = new THREE.Group(), d = kit.builder(1), dg = kit.builder(1);
-    for (let q = 0; q < 10; q++) { const a = q / 10 * TAU; d.box(Math.sin(a) * 1.15, .07, Math.cos(a) * 1.15, .75, .12, .4, '#8a849a', 'brick', 0, a); }
-    d.box(0, .09, 0, 1.7, .14, 1.7, '#c8a85a', 'metal', 0, .785); d.box(0, .16, 0, 1.15, .1, 1.15, '#5a3a2a', 'wood'); dg.box(0, .23, 0, .32, .04, .32, '#8affea', 'plain', 0, .785);
-    d.mesh(lid, kit.MATS.world); dg.mesh(lid, kit.MATS.worldGlow); lid.position.set(vx, y, vz); root.add(lid);
-    for (let q = 0; q < 3; q++) {
-      const a = (q - 1) * 1.15 + 3.142, px = vx + Math.sin(a) * 1.9, pz = vz + Math.cos(a) * 1.9;
-      B(px, y + .25, pz, .42, .5, .42, '#6a6478', 'brick');
-      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(.24), new THREE.MeshBasicMaterial({ color: '#3a3050' })); gem.position.set(px, y + .76, pz); root.add(gem); sockets[q] = gem;
-    }
-    vaultLid = lid; vaultAt = { x: vx, y, z: vz };
     // an optional beacon to stand over a plain portal (see lightExit)
     const light = new THREE.Group(); light.visible = false; light.position.set(x, y, z); root.add(light);
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 60, 16, 1, true), additive('#7ef9ff', .17)); shaft.position.y = 33; light.add(shaft);          // starts overhead, so the portal stays crisp
@@ -997,26 +982,6 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     exitLight = { g: light, halos, arrow, x, y, z, on: false, led: false, t: 0 };
   }
 
-  /* ---------- the stew cart: the goblins' quest, parked by the start ---------- */
-  function stewCart(e, layout) {
-    const { B, G } = e, [ci, cj] = layout.camp[0], x = toWorld(ci + 1), z = toWorld(cj) + .75, y = ground(x, z);
-    for (const s of [-1, 1]) for (const px of [-1.4, 1.4]) { B(x + px, y + .55, z + s * 1.15, 1, 1, .22, '#4a3426', 'wood'); B(x + px, y + .55, z + s * 1.15, 1, 1, .2, '#4a3426', 'wood', 0, 0, .785); B(x + px, y + .55, z + s * 1.29, .24, .24, .08, '#c8a85a', 'metal'); }
-    B(x, y + .72, z, 3.9, .3, 2.2, '#8a5a2b', 'wood'); B(x + 2.45, y + .62, z, 1.3, .14, .16, '#6a4228', 'wood', 0, 0, -.18);
-    // the pot
-    B(x - .5, y + 1.55, z, 1.9, 1.35, 1.9, '#2c2a36', 'metal'); B(x - .5, y + 1.55, z, 1.6, 1.33, 1.6, '#2c2a36', 'metal', .785); B(x - .5, y + 2.28, z, 2.15, .2, 2.15, '#4a4658', 'metal'); G(x - .5, y + 2.36, z, 1.6, .08, 1.6, '#8aff6a');
-    G(x - .8, y + 2.46, z + .2, .34, .2, .34, '#c8ffa8', .5); G(x - .1, y + 2.44, z - .3, .24, .16, .24, '#c8ffa8'); B(x - .05, y + 2.95, z + .1, .16, 1.5, .16, '#a8743c', 'wood', 0, 0, -.45); B(x - .2, y + 2.6, z + .7, .2, .6, .2, '#e8dcc0', 'bone', .4, 0, .5);
-    emitter(x - .5, y + 2.6, z, 4, 1.8, () => emit(x - .5 + rand(-.5, .5), y + 2.5, z + rand(-.5, .5), one(['#c8ffa8', '#e8ffe0']), { n: 1, speed: .12, up: .9, g: -.3, life: 1.6, size: .12 }));
-    // a patched awning, the goblin banner, sacks and a lantern
-    for (const px of [-1.85, 1.75]) B(x + px, y + 2.2, z - .95, .16, 2.8, .16, '#6a4228', 'wood');
-    for (let q = 0; q < 6; q++) B(x - 1.6 + q * .65, y + 3.62, z - .78, .66, .14, 1.05, q % 2 ? '#e8d8b8' : '#c8483a', 'cloth', 0, .22);
-    B(x + 1.3, y + 1.35, z - .1, 1, 1, .9, '#c8b080', 'cloth', .3); B(x + 1.25, y + 1.98, z - .1, .5, .34, .46, '#c8b080', 'cloth', .3); B(x + 1.5, y + 1.15, z + .65, .6, .55, .6, '#d8703a', 'scale', .5);
-    B(x + 2.1, y + 2.1, z - .9, .12, 2.6, .12, '#4a3426', 'wood'); B(x + 2.55, y + 3, z - .9, .95, .95, .08, '#2f7a3a', 'cloth');
-    for (const s of [-1, 1]) { B(x + 2.55 + s * .42, y + 3.12, z - .85, .34, .14, .06, '#6ad85a', 'plain', 0, 0, s * .45); G(x + 2.55 + s * .16, y + 3.04, z - .84, .13, .1, .04, '#ffe86a'); }
-    B(x + 2.55, y + 2.92, z - .85, .46, .42, .06, '#6ad85a'); B(x + 2.55, y + 2.78, z - .81, .26, .07, .03, '#1a2a14');
-    G(x - 1.85, y + 3.25, z - .7, .3, .36, .3, '#ffd27a'); fire(x - .5, y + .15, z + 1.45, ['#ff8a2a', '#ffd23d'], .8);
-    B(x - 1.7, y + .14, z + 1.55, .9, .26, .5, '#a85050', 'cloth', .4);
-    camp = { x, y, z };
-  }
 
   /* ---------- open water ---------- */
   function sea(rr) {
@@ -1116,14 +1081,6 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
     return true;
   }
   const claim = k => { if (beacons[k]) beacons[k].gone = true; };
-  const shards = n => sockets.forEach((s, q) => s.material.color.set(q < n ? '#8affea' : '#3a3050'));
-  const vault = () => vaultAt;
-  const vaultOpen = () => {
-    if (!vaultLid || vaultLid.userData.open) return;
-    vaultLid.userData.open = .001;
-    fx.pillar(vaultAt.x, vaultAt.y, vaultAt.z, '#8affea', 1.8, 18, 1.6); fx.sparks(vaultAt.x, vaultAt.y + 1.5, vaultAt.z, ['#8affea', '#ffd23d'], 90, 9, 9, 1);
-  };
-
   function update(dt, me, solidAt) {
     if (!root) return;
     T += dt;
@@ -1159,12 +1116,11 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
       x.arrow.position.y = 3.9 + Math.abs(Math.sin(T * 3)) * .9; x.arrow.rotation.y = T * 2;
       if (Math.random() < dt * 24) { const a = rand(0, TAU); emit(x.x + Math.sin(a) * 3, x.y + .1, x.z + Math.cos(a) * 3, one(['#7ef9ff', '#b06bff', '#ffffff']), { n: 1, speed: .2, up: 3, g: -1, life: 1.2, size: .14 }); }
     }
-    if (vaultLid?.userData.open) { const u = vaultLid.userData; u.open = Math.min(1, u.open + dt * .6); vaultLid.position.y = vaultAt.y - u.open * .06; vaultLid.rotation.y = smooth(u.open) * 3.14; vaultLid.scale.setScalar(1 - smooth(u.open) * .45); }
   }
 
   function clear() {
-    animated.length = emitters.length = gates.length = beacons.length = sockets.length = 0;
-    vaultLid = vaultAt = exitLight = loom = null;
+    animated.length = emitters.length = gates.length = beacons.length = 0;
+    exitLight = loom = null;
     if (!root) return;
     scene.remove(root);
     root.traverse(o => { o.geometry?.dispose(); if (o.material && !shared.has(o.material)) o.material.dispose(); });
@@ -1173,5 +1129,5 @@ export function createWorld(THREE, scene, kit, { emit, fx, toWorld }) {
 
   // where this floor's sight stands (the recognisable part of it fits between y and y + height), for a camera that wants to look up at it
   const sight = () => L && { x: toWorld(L.exit[0]), y: L.terrain(0, -44) + .2 - DROP, z: HERO_Z, height: 16 };
-  return { REALMS, plan, build, update, clear, openGate, lightExit, claim, shards, vault, vaultOpen, camp: () => camp, sight, STEP };
+  return { REALMS, plan, build, update, clear, openGate, lightExit, claim, sight, STEP };
 }

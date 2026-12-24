@@ -621,7 +621,7 @@ export function createTitan(ctx) {
     tone(90, 28, .45, 'sawtooth', .2); tone(55, 30, .6, 'square', .12);
   }
   const talk = (key, who, text, color) => { if (!L.said[key]) { L.said[key] = 1; ctx.say?.(who, text, color); } };
-  const GRAN = '#ffc83d', NIB = '#7dff8a', GRANNY = 'Grandma Gristle';
+  const GRAN = '#ffc83d', NIB = '#7dff8a', GRANNY = 'Gran';
 
   /* =====================================================================================================
      THE HOST'S TURN

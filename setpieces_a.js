@@ -275,7 +275,7 @@ export function createSetpiecesA(ctx) {
           crackView.visible = S[3] > LAST;
           if (crackView.visible) { const c = spiral(S[3] - 8); crackView.position.set(c.x, c.y, c.z); crackView.rotation.y = c.a + Math.PI / 2; if ((peekT -= dt) < 0) { peekT = .12; puff(c.x, c.y, c.z, ['#ffb347', '#c88418'], 6, 4, 4); } }
         },
-        hud: S => S[3] > LAST && !S[10] ? 'ROLL onto the back step!' : S[3] > LAST ? 'Aboard! Hold on!' : (S[7] === 1 ? 'A PAW! BONK IT!  ' : '') + `Nursery in ${Math.ceil((L - S[3]) / 2)} m - grabbed ${S[9]} of ${S[1] >= 2 ? 4 : 3}`,
+        hud: S => S[3] > LAST && !S[10] ? 'ROLL onto the back step!' : S[3] > LAST ? 'Aboard! Hold on!' : (S[7] === 1 ? 'A PAW! BONK IT!  ' : 'Bonk the bear paws · ') + `Nursery in ${Math.ceil((L - S[3]) / 2)} m - grabbed ${S[9]} of ${S[1] >= 2 ? 4 : 3}`,
         target: S => S[7] === 1 ? tip(S) : spiral(S[3]),
         centre: () => ({ x: 0, y: 2, z: -CR.R }),
         camera: S => { const c = spiral(S[3]), me = ctx.me ?? c, a = c.a; return camera({ x: lerp(c.x, me.x, .45), y: lerp(c.y, me.y, .5) + .5, z: lerp(c.z, me.z, .45) }, 10.5, .78, Math.atan2(-Math.cos(a), Math.sin(a))); }

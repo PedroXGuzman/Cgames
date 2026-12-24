@@ -72,7 +72,7 @@ body:not(.crawl) #points,body.menu #points{display:none}
 @media (min-width:700px) and (min-height:600px) and (orientation:landscape){#crawlGoal{margin-top:9px}}      /* just under the health bar */
 body.bossing #crawlGoal{display:none}          /* the boss bar says it all, and the goal would sit on his face */
 @media (orientation:landscape){#bossBar{width:min(52vw,520px,calc(100vw - 408px*var(--u) - 2*var(--sr)))}}      /* clear of Roll and attack */
-@media (max-height:500px){.crawlgo{margin-top:6px;padding:2px;font-size:15px} #menu .pick button{height:26px} #menu .fine{display:none} #menu claude-share{margin-top:4px}}
+@media (max-height:500px){.crawlgo{margin-top:6px;padding:5px;font-size:20px} #menu .go .big{font-size:15px} #menu .pick button{height:26px} #menu .fine{display:none} #menu claude-share{margin-top:4px}}
 #lockButton.on{border-color:var(--gold);background:#4a3478}
 @media (pointer:coarse){#lockButton{display:none}}
 #crosshair{position:fixed;left:50%;top:46%;width:14px;height:14px;margin:-7px;border:2px solid rgba(255,255,255,.85);border-radius:50%;box-shadow:0 0 4px #000;pointer-events:none;z-index:2}
@@ -209,6 +209,7 @@ claude-share{display:flex;justify-content:center;margin-top:8px}
 #speech p{font-size:calc(12.5px*var(--u));line-height:1.3;min-height:2.6em}
 #speech p i{font-style:normal;visibility:hidden}
 body.bossing #speech{bottom:calc(var(--sb) + 8px + 42px*var(--u))}
+@media (orientation:landscape){body.bossing #banner.low{bottom:calc(var(--sb) + 26px + 44px*var(--u))}}   /* a title card never sits on the boss's bar */
 body.talking #banner.low{bottom:auto;top:24%}
 @media (max-height:420px){#speech{padding:4px 8px 5px 6px;gap:7px} #speech p{font-size:11px;line-height:1.22} #speech b{font-size:12px} #speech canvas{width:30px;height:30px}}
 /* phones on their side: a slim header leaves the sky and the floor's great sight clear; in a boss fight the talk moves off your goblin */
@@ -230,8 +231,15 @@ body.talking #banner.low{bottom:auto;top:24%}
 @media (orientation:portrait){#points{left:50%;transform:translateX(-50%);top:calc(var(--st) + 268px*var(--u));width:min(96vw,420px*var(--u));grid-template-columns:repeat(4,1fr)} #points small{grid-column:1/-1;text-align:center} #points button{text-align:center;padding:3px 1px}}
 @media (orientation:portrait){#speech{bottom:auto;top:calc(var(--st) + 178px*var(--u));width:min(94vw,540px)} body.bossing #speech{bottom:auto;top:calc(var(--st) + 66px + 92px*var(--u))} body.bossing #toast{top:56%} body.talking #banner.low{top:auto;bottom:calc(var(--sb) + 240px*var(--u))}}
 body.menu #speech,body.intro #speech{visibility:hidden}
-.floorpick{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:12px;color:var(--mute);text-align:left}
-.floorpick select{flex:1;min-width:0;font:800 14px var(--ui);color:var(--ink);background:var(--edge);border:2px solid var(--line);border-radius:10px;padding:6px 8px;touch-action:auto}
+/* the adventure: its few extra buttons, and a HUD that gets out of the way of camp and scenes */
+body.intro :is(#crawlTop,#arrow,#bossBar,#points,#advBar,#nowPlaying),body.camp #tags,body.lg-scene :is(#crawlTop,#arrow,#bossBar,#points,#advBar,#tags,#nowPlaying){visibility:hidden}
+#advBar{position:fixed;right:calc(var(--sr) + 10px);top:calc(var(--st) + 56px*var(--u));z-index:4;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+body.menu #advBar,body:not(.crawl) #advBar{display:none}
+#advBar button{background:var(--panel);border:2px solid var(--gold);border-radius:11px;padding:6px 12px 7px;font-size:calc(14px*var(--u));font-weight:800;min-height:36px}
+#advBar button[hidden]{display:none}
+#bossWords{font-size:calc(12px*var(--u));font-weight:800;line-height:1.2;color:#fff}
+#bossWords:empty{display:none}
+@media (orientation:portrait){body.bossing #speech{top:calc(var(--st) + 90px + 92px*var(--u))}}      /* clear of the big fight's own instruction */
 
 /* names, numbers, intro */
 .tag{left:0;top:0;z-index:2;transform:translate(-50%,-100%);font-size:calc(12px*var(--u));text-shadow:0 1px 2px #000,0 0 4px #000;white-space:nowrap;text-align:center}
@@ -304,6 +312,7 @@ body.menu :is(#emotes,#me,#top,#corner,#stick,#knob,#buttons,#toast,#callout),bo
       <button class="row" id="musicButton" type="button">Music: on</button>
       <button class="row" id="snowButton" type="button">Snowfall: on</button>
       <button class="row" id="mapsButton" type="button">Main menu</button>
+      <button class="row" id="lootRow" type="button" hidden></button>
       <button class="row" id="mute" type="button">Sound: on</button>
       <button class="row" id="shakeButton" type="button">Screen shake: full</button>
       <button class="row" id="full" type="button" hidden>Full screen</button>
@@ -330,7 +339,7 @@ body.menu :is(#emotes,#me,#top,#corner,#stick,#knob,#buttons,#toast,#callout),bo
 <div id="bossBar" class="hud" hidden><div id="bossName"></div><div class="track"><i id="bossFill"></i></div></div>
 <div id="arrow" class="hud" hidden>▲</div>
 <div id="points" hidden><small id="pointsLeft"></small><button type="button" data-k="might">Might<i>+damage</i></button><button type="button" data-k="vit">Vitality<i>+armor</i></button><button type="button" data-k="swift">Swift<i>+speed</i></button><button type="button" data-k="arc">Arcana<i>+crits</i></button></div>
-<div id="lobby" class="veil" hidden><div class="card"><h2>Dungeon party</h2><div id="lobbyList"></div><p class="fine" id="lobbyHint"></p><label class="floorpick" id="floorRow">First floor<select id="floorPick"><option value="">Random</option></select></label><button class="row" id="lootMode" type="button" style="margin-bottom:8px"></button><button class="big" id="lobbyStart" type="button">Start alone</button><button class="row" id="lobbyBack" type="button" style="margin-top:12px">Back</button></div></div>
+<div id="lobby" class="veil" hidden><div class="card"><h2>Dungeon party</h2><div id="lobbyList"></div><p class="fine" id="lobbyHint"></p><button class="row" id="lootMode" type="button" style="margin-bottom:8px"></button><button class="big" id="lobbyStart" type="button">Start alone</button><button class="row" id="lobbyBack" type="button" style="margin-top:12px">Back</button></div></div>
 <div id="relics" class="veil" hidden><div class="card"><h2 id="relicTitle"></h2><p class="fine" id="relicHint"></p><div id="relicList"></div></div></div>
 <div id="ending" class="veil" hidden><div class="card"><h1 id="endTitle"></h1><p class="fine" id="endText"></p><button class="big" id="endAgain" type="button">Back to the lobby</button><button class="row" id="endLeave" type="button" style="margin-top:8px">Main menu</button></div></div>
 
@@ -352,9 +361,9 @@ body.menu :is(#emotes,#me,#top,#corner,#stick,#knob,#buttons,#toast,#callout),bo
     </div>
     <div class="pane" id="paneGoblin"><div id="colors" role="group" aria-label="Goblin color"></div><div id="looks"></div></div>
     <div class="pane" id="paneMap" hidden><div id="maps" role="group" aria-label="Map"></div></div>
-    <div class="go"><button id="play" class="big" type="button">Play</button>
+    <button id="crawlButton" class="big crawlgo" type="button">Adventure</button>
+    <div class="go"><button id="play" class="big" type="button">Arena brawl</button>
     <button id="practice" class="row" type="button">Practice with bots</button></div>
-    <button id="crawlButton" class="big crawlgo" type="button">Dungeon crawl</button>
     <button class="row" id="menuKeys" type="button">Keyboard and mouse controls</button>
     <p class="fine" id="menuRoom">Checking who else is here</p>
     <claude-share></claude-share>
@@ -374,8 +383,8 @@ try {
 THREE.ColorManagement.enabled = false;
 // block kit, creatures, weapon motion and the dungeon's worlds (a missing art file must not stop the arena)
 const optional = path => import(path).catch(e => { console.warn(path, e); return {}; });
-const [{ createKit }, { createBestiary }, { createAnim }, { createFx }, worldMod, crittersA, crittersB, musicMod] = await Promise.all([
-  import('./kit.js'), import('./bestiary.js'), import('./anim.js'), import('./fx.js'), optional('./world.js'), optional('./critters_a.js'), optional('./critters_b.js'), optional('./music.js')]);
+const [{ createKit }, { createBestiary }, { createAnim }, { createFx }, worldMod, crittersA, crittersB, musicMod, layersMod, castlesMod] = await Promise.all([
+  import('./kit.js'), import('./bestiary.js'), import('./anim.js'), import('./fx.js'), optional('./world.js'), optional('./critters_a.js'), optional('./critters_b.js'), optional('./music.js'), optional('./layers.js'), optional('./castles.js')]);
 const kit = createKit(THREE);
 const bestiary = createBestiary(THREE, kit);
 
@@ -398,10 +407,14 @@ const CAPES = ['No cape', 'Hero red', 'Royal purple', 'Midnight', 'Rainbow', 'Ca
 /* ---------- maps ---------- */
 let N = 31;
 const T = 1.5, WALL_H = 2.4, BALCONY_H = 1.5;
-const toWorld = i => (i - (N - 1) / 2) * T;
-const toCell = x => Math.floor(x / T + (N - 1) / 2 + 0.5);
+// layered floors and set pieces (layers.js): while one is loaded it answers for the grid, on its own 61 cells
+let layers = null;
+const layered = () => !!layers?.active;
+const midCell = () => layered() ? 30 : (N - 1) / 2;
+const toWorld = i => (i - midCell()) * T;
+const toCell = x => Math.floor(x / T + midCell() + 0.5);
 let wall, high, ramp, hazard, tall, PADS = [], SPAWNS = [], torches = [], mapId = -1;
-const solid = (i, j) => i < 0 || j < 0 || i >= N || j >= N || wall[i][j];
+const solid = (i, j) => layered() ? layers.solid(i, j) : i < 0 || j < 0 || i >= N || j >= N || wall[i][j];
 let land = null, pit = null, footing = null;        // rolling ground, drops, and the size of big scenery
 function cellHeight(i, j, z, x) {             // floor height of cell (i,j) at world z (and x, on rolling ground)
   if (i < 0 || j < 0 || i >= N || j >= N) return 0;
@@ -413,9 +426,11 @@ function cellHeight(i, j, z, x) {             // floor height of cell (i,j) at w
   const run = dir === 'N' ? toWorld(j1) + T / 2 - z : z - (toWorld(j0) - T / 2);
   return Math.min(BALCONY_H, Math.max(0, run / len * BALCONY_H));
 }
-const heightAt = (x, z) => { const i = toCell(x), j = toCell(z); return pit[i]?.[j] ? (land ? land(x, z) : 0) : cellHeight(i, j, z, x); };
+const heightAt = (x, z) => { if (layered()) return layers.heightAt(x, z); const i = toCell(x), j = toCell(z); return pit[i]?.[j] ? (land ? land(x, z) : 0) : cellHeight(i, j, z, x); };
+// the floor under something whose height is known: layered places have several over one spot
+const groundAt = (x, z, y) => layered() ? layers.ground(x, z, y)?.y ?? y : heightAt(x, z);
 const isPit = (i, j) => !!pit[i]?.[j];
-const hazardAt = (x, z) => hazard[toCell(x)]?.[toCell(z)] ?? 0;
+const hazardAt = (x, z) => layered() ? 0 : hazard[toCell(x)]?.[toCell(z)] ?? 0;      // layers.js runs its own ice, water and lava
 
 // Each map: rock to start, then carve floor, add walls, hazards, platforms and ramps.
 const MAPS = [
@@ -834,6 +849,7 @@ function outerGround() {                    // follows the rolling ground outwar
 }
 const own = t => (t.userData.own = true, t);     // made for one level only
 function buildLevel(id, def = MAPS[id]) {
+  if (layered()) layers.clear();             // a grid floor replaces a layered one
   if (level) { scene.remove(level); level.traverse(o => { if (o.geometry && o.geometry !== cube) o.geometry.dispose(); o.material && o.geometry !== cube && o.material.dispose(); if (o.material?.map?.userData.own) o.material.map.dispose(); }); }
   mapId = def.custom ? -1 : id; layout(id, def); theme = def.theme;
   const dress = def.custom ? def.dress : id;
@@ -1101,7 +1117,7 @@ function makeGoblin(color) {
     setColor(c) { this.paint = c; const use = this.skin ?? c; for (const m of tinted) m.material.color.set(use); nose.material.color.set(use).multiplyScalar(0.55); },
     setSkin(c) { this.skin = c; this.setColor(this.paint); },
     flash(on) { for (const m of tinted) m.material.emissive.setScalar(on ? 0.8 : 0); },
-    remove() { this.cleanup.forEach(f => f()); scene.remove(root, shadow); shadow.geometry.dispose(); shadow.material.dispose(); root.traverse(o => o.material?.dispose()); }
+    remove() { this.cleanup.forEach(f => f()); root.removeFromParent(); shadow.removeFromParent(); shadow.geometry.dispose(); shadow.material.dispose(); root.traverse(o => o.material?.dispose()); }
   };
 }
 
@@ -1210,7 +1226,7 @@ function animateEffects(dt, time) {
     p.life -= dt;
     if (p.life <= 0) { parts[i] = parts[parts.length - 1]; parts.pop(); continue; }
     p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-    if (p.y < 0.05) { p.y = 0.05; p.vy *= -0.4; p.vx *= 0.7; p.vz *= 0.7; }
+    if (p.y < 0.05 && !layered()) { p.y = 0.05; p.vy *= -0.4; p.vx *= 0.7; p.vz *= 0.7; }      // layered places go below zero
   }
   parts.forEach((p, i) => {
     const s = p.size * Math.min(1, p.life / p.max * 1.8);
@@ -1227,11 +1243,12 @@ function animateEffects(dt, time) {
     r.m.scale.setScalar(0.2 + r.radius * k); r.m.material.opacity = 1 - k;
   }
   flashLight.intensity *= Math.exp(-9 * dt);
-  if (torches.length && Math.random() < dt * 14) { const t = torches[Math.random() * torches.length | 0]; emit(t.x, t.y + 0.2, t.z, theme.flame, { n: 1, speed: 0.4, up: 0.8, g: -0.8, life: 1.1, size: 0.07 }); }
+  if (torches.length && !layered() && Math.random() < dt * 14) { const t = torches[Math.random() * torches.length | 0]; emit(t.x, t.y + 0.2, t.z, theme.flame, { n: 1, speed: 0.4, up: 0.8, g: -0.8, life: 1.1, size: 0.07 }); }
 }
 let snowOn = true;
 try { snowOn = localStorage.getItem('lg-snow') !== 'off'; } catch {}
 function ambience(dt) {                  // each map has its own weather
+  if (layered()) { const air = layers.theme?.air; if (air && Math.random() < dt * 8) emit(me.x + Math.random() * 18 - 9, me.y + 3.5, me.z + Math.random() * 18 - 9, air, { n: 1, speed: 0.4, up: 0, g: 0.3, life: 3, size: 0.07 }); return; }
   if (mapId < 0) { if (!theme.noTorch && Math.random() < dt * 16) emit(me.x + Math.random() * 18 - 9, 3.5, me.z + Math.random() * 18 - 9, theme.air, { n: 1, speed: 0.4, up: 0, g: 0.3, life: 3, size: 0.07 }); return; }
   if (snowOn && Math.random() < dt * (mapId === 4 ? 60 : 16) && mapId !== 1) emit(me.x + Math.random() * 18 - 9, 5, me.z + Math.random() * 18 - 9, '#ffffff', { n: 1, speed: 0.35, up: 0, g: 0.35, life: 3.6, size: 0.07 });
   if (Math.random() > dt * 22) return;
@@ -1389,6 +1406,9 @@ const NAMES = { 40: 'Healing soup', 41: 'Speed boots', 42: 'Bubble shield', 43: 
 const NET = { sendMs: 45, smoothMs: 100, silentMs: 3000, keepMs: 1800 };
 const RULES = { round: 240000, target: 15, over: 9000, respawn: 2.5, spawnShield: 1.5, intro: 4600, immune: 2, legendEvery: 60000, legendWarn: 10000, maxItems: 18 };
 const CHESTS = Array.from({ length: 6 }, () => ({ x: 0, y: 0, z: 0 }));
+// on a layered map the grid's chests and dropped loot are put away; chestsAt() sets chests out on it
+let layeredChests = 0, parked = null;
+const chestShown = k => !layered() || k < layeredChests;
 function placeChests() {
   MAPS[mapId].chests.forEach(([i, j], k) => Object.assign(CHESTS[k], { x: toWorld(i), z: toWorld(j), y: cellHeight(i, j, toWorld(j)) }));
 }
@@ -1401,7 +1421,7 @@ const saved = window.claude?.hot?.data ?? {};
 const me = {
   x: toWorld(SPAWNS[0][0]), z: toWorld(SPAWNS[0][1]), y: 0, vy: 0, vx: 0, vz: 0, fx: 0, fz: 0, lavaT: 0, lastBy: '', lastAt: 0, face: Math.PI, color: saved.color ?? (Math.random() * COLORS.length | 0),
   walk: 0, dodgeT: 0, dodgeCd: 0, dodgeX: 0, dodgeZ: 0, attackT: -1, castT: -1, castW: 0, castN: 0, combo: 0, onPad: false, cool: 0, kx: 0, kz: 0, flashT: 0, moving: false,
-  hp: 100, coins: 0, slots: [{ w: 0 }, null], cur: 0, dead: 0, shieldT: 0, shield: false, boots: 0, shrunk: 0, flat: 0, bubble: 0, immune: 0, open: null, form: 0, formT: 0, giant: 0, frozen: 0, ghost: 0, emote: 0, emoteT: 0
+  hp: 100, coins: 0, slots: [{ w: 0 }, null], cur: 0, dead: 0, shieldT: 0, shield: false, boots: 0, shrunk: 0, flat: 0, bubble: 0, immune: 0, open: null, form: 0, formT: 0, giant: 0, frozen: 0, ghost: 0, emote: 0, emoteT: 0, holdT: 0
 };
 let attackHeld = false, shake = 0;
 let mode = 'brawl', crawl = null, brawlG = null;
@@ -1451,6 +1471,7 @@ function morph() {                        // the mask picks one of three beasts
 
 /* ---------- movement ---------- */
 function blocked(x, z, y) {
+  if (layered()) { const g = layers.ground(x, z, y); return !g || y - g.y > 0.6 || layers.blocksShot(x, y + 0.5, z); }
   const r = CFG.radius;
   const i0 = toCell(x - r), i1 = toCell(x + r), j0 = toCell(z - r), j1 = toCell(z + r);
   for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -1461,7 +1482,8 @@ function blocked(x, z, y) {
   }
   return false;
 }
-function move(dx, dz) {
+function move(dx, dz, dt) {            // dt only for walking: layered ice keeps your momentum
+  if (layered()) return void layers.move(me, dx, dz, CFG.radius, dt);
   const steps = Math.ceil(Math.hypot(dx, dz) / 0.15) || 1;
   for (let s = 0; s < steps; s++) {
     if (!blocked(me.x + dx / steps, me.z, me.y)) me.x += dx / steps;
@@ -1582,8 +1604,9 @@ function emote(n) {
   me.emote = n; me.emoteT = 2.2; floatText(me.x, me.y + 2.1, me.z, EMOTES[n], '#ffc83d');
   [[523, 784], [700, 900], [900, 500], [160, 90]][n - 1].forEach((f, i) => tone(f, f * 1.2, 0.12, 'square', 0.07, i * 0.12));
 }
+const sceneOn = () => mode === 'crawl' && !!crawl && crawl.frozen();      // a scene, a film or the tablecloth has the screen
 function attack() {
-  if (!started || show || me.dead > 0 || overNow()) return;
+  if (!started || show || me.dead > 0 || overNow() || sceneOn()) return;
   if (me.bubble > 0) { me.bubble -= 0.3; emit(me.x, me.y + 1, me.z, '#8ff3ff', { n: 6 }); SFX.bubble(); if (me.bubble <= 0) freeBubble(); return; }
   if (me.dodgeT > 0 || me.cool > 0 || me.flat > 0 || me.frozen > 0) { buffer.attack = performance.now(); return; }
   buffer.attack = 0;
@@ -1598,7 +1621,7 @@ function attack() {
     if (w.zone === 'meteor') {                       // lands on the nearest enemy ahead, else a few steps in front
       let d = 5;
       for (const o of targets()) if (o.visible) { const q = Math.hypot(o.x - me.x, o.z - me.z); if (q < w.range + 2 && Math.abs(angleDiff(Math.atan2(o.x - me.x, o.z - me.z), me.face)) < 0.75) d = q; }
-      tx = me.x + dx * d; tz = me.z + dz * d; ty = heightAt(tx, tz);
+      tx = me.x + dx * d; tz = me.z + dz * d; ty = groundAt(tx, tz, me.y + 1);
     }
     spawnZone(null, record(id, dx, dz, tx, ty, tz), 0);
     spend();
@@ -1623,6 +1646,7 @@ function attack() {
     (id === 11 ? SFX.bubble : id === 15 ? () => tone(110, 60, 0.1, 'sawtooth', 0.06) : SFX.shoot)();
     spend();
   }
+  noteSwing(myPeer, me.x, me.y, me.z, me.face);
   send();
 }
 function swap() {
@@ -1637,7 +1661,7 @@ function nearest(list, max) {
 function openOrPick() {
   if (!started || show || me.dead > 0 || me.bubble > 0 || me.flat > 0) return;
   if (mode === 'crawl' && crawl.interact()) return;
-  const chest = nearest(CHESTS.map((c, k) => ({ ...c, k })).filter(c => G.c[c.k][1] === 0 && Math.abs(c.y - me.y) < 1), 1.7);
+  const chest = nearest(CHESTS.map((c, k) => ({ ...c, k })).filter(c => chestShown(c.k) && G.c[c.k][1] === 0 && Math.abs(c.y - me.y) < 1), 1.7);
   if (chest) { const type = G.c[chest.k][0]; me.open = { k: chest.k, gen: G.c[chest.k][2], t: 0, need: type === 0 ? 0.5 : 2 }; return; }
   const item = nearest(liveItems().filter(i => i.kind >= 1 && i.kind <= MAXW), 1.4);
   if (item) request = { i: item.id, at: performance.now() };
@@ -1645,7 +1669,8 @@ function openOrPick() {
 const actions = {
   attack() { attackHeld = true; attack(); },
   dodge() {
-    if (!started || show || me.dead > 0 || me.flat > 0 || me.bubble > 0 || me.frozen > 0) return;
+    if (!started || show || sceneOn() || me.dead > 0 || me.flat > 0 || me.bubble > 0 || me.frozen > 0 || me.holdT > 0) return;
+    if (layered() && layers.release(me)) return;          // Roll lets go of a ladder, climb or line
     if (me.dodgeCd > 0) { buffer.dodge = performance.now(); return; }
     buffer.dodge = 0;
     const [wx, wz] = wish(), l = Math.hypot(wx, wz);
@@ -1654,6 +1679,7 @@ const actions = {
     me.face = Math.atan2(me.dodgeX, me.dodgeZ);
     stats.rolls++; me.emoteT = 0; me.dodgeT = CFG.dodge.time; me.dodgeCd = CFG.dodge.cooldown * (mode === 'crawl' ? Math.pow(0.75, crawl.has('swift')) : 1); me.attackT = me.castT = -1; me.open = null;
     emit(me.x, me.y + 0.15, me.z, '#b9abda', { n: 10, speed: 2, up: 0.6 }); tone(200, 500, 0.1, 'triangle');
+    if (layered() && !me.pinned) layers.jump(me, 6);      // on layered floors the roll hops too
   },
   swap,
   open: openOrPick
@@ -1817,11 +1843,11 @@ function launch(owner, a, age) {          // one trigger pull, possibly several 
 function spawnShot(owner, a, age) {
   const w = a.wave ? WAVES[a.wave] : WEAPONS[a.w], key = (owner ?? 'me') + ':' + a.id;
   const k = { owner, id: a.id, wid: a.w, wave: a.wave, x: a.x + a.dx * 0.6, y: a.y + (w.shot === 'chicken' ? 0.3 : 0.75), z: a.z + a.dz * 0.6, dx: a.dx, dz: a.dz, age: 0, bounces: 0, mesh: shotModel(w.shot) };
-  if (blocked(k.x, k.z, a.y)) { k.x = a.x; k.z = a.z; }
+  if (layered() ? layers.blocksShot(k.x, k.y, k.z) : blocked(k.x, k.z, a.y)) { k.x = a.x; k.z = a.z; }
   scene.add(k.mesh); shots.set(key, k);
   for (let t = 0; t + 1 / 60 <= age && shots.has(key); t += 1 / 60) stepShot(key, k, 1 / 60);
 }
-const shotBlocked = (x, z, y) => (solid(toCell(x), toCell(z)) && !isPit(toCell(x), toCell(z))) || (!land && cellHeight(toCell(x), toCell(z), z, x) > y + 0.1);
+const shotBlocked = (x, z, y) => layered() ? layers.blocksShot(x, y, z) : (solid(toCell(x), toCell(z)) && !isPit(toCell(x), toCell(z))) || (!land && cellHeight(toCell(x), toCell(z), z, x) > y + 0.1);
 function explode(key, k) {
   boom(k.x, k.y - 0.2, k.z); dropShot(key);
   if (!k.owner) for (const o of botList()) if (Math.hypot(k.x - o.x, k.z - o.z) < 2.4 + (o.r ?? 0)) botHurt(o, k.wid, WEAPONS[k.wid].damage, WEAPONS[k.wid].knock, (o.x - k.x) / 2, (o.z - k.z) / 2, WEAPONS[k.wid]);
@@ -1845,8 +1871,8 @@ function stepShot(key, k, dt) {
     }
   }
   let nx = k.x + k.dx * w.speed * dt, nz = k.z + k.dz * w.speed * dt, hit = false;
-  if (land && type !== 'bees' && type !== 'chicken') k.y += heightAt(nx, nz) - heightAt(k.x, k.z);       // shots hug the hills
-  if (type === 'chicken') { const h = heightAt(k.x, k.z) + 0.3; k.y = Math.max(h, k.y - 4 * dt); }
+  if (land && !layered() && type !== 'bees' && type !== 'chicken') k.y += heightAt(nx, nz) - heightAt(k.x, k.z);       // shots hug the hills
+  if (type === 'chicken') { const h = (layered() ? layers.ground(k.x, k.z, k.y)?.y ?? -99 : heightAt(k.x, k.z)) + 0.3; k.y = Math.max(h, k.y - 4 * dt); }
   if (type !== 'bees') {
     if (shotBlocked(nx, k.z, k.y)) { k.dx = -k.dx; nx = k.x; hit = true; }
     if (shotBlocked(k.x, nz, k.y)) { k.dz = -k.dz; nz = k.z; hit = true; }
@@ -1903,7 +1929,7 @@ function spawnZone(owner, a, age) {
   if (w.zone === 'strike') {
     for (let i = 0; i < 5; i++) {
       const d = 2.5 + i * 2, x = a.x + a.dx * d, z = a.z + a.dz * d;
-      spawnMeteor(owner, a.id + i, a.w, x, heightAt(x, z), z, Math.max(0.05, w.delay + i * 0.14 - age), w.blade ? 'blade' : true);
+      spawnMeteor(owner, a.id + i, a.w, x, groundAt(x, z, a.y + 1), z, Math.max(0.05, w.delay + i * 0.14 - age), w.blade ? 'blade' : true);
     }
     return tone(1200, 1900, 0.5, 'sine', 0.12);
   }
@@ -1921,6 +1947,7 @@ function spawnMeteor(owner, id, wid, x, y, z0, wait, gift) {
 }
 const mine = z => !z.owner;
 function inSight(x0, z0, x1, z1) {
+  if (layered()) return layers.canSee({ x: x0, y: layers.heightAt(x0, z0), z: z0 }, { x: x1, y: layers.heightAt(x1, z1), z: z1 });
   const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.5);
   for (let k = 1; k < n; k++) { const i = toCell(x0 + (x1 - x0) * k / n), j = toCell(z0 + (z1 - z0) * k / n); if (solid(i, j) && !isPit(i, j)) return false; }
   return true;
@@ -1938,7 +1965,7 @@ function fire(z) {
     if (!mine(z) && d < w.radius && Math.abs(me.y - z.y) < 1.6) zoneHit(z, (me.x - z.x) / (d || 1), (me.z - z.z) / (d || 1));
   } else if (z.type === 'beam') {
     let len = 0.6;
-    while (len < w.range && !solid(toCell(z.x + z.dx * len), toCell(z.z + z.dz * len))) len += 0.4;
+    while (len < w.range && !(layered() ? layers.blocksShot(z.x + z.dx * len, z.y + 0.8, z.z + z.dz * len) : solid(toCell(z.x + z.dx * len), toCell(z.z + z.dz * len)))) len += 0.4;
     const a = new THREE.Vector3(z.x + z.dx * 0.6, z.y + 0.8, z.z + z.dz * 0.6), b = new THREE.Vector3(z.x + z.dx * len, z.y + 0.8, z.z + z.dz * len);
     segment(z.g, a, b, '#ffffff', 0.16);
     RAINBOW.forEach((c, k) => { const off = new THREE.Vector3(Math.sin(k * 1.05) * 0.22, Math.cos(k * 1.05) * 0.22, 0); segment(z.g, a.clone().add(off), b.clone().add(off), c, 0.16); });
@@ -1970,7 +1997,7 @@ function fire(z) {
   }
 }
 function openHole(k) {                    // where a black hole bomb lands
-  const z = addZone({ type: 'hole', owner: k.owner, id: k.id, wid: k.wid, x: k.x, y: heightAt(k.x, k.z), z: k.z, life: 2.2 });
+  const z = addZone({ type: 'hole', owner: k.owner, id: k.id, wid: k.wid, x: k.x, y: groundAt(k.x, k.z, k.y), z: k.z, life: 2.2 });
   const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 1), new THREE.MeshBasicMaterial({ color: '#05000a' }));
   const halo = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.5, 28), glowMat('#b06bff', 0.75));
   core.position.set(z.x, z.y + 1, z.z); halo.position.copy(core.position); z.g.add(core, halo); z.core = core; z.halo = halo;
@@ -2010,7 +2037,7 @@ function stepZones(dt) {
         if (home && !z.gift && z.t < z.wait * 0.8) {
           let best = null, bd = 6;
           for (const q of mine(z) ? targets() : [me]) { if (q.visible === false || (q === me && me.dead > 0)) continue; const d = Math.hypot(q.x - z.x, q.z - z.z); if (d < bd) { bd = d; best = q; } }
-          if (best && bd > 0.05) { const step = Math.min(bd, home * dt); z.x += (best.x - z.x) / bd * step; z.z += (best.z - z.z) / bd * step; z.y = heightAt(z.x, z.z); z.disc.position.set(z.x, z.y + 0.1, z.z); }
+          if (best && bd > 0.05) { const step = Math.min(bd, home * dt); z.x += (best.x - z.x) / bd * step; z.z += (best.z - z.z) / bd * step; z.y = groundAt(z.x, z.z, z.y + 1); z.disc.position.set(z.x, z.y + 0.1, z.z); }
         }
         const left = Math.max(0, z.wait - z.t) / z.total;
         z.rock.position.set(z.x + left * 3, z.y + 0.6 + left * 14, z.z + left * 3); z.rock.rotation.set(z.t * 7, z.t * 5, 0);
@@ -2050,7 +2077,7 @@ function hurt(from, id, w, wid, dx, dz) {
   if (effect === 'shrink') { me.shrunk = 5; floatText(me.x, me.y + 2, me.z, 'TINY!', '#46e0a0'); }
   if (effect === 'flat' && me.immune <= 0) { me.flat = 1; me.immune = 1 + RULES.immune; SFX.squeak(); floatText(me.x, me.y + 2, me.z, 'SPLAT', '#ff6a9a'); }
   if (effect === 'bubble' && me.immune <= 0) { me.bubble = 3; me.immune = 3 + RULES.immune; SFX.bubble(); toast('Trapped! Tap Attack fast to pop out'); }
-  if (effect === 'warp') { const [i, j] = SPAWNS[Math.random() * SPAWNS.length | 0]; emit(me.x, me.y + 0.8, me.z, '#ff5ef0', { n: 30 }); me.x = toWorld(i); me.z = toWorld(j); me.y = 0; floatText(me.x, me.y + 2, me.z, 'WHOOPS', '#ff5ef0'); }
+  if (effect === 'warp') { const [i, j] = SPAWNS[Math.random() * SPAWNS.length | 0]; emit(me.x, me.y + 0.8, me.z, '#ff5ef0', { n: 30 }); if (layered()) placeAt(...layers.checkpoint(me)); else { me.x = toWorld(i); me.z = toWorld(j); me.y = 0; } floatText(me.x, me.y + 2, me.z, 'WHOOPS', '#ff5ef0'); }
   me.hp = Math.max(0, Math.min(100, me.hp - damage)); me.kx += dx * w.knock; me.kz += dz * w.knock;
   if (damage > 0) { kick(dx, dz, Math.min(0.5, 0.1 + damage * 0.012)); hitStop(Math.min(0.11, 0.03 + damage * 0.0025)); me.hurtX = dx; me.hurtZ = dz; navigator.vibrate?.(30); }
   me.flashT = 0.12; shake = Math.max(shake, Math.min(0.35, 0.1 + Math.abs(damage) * 0.01)); me.open = null;
@@ -2080,6 +2107,11 @@ function die(killer, wid) {
   koMessage(wid, $('nick').value.trim() || 'You', nameOf(killer));
 }
 function respawn() {
+  if (layered()) {                           // back to the last safe ledge
+    placeAt(...layers.checkpoint(me)); me.hp = 100; me.dead = 0; me.shieldT = RULES.spawnShield;
+    ring(me.x, me.y, me.z, COLORS[me.color], 2.5); emit(me.x, me.y + 0.5, me.z, COLORS[me.color], { n: 30, up: 5 });
+    return;
+  }
   let best = SPAWNS[0], score = -1;
   for (const s of SPAWNS) {
     const x = toWorld(s[0]), z = toWorld(s[1]);
@@ -2108,7 +2140,7 @@ function readState(p) {
   const [x, y, z, face, flags, atk, w, hp, color, coins, hat, mug, cape, skin, back, pet, emote, bites, lava, rolls] = q;
   if (!(int(skin, 0, SKINS.length - 1) && int(back, 0, BACKS.length - 1) && int(pet, 0, PETS.length - 1))) return null;
   if (!(int(emote, 0, 4) && int(bites, 0, 999) && int(lava, 0, 999) && int(rolls, 0, 9999))) return null;
-  if (!(num(x, -LIM, LIM) && num(y, -6, 14) && num(z, -LIM, LIM) && num(face, -7, 7) && int(flags, 0, 8191) && num(atk, -1, 3) && int(w, 0, MAXW) && num(hp, 0, 100) && int(color, 0, COLORS.length - 1) && int(coins, 0, 9999) && int(hat, 0, HATS.length - 1) && int(mug, 0, FACES.length - 1) && int(cape, 0, CAPES.length - 1))) return null;
+  if (!(num(x, -LIM, LIM) && num(y, -64, 96) && num(z, -LIM, LIM) && num(face, -7, 7) && int(flags, 0, 8191) && num(atk, -1, 3) && int(w, 0, MAXW) && num(hp, 0, 100) && int(color, 0, COLORS.length - 1) && int(coins, 0, 9999) && int(hat, 0, HATS.length - 1) && int(mug, 0, FACES.length - 1) && int(cape, 0, CAPES.length - 1))) return null;
   return { x, y, z, face, flags, atk, w, hp, color, coins, emote, stats: { bites, lava, rolls }, look: [hat, mug, cape, skin, back, pet] };
 }
 function makeRemote(peer) {
@@ -2142,6 +2174,7 @@ function receive(o, p, now) {
   o.request = p.q && typeof p.q === 'object' ? p.q : null;
   o.drop = Array.isArray(p.dr) ? p.dr : null;
   o.round = int(p.r, 0, 1e6) ? p.r : 0;
+  o.hidden = p.hm === 1;                     // their set piece is drawing something else in their place
   o.g = p.g ?? null;
   if (o.round === G.r && p.d && typeof p.d === 'object') {
     const clean = {};
@@ -2164,11 +2197,15 @@ function receive(o, p, now) {
   for (const a of (Array.isArray(p.a) ? p.a.slice(0, 12) : [])) {
     if (!Array.isArray(a) || a.length !== 9) continue;
     const [id, wid, x, y, z, dx, dz, age, extra] = a;
-    if (!idOk(id) || o.seen.has(id) || !(int(wid, 0, MAXW) && num(x, -LIM, LIM) && num(y, -6, 14) && num(z, -LIM, LIM) && num(dx, -1, 1) && num(dz, -1, 1) && num(age, 0, NET.keepMs) && num(extra, 0, 4))) continue;
+    if (!idOk(id) || o.seen.has(id) || !(int(wid, 0, MAXW) && num(x, -LIM, LIM) && num(y, -64, 96) && num(z, -LIM, LIM) && num(dx, -1, 1) && num(dz, -1, 1) && num(age, 0, NET.keepMs) && num(extra, 0, 4))) continue;
     o.seen.add(id);
     const len = Math.hypot(dx, dz); if (len < 0.5) continue;
     const late = (age + oneWay) / 1000, w = WEAPONS[wid];
-    if (late < 0.8 && !w.morph) { o.swingFrom = now - late * 1000; o.swingW = wid; o.combo = wid === 0 ? Math.round(extra) : 0; o.swingN = (o.swingN ?? 0) + 1; }
+    if (late < 0.8 && !w.morph) {
+      o.swingFrom = now - late * 1000; o.swingW = wid; o.combo = wid === 0 ? Math.round(extra) : 0; o.swingN = (o.swingN ?? 0) + 1;
+      const at = w.zone === 'meteor' ? st : { x, y, z };          // a meteor's packet says where it lands, not who called it
+      noteSwing(o.peer, at.x, at.y, at.z, Math.atan2(dx, dz));
+    }
     if (w.zone) {
       if (late < w.delay + 0.3) spawnZone(o.peer, { id, w: wid, x, y, z, dx: dx / len, dz: dz / len }, Math.min(late, w.delay - 0.05));
     } else if (w.shot) {
@@ -2361,7 +2398,7 @@ let G = { r: 1, m: 4, intro: 0, left: RULES.round, over: 0, legend: RULES.legend
 let amHost = true;
 const hostOnly = { refill: [0, 0, 0, 0, 0, 0], drops: new Set(), taken: new Map() };
 const overNow = () => G.over > 0;
-const liveItems = () => G.i.filter(i => !i[4]).map(([id, kind, x, z]) => ({ id, kind, x, z }));
+const liveItems = () => G.i.filter(i => !i[4] && !parked?.has(i[0])).map(([id, kind, x, z]) => ({ id, kind, x, z }));
 function readG(g) {
   if (!g || !int(g.r, 1, 1e6) || !int(g.m, 0, MAPS.length - 1) || !num(g.intro, 0, RULES.intro) || !num(g.left, 0, RULES.round) || !num(g.over, 0, RULES.over) || !num(g.legend, 0, RULES.legendEvery) || !Array.isArray(g.c) || g.c.length !== 6 || !Array.isArray(g.i) || g.i.length > 30 || !peerOk(g.win)) return null;
   if (!g.c.every(c => Array.isArray(c) && int(c[0], 0, 2) && int(c[1], 0, 1) && int(c[2], 0, 1e6) && peerOk(c[3]) && int(c[4], 0, 1))) return null;
@@ -2515,7 +2552,7 @@ function worldVisuals(dt, time) {
     const v = chestViews[k], [type, open, gen, winner, mimic] = c, key = `${mapId}.${G.r}.${gen}.${type}.${open}`;
     v.g.position.set(CHESTS[k].x, CHESTS[k].y, CHESTS[k].z);
     const hidden = open && gen === 0 && (k === 5 || mode === 'crawl');
-    v.g.visible = !hidden;
+    v.g.visible = !hidden && chestShown(k);
     if (v.key !== key) {
       const prior = v.key; v.key = key; buildChest(v, type, open && mimic);
       const p = CHESTS[k];
@@ -2528,7 +2565,7 @@ function worldVisuals(dt, time) {
       } else if (!open && prior && k === 5) { toast('The LEGENDARY chest has landed!'); boom(p.x, p.y, p.z); }
     }
     v.lid.rotation.x += ((open ? -1.9 : mimic ? Math.sin(time * 12) * 0.3 : 0) - v.lid.rotation.x) * Math.min(1, dt * 12);
-    if (!open && type && Math.random() < dt * (type === 2 ? 24 : 5)) emit(CHESTS[k].x + Math.random() - 0.5, CHESTS[k].y + 0.3, CHESTS[k].z + Math.random() - 0.5, type === 2 ? ['#ff5ef0', '#ffd23d'] : '#fff0a0', { n: 1, speed: 0.2, up: 1, g: -1.5, life: 1, size: 0.09 });
+    if (!open && type && chestShown(k) && Math.random() < dt * (type === 2 ? 24 : 5)) emit(CHESTS[k].x + Math.random() - 0.5, CHESTS[k].y + 0.3, CHESTS[k].z + Math.random() - 0.5, type === 2 ? ['#ff5ef0', '#ffd23d'] : '#fff0a0', { n: 1, speed: 0.2, up: 1, g: -1.5, life: 1, size: 0.09 });
   });
   if (!G.over && G.legend < RULES.legendWarn && warned !== G.r + '.' + G.c[5][2]) { warned = G.r + '.' + G.c[5][2]; toast('Legendary chest in the center in 10 seconds!'); SFX.horn(); }
   if (!G.over && G.legend < RULES.legendWarn && Math.random() < dt * 30) emit(Math.random() * 1.6 - 0.8, 6, Math.random() * 1.6 - 0.8, ['#ff5ef0', '#ffd23d', '#fff'], { n: 1, speed: 0.1, up: 0, g: 5, life: 1, size: 0.16 });
@@ -2542,12 +2579,13 @@ function worldVisuals(dt, time) {
       if (kind <= MAXW) model.children.forEach(m => m.position.z -= 0.45);
       const rank = WEAPONS[kind]?.rarity ?? 0; g.add(model, beam(ITEM_GLOW(kind), kind === 43 ? 0.9 : 1.6 + rank * 0.6, kind === 43 ? 0.6 : 1 + rank * 0.12));
       if (rank >= 4) g.add(beam('#ffffff', 2 + rank * 0.6, 0.45));
-      g.position.set(x, heightAt(x, z), z); scene.add(g); itemViews.set(id, v = { g, model, t: 0 });
+      g.position.set(x, groundAt(x, z, me.y + 1), z); scene.add(g); itemViews.set(id, v = { g, model, t: 0 });
     }
+    v.g.visible = !parked?.has(id);
     v.t += dt;
     v.model.position.y = 0.55 + Math.sin(time * 3 + x) * 0.12 + Math.max(0, 1 - v.t * 3) * 0.8;
     v.model.rotation.y = time * 2.4 + z;
-    if (kind !== 43 && Math.random() < dt * (4 + (WEAPONS[kind]?.rarity ?? 0) * 5)) emit(x, heightAt(x, z) + 0.3, z, ITEM_GLOW(kind), { n: 1, speed: 0.5, up: 1, g: -1, life: 0.8, size: 0.07 });
+    if (kind !== 43 && v.g.visible && Math.random() < dt * (4 + (WEAPONS[kind]?.rarity ?? 0) * 5)) emit(x, groundAt(x, z, me.y + 1) + 0.3, z, ITEM_GLOW(kind), { n: 1, speed: 0.5, up: 1, g: -1, life: 0.8, size: 0.07 });
   }
   for (const [id, v] of itemViews) if (!seen.has(id)) { emit(v.g.position.x, v.g.position.y + 0.6, v.g.position.z, '#fff', { n: 8, speed: 2 }); scene.remove(v.g); itemViews.delete(id); }
 }
@@ -2570,6 +2608,7 @@ function send() {
   for (const o of remotes.values()) if (o.t !== null) echo[o.peer] = [o.t, Math.round(now - o.at)];
   const crawling = mode === 'crawl';
   const state = {
+    hm: me.hidden ? 1 : null,                // presence is a patch: null takes the key away again
     v: 9, c: null, n: $('nick').value.trim().slice(0, 12), t: Math.round(now), j: Math.round(now - joinedAt), e: echo, r: G.r,
     s: [r2(me.x), r2(me.y), r2(me.z), r2(angleDiff(me.face, 0)), myFlags(), r2(me.attackT), weaponId(), Math.round(me.hp), me.color, me.coins, ...look, me.emoteT > 0 ? me.emote : 0, stats.bites, stats.lava, stats.rolls],
     a: myAttacks.filter(a => now - a.born < NET.keepMs).map(a => [a.id, a.w, r2(a.x), r2(a.y), r2(a.z), r2(a.dx), r2(a.dz), Math.round(now - a.born), r2(a.extra)]),
@@ -2619,7 +2658,7 @@ function placeTags(lead) {
 }
 
 /* ---------- the camera holds its distance; whatever stands in the way dissolves ---------- */
-const wantDist = () => view().dist * cam.zoom * (shiftLock ? 0.78 : 1) * (mode === 'crawl' && cam.mode === 0 ? crawl.pull() : 1) * bossZoom();
+const wantDist = () => view().dist * cam.zoom * (shiftLock ? 0.78 : 1) * (mode === 'crawl' && cam.mode === 0 && !layered() ? crawl.pull() : 1) * bossZoom();
 function bossZoom() {                      // step back further the further away the boss is
   const b = mode === 'crawl' && crawl ? crawl.lock() : null;
   return b && !b.custom ? 1.45 + Math.min(0.4, Math.max(0, Math.hypot(b.x - me.x, b.z - me.z) - 8) / 30) : 1;
@@ -2685,40 +2724,72 @@ function updateCamera(dt, snap) {
   seeOther = false;
   if (mode === 'crawl' && crawl.cameraShot(camera)) { if (crawl.run.boss?.custom && crawl.run.boss.intro > .5) filmFromBehind(); else frameShot(); camDist = camera.position.distanceTo(playerPoint(mid)); return; }
   // the camera trails the goblin a little and peeks toward where you are heading
+  const on = layered(), fp = firstPerson();
+  const shot = mode === 'crawl' && !fp ? crawl.stageCam?.() ?? null : null;       // a set piece frames itself
+  const hint = on && !fp ? layers.camera(me, camYaw, { x: me.vx, z: me.vz }) : null;      // a layered map's zones
+  if (viewJump) snap = true;
+  const turnTo = shot?.yaw ?? hint?.yaw ?? null;
+  stageYaw = turnTo !== null && !shiftLock;
+  if (stageYaw) {                            // the stick follows camYaw, so walking stays true to the screen
+    if (viewJump) camYaw = yawGoal = turnTo;
+    else if (performance.now() - dragged > 2500) yawGoal += angleDiff(turnTo, yawGoal) * Math.min(1, dt * 2.5);
+  }
+  viewJump = false;
+  if (on) zoneFog(hint?.fog);
   const boss = mode === 'crawl' ? crawl.lock() : null;
   const big = mode === 'crawl' && !firstPerson() ? crawl.bossCam() : null;     // the last boss brings his own framing
   if (big) { if (!shiftLock && performance.now() - dragged > 2500) yawGoal += angleDiff(0, yawGoal) * Math.min(1, dt * 2.5); }
-  else if (boss && !firstPerson() && !shiftLock && performance.now() - dragged > 2500) {      // turn to keep the boss ahead of you
+  else if (boss && !stageYaw && !firstPerson() && !shiftLock && performance.now() - dragged > 2500) {      // turn to keep the boss ahead of you
     const face = Math.atan2(me.x - boss.x, me.z - boss.z);
     if (Math.hypot(me.x - boss.x, me.z - boss.z) > 2.5) yawGoal += angleDiff(face, yawGoal) * Math.min(1, dt * 1.8);
   }
   const toward = d => Math.max(-3.2, Math.min(3.2, d * 0.35));              // lean toward a boss without leaving you behind
-  const goalX = me.x + me.vx * 0.16 + (boss && !big ? toward(boss.x - me.x) : 0), goalZ = me.z + me.vz * 0.16 + (boss && !big ? toward(boss.z - me.z) : 0);
-  if (snap || Math.hypot(goalX - focus.x, goalZ - focus.z) > 9) { focus.x = goalX; focus.y = me.y; focus.z = goalZ; }
+  const sight = shot?.focus;
+  const goalX = sight ? sight.x ?? me.x : me.x + me.vx * 0.16 + (boss && !big ? toward(boss.x - me.x) : 0), goalZ = sight ? sight.z ?? me.z : me.z + me.vz * 0.16 + (boss && !big ? toward(boss.z - me.z) : 0);
+  const goalY = sight ? sight.y ?? me.y : me.y;
+  if (snap || Math.hypot(goalX - focus.x, goalZ - focus.z) > (sight ? 30 : 9)) { focus.x = goalX; focus.y = goalY; focus.z = goalZ; }
   const q = 1 - Math.exp(-11 * dt);
-  focus.x += (goalX - focus.x) * q; focus.z += (goalZ - focus.z) * q; focus.y += (me.y - focus.y) * (1 - Math.exp(-7 * dt));
+  focus.x += (goalX - focus.x) * q; focus.z += (goalZ - focus.z) * q; focus.y += (goalY - focus.y) * (1 - Math.exp(-7 * dt));
   if (firstPerson()) {                      // eyes of the goblin
     const h = me.y + (me.formT > 0 ? BEASTS[me.form].height * 0.85 : me.giant > 0 ? 1.9 : me.shrunk > 0 ? 0.7 : 1.25) + Math.abs(Math.sin(me.walk)) * 0.05;
     camera.position.set(me.x, h, me.z);
     camera.lookAt(me.x - Math.sin(camYaw), h - 0.12 + cam.tilt * -0.6, me.z - Math.cos(camYaw));
     camDist = 0; return;
   }
-  const tx = focus.x, ty = focus.y + 1.25, tz = focus.z;
-  const vista = mode === 'crawl' && cam.mode === 0 ? crawl.tilt(camera.aspect) : 0;            // look out to the horizon in wide places
+  const tx = focus.x, ty = focus.y + (shot ? 1 : 1.25), tz = focus.z;
+  const vista = !on && mode === 'crawl' && cam.mode === 0 ? crawl.tilt(camera.aspect) : 0;            // look out to the horizon in wide places
+  const zone = cam.mode === 0 ? hint : null;            // zone tilt and distance are for the Classic camera
   // a tall boss pokes out of a short, wide screen: film him flatter and from a little further off
-  const squat = boss && !big && cam.mode === 0 ? Math.max(0, Math.min(1, (camera.aspect - 1.2) / 0.6)) : 0;
-  const pitch = Math.max(0.12, Math.min(1.52, (big ? big.pitch : view().pitch + vista - 0.22 * squat) + cam.tilt)), want = big ? big.dist * cam.zoom : wantDist() * (1 + 0.18 * squat);
+  const squat = boss && !big && !shot && cam.mode === 0 ? Math.max(0, Math.min(1, (camera.aspect - 1.2) / 0.6)) : 0;
+  const pitch = Math.max(0.12, Math.min(1.52, (shot?.pitch ?? (big ? big.pitch : zone?.pitch ?? view().pitch + vista - 0.22 * squat)) + cam.tilt));
+  const want = shot?.dist ? shot.dist * cam.zoom : big ? big.dist * cam.zoom : zone?.dist ? zone.dist * cam.zoom * bossZoom() : wantDist() * (1 + 0.18 * squat);
   camPitch += (pitch - camPitch) * (snap ? 1 : Math.min(1, dt * 12));
   camDist = snap || !camDist ? want : camDist + (want - camDist) * Math.min(1, dt * 4);
   camera.position.set(tx + Math.sin(camYaw) * Math.cos(camPitch) * camDist, ty + Math.sin(camPitch) * camDist, tz + Math.cos(camYaw) * Math.cos(camPitch) * camDist);
-  const lead = CFG.camera.lead * Math.min(1.3, camDist / CFG.camera.dist) * (view().pitch > 1.3 ? 0.2 : 1);
-  const lift = big ? big.lift : mode === 'crawl' && cam.mode === 0 ? crawl.lift(camera.aspect) : 0;
+  const lead = shot ? 0 : CFG.camera.lead * Math.min(1.3, camDist / CFG.camera.dist) * (view().pitch > 1.3 ? 0.2 : 1);
+  const lift = shot ? 0 : big ? big.lift : !on && mode === 'crawl' && cam.mode === 0 ? crawl.lift(camera.aspect) : 0;
   aimAt.set(tx - Math.sin(camYaw) * lead, ty - 0.3 + lift, tz - Math.cos(camYaw) * lead);
-  const side = (big ? 0 : shiftLock ? 1.1 : view().side) ?? 0;          // over the shoulder
+  const side = (big || shot ? 0 : shiftLock ? 1.1 : view().side) ?? 0;          // over the shoulder
   if (side) { const sx = Math.cos(camYaw) * side, sz = -Math.sin(camYaw) * side; camera.position.x += sx; camera.position.z += sz; aimAt.x += sx; aimAt.z += sz; }
   // never under rising ground
-  camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 0.9);
-  keepInFrame(look3.copy(aimAt));
+  if (!on) camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 0.9);
+  else if (!shot) {                           // layered: come closer rather than sit inside rock
+    head.set(me.x, me.y + 1.2, me.z);
+    const k = layers.cameraClip(head, camera.position);
+    clipK = k < clipK ? k : clipK + (k - clipK) * Math.min(1, dt * 3);
+    if (clipK < 1) camera.position.lerpVectors(head, camera.position, clipK);
+  }
+  // a set piece showing off something far from your goblin keeps its own framing
+  if (sight && Math.hypot(focus.x - me.x, focus.z - me.z) > camDist * 0.6) lookFrom(look3.copy(aimAt));
+  else keepInFrame(look3.copy(aimAt));
+}
+const head = new THREE.Vector3();
+let stageYaw = false, viewJump = false, clipK = 1, fogZone = false;
+function zoneFog(f) {                        // a layered zone may thicken the air; leaving it gives the map's own back
+  if (!f && !fogZone) return;
+  const t = layers.theme ?? {};
+  fogZone = !!f;
+  scene.fog.near = f?.near ?? t.fog?.[0] ?? 34; scene.fog.far = f?.far ?? t.fog?.[1] ?? 100; scene.fog.color.set(f?.color ?? t.sky?.[1] ?? '#8aa0d0');
 }
 const look3 = new THREE.Vector3();
 function seeThroughUpdate(on, x, y, z) {
@@ -3015,28 +3086,126 @@ function resetChestViews() { for (const v of chestViews) v.key = ''; }
 function dropEverything() {
   for (const key of [...shots.keys()]) dropShot(key);
   clearZones(); request = null; myDrop = null;
+  clearHolds();
   Object.assign(me, { formT: 0, hp: 100, dead: 0, flat: 0, bubble: 0, shrunk: 0, frozen: 0, giant: 0, ghost: 0, boots: 0, shield: false, kx: 0, kz: 0, vx: 0, vz: 0, fx: 0, fz: 0, attackT: -1, castT: -1, open: null });
 }
 const attempt = (what, make, fallback) => { try { return make() ?? fallback; } catch (e) { console.warn(what, e); return fallback; } };
+/* ---------- layered floors and set-piece hooks (layers.js). Every hook moves or hides this device's own goblin ---------- */
+let pinNext = null, pushX = 0, pushZ = 0, layerTime = 0, gridView = null;
+const swingLog = [];
+function clearHolds() { pinNext = null; pushX = pushZ = 0; swingLog.length = 0; me.pinned = false; me.holdT = 0; me.hidden = false; }
+function noteSwing(peer, x, y, z, face) {   // every goblin's attacks, for set pieces and floor switches
+  if (swingLog.length >= 32) swingLog.shift();
+  swingLog.push({ peer, x, y, z, face, at: performance.now() });
+  if (layered() && layers.host()) layers.hit(x + Math.sin(face), y + 0.8, z + Math.cos(face));
+}
+const swings = () => { const now = performance.now(); return swingLog.splice(0).filter(s => now - s.at < 1000).map(({ peer, x, y, z, face }) => ({ peer, x, y, z, face })); };
+function resettle() {                       // layers.js remembers where a goblin stood: one that was moved must start fresh
+  if (!layered()) return;
+  const y = me.y; me.y = y + 500; layers.move(me, 0, 0); me.y = y;
+}
+function placeAt(x, y, z, face) {
+  if (![x, y, z].every(Number.isFinite)) return;
+  if (Math.hypot(x - me.x, y - me.y, z - me.z) > 4) viewJump = true;
+  me.x = x; me.y = y; me.z = z; if (Number.isFinite(face)) me.face = angleDiff(face, 0);
+  me.vx = me.vz = me.vy = me.kx = me.kz = me.fx = me.fz = 0; me.dodgeT = 0; me.open = null;
+  resettle();
+}
+function holdAt(at) {
+  if ([at.x, at.y, at.z].every(Number.isFinite)) { me.x = at.x; me.y = at.y; me.z = at.z; }
+  if (Number.isFinite(at.face)) me.face = angleDiff(at.face, 0);
+  me.vx = me.vz = me.vy = me.kx = me.kz = me.fx = me.fz = 0; me.walk = 0; me.moving = false;
+}
+function partyList() {                      // me first
+  return [{ peer: myPeer, x: me.x, y: me.y, z: me.z, face: me.face, alive: me.dead <= 0 && me.ghost <= 0, emote: me.emoteT > 0 && me.dead <= 0 ? me.emote : 0, swing: me.castN, dodge: me.dodgeT > 0 }, ...crawlApi.mates()];
+}
+function stepLayers(dt) {                   // movers, mechanics and scenery, on the floor clock every device shares
+  layers.focus(me.y);
+  layers.host(mode === 'crawl' ? crawl.isHost() : true);
+  layerTime += dt;
+  layers.update(dt, (mode === 'crawl' ? crawl.run?.ftime : undefined) ?? layerTime, partyList().filter(q => q.alive));
+}
+function fallLayered(dt) {                  // gravity, ledges, lifts and pads; a fall or a ducking never knocks you out
+  const res = layers.physics(me, dt);
+  if (res.door) { camYaw = yawGoal = res.door.camYaw; me.face = angleDiff(res.door.yaw, 0); viewJump = true; }
+  const cost = Math.min(res.fell === 'void' || res.reset === 'lava' ? 10 : res.fell === 'hard' ? 8 : 0, me.hp - 1);
+  if (cost > 0) { me.hp -= cost; me.flashT = 0.12; floatText(me.x, me.y + 1.6, me.z, '-' + Math.round(cost), '#ff8c32'); SFX.hit(); send(); }
+}
+// loading a layered map puts the grid floor away; clearing it brings the floor, its chests and its loot back
+function enterLayered() {
+  const th = layers.theme ?? {}, sky = th.sky?.[1] ?? '#8aa0d0';
+  gridView = { x: me.x, y: me.y, z: me.z, face: me.face, yaw: yawGoal, near: scene.fog.near, far: scene.fog.far, fog: scene.fog.color.getHex(), bg: scene.background?.isColor ? scene.background.getHex() : null,
+    lens: camera.far, sun: sun.color.getHex(), cast: sun.castShadow, outdoor, chests: CHESTS.map(c => ({ ...c })), items: new Set(G.i.map(i => i[0])) };
+  if (level) level.visible = false;
+  parked = gridView.items; layeredChests = 0;
+  camera.far = 320; camera.updateProjectionMatrix();
+  scene.fog.near = th.fog?.[0] ?? 34; scene.fog.far = th.fog?.[1] ?? 100; scene.fog.color.set(sky); if (scene.background?.isColor) scene.background.set(sky);
+  if (th.sun) sun.color.set(th.sun);
+  outdoor = layers.map?.feel !== 'enclosed'; sun.castShadow = outdoor; shadowSweep = 0;
+  clearHolds(); me.onPad = false; clipK = 1; fogZone = false; buffer.attack = buffer.dodge = 0;
+  camYaw = yawGoal = 0; viewJump = true;    // maps are made to be walked north
+  const at = layers.map?.start; if (at) placeAt(at[0], at[1], at[2], Math.PI);
+}
+function exitLayered() {
+  const b = gridView; if (!b) return;
+  gridView = null; clearHolds(); buffer.attack = buffer.dodge = 0;       // a press made there stays there
+  if (level) level.visible = true;
+  Object.assign(me, { x: b.x, y: b.y, z: b.z, face: b.face, vx: 0, vz: 0, vy: 0, kx: 0, kz: 0, fx: 0, fz: 0, dodgeT: 0 });
+  G.i = G.i.filter(i => b.items.has(i[0])); parked = null;       // what fell on the layered map stays there
+  CHESTS.forEach((c, k) => Object.assign(c, b.chests[k])); layeredChests = 0;
+  camera.far = b.lens; camera.updateProjectionMatrix();
+  scene.fog.near = b.near; scene.fog.far = b.far; scene.fog.color.setHex(b.fog); if (b.bg !== null && scene.background?.isColor) scene.background.setHex(b.bg);
+  sun.color.setHex(b.sun); sun.castShadow = b.cast; outdoor = b.outdoor; shadowSweep = 0;
+  camYaw = yawGoal = b.yaw; viewJump = true; stageYaw = false; fogZone = false;
+}
+layers = attempt('layers', () => layersMod.createLayers?.(THREE, scene, kit, { emit, tone, castles: castlesMod.createCastles?.(THREE, kit), castlePieces: castlesMod.castlePieces }), null);
+if (layers) {
+  const { load, clear } = layers;            // load() clears first, through the wrapper below
+  layers.clear = () => { const was = layers.active; clear(); if (was) exitLayered(); };
+  layers.load = (map, R) => { load(map, R); enterLayered(); };
+}
 const world = attempt('world', () => worldMod.createWorld?.(THREE, scene, kit, { emit, fx: vfx, toWorld }));
 const critters = attempt('critters', () => ({ ...crittersA.createCrittersA?.(THREE, kit), ...crittersB.createCrittersB?.(THREE, kit) }), {});
 const crawlApi = {
   kit, world, rigs: bestiary.rigs, critters, say, hush, unsay,
   setSolid: (i, j, v) => { if (wall[i]?.[j] !== undefined) wall[i][j] = !!v; },     // gates open and close
   setSpawn: ([i, j]) => { SPAWNS = [[i, j]]; },
-  THREE, scene, me, blocks, fx: vfx, weapons: WEAPONS, emit, ring, boom, floatText, toast, flash, tone, hurt, hitStop, callout, route, inSight, $, music,
+  THREE, renderer, camera, scene, me, blocks, fx: vfx, weapons: WEAPONS, emit, ring, boom, floatText, toast, flash, tone, hurt, hitStop, callout, route, inSight, $, music,
   shake: v => shake = Math.max(shake, v), toWorld, toCell, solid, heightAt, hazardAt, lootWeapon, lootOfRank,
   drop: (x, z, kinds) => scatter(x, z, kinds),
   banner: (title, sub, color) => { banner(title, sub, color); bannerUntil = performance.now() + 2600; $('toast').classList.remove('on'); $('banner').classList.add('low'); clearTimeout(crawlApi.timer); crawlApi.timer = setTimeout(() => { $('banner').classList.remove('low'); if (!show) $('banner').hidden = true; }, 2600); },
+  setSize: size => { N = size; },          // a floor is planned in world units, so the grid's size comes first
   loadLevel: (def, size) => { N = size; dropEverything(); buildLevel(-1, def); CHESTS.forEach((c, k) => { const [i, j] = def.chests[k]; Object.assign(c, { x: toWorld(i), z: toWorld(j), y: heightAt(toWorld(i), toWorld(j)) }); }); resetChestViews(); },
-  mates: () => [...remotes.values()].filter(o => o.visible && o.c).map(o => ({ peer: o.peer, age: o.c.a, x: o.state.x, y: o.state.y, z: o.state.z, alive: !(o.state.flags & (FLAG.dead | FLAG.ghost)), emote: o.state.emote, busy: !!o.swingFrom && performance.now() - o.swingFrom < 400, lives: o.c.lv, picked: o.c.pk, c: o.c })),
+  // set pieces (CONTRACT2 6.1): each acts on the local goblin; push and pin last one frame, so call them every frame
+  layers, swings, party: () => partyList(),
+  push: (vx, vz) => { if (Number.isFinite(vx) && Number.isFinite(vz)) { pushX += vx; pushZ += vz; } },
+  pin: at => { pinNext = at ?? null; },
+  hold: seconds => { if (seconds > 0) me.holdT = Math.max(me.holdT, seconds); },
+  hideMe: hidden => { me.hidden = !!hidden; },
+  chestsAt: points => {                      // [[x, y, z], ...] for this layered map's chests
+    if (!layered()) return;
+    layeredChests = Math.min(CHESTS.length, points.length);
+    points.slice(0, layeredChests).forEach(([x, y, z], k) => Object.assign(CHESTS[k], { x, y, z }));
+  },
+  mates: () => [...remotes.values()].filter(o => o.visible && o.c).map(o => ({ peer: o.peer, age: o.c.a, x: o.state.x, y: o.state.y, z: o.state.z, face: o.state.face, swing: o.swingN ?? 0, dodge: !!(o.state.flags & FLAG.dodge), alive: !(o.state.flags & (FLAG.dead | FLAG.ghost)), emote: o.state.emote, busy: !!o.swingFrom && performance.now() - o.swingFrom < 400, lives: o.c.lv, picked: o.c.pk, c: o.c })),
   myPeer: () => myPeer, boomsOf: peer => peer === myPeer ? crawl.has('boom') : remotes.get(peer)?.c?.boom ?? 0,
   closeOffer: () => $('relics').hidden = true,
+  send: () => send(),
+  // stand-ins for floor scenes, and what to put out of sight while one plays
+  sceneParty: () => [{ color: COLORS[me.color] }, ...[...remotes.values()].filter(o => o.visible && o.c).map(o => ({ color: COLORS[o.color] ?? COLORS[0] }))],
+  sceneHide: () => [goblin, ...[...remotes.values()].map(o => o.goblin)].flatMap(g => [g.root, g.shadow]),
+  addSong: (name, song) => { SONGS[name] = song; },
+  holdMusic: name => soundtrack?.hold(name),
   give: kind => take(kind),
-  horizon: open => { camera.far = open ? 320 : 60; camera.updateProjectionMatrix(); if (open) { scene.fog.near = 34; scene.fog.far = 100; } },
+  horizon: open => { if (layered()) return; camera.far = open ? 320 : 60; camera.updateProjectionMatrix(); if (open) { scene.fog.near = 34; scene.fog.far = 100; } },
   awaken: () => { look[3] = SKINS.length - 1; saveLook(); },
   setChests: (n, floor) => { G = { r: G.r + 1, m: G.m, intro: 0, left: RULES.round, over: 0, legend: RULES.legendEvery, c: CHESTS.map((c, k) => [Math.random() < 0.3 && !(floor === 1 && k === 5) ? 1 : 0, k < n ? 0 : 1, 0, '', 0]), i: [], win: '' }; },
-  place: ([i, j], [ei, ej]) => { me.x = toWorld(i); me.z = toWorld(j); me.y = heightAt(me.x, me.z); me.shieldT = 3; yawGoal = camYaw = Math.atan2(i - ei, j - ej); me.face = angleDiff(camYaw + Math.PI, 0); updateCamera(0, true); },
+  // place(cell, lookAtCell) starts a floor on the grid; place(x, y, z, face) moves the local goblin there
+  place: (x, y, z, face) => {
+    if (!Array.isArray(x)) return placeAt(x, y, z, face);
+    const [i, j] = x, [ei, ej] = y;
+    me.x = toWorld(i); me.z = toWorld(j); me.y = heightAt(me.x, me.z); resettle(); me.shieldT = 3; yawGoal = camYaw = Math.atan2(i - ei, j - ej); me.face = angleDiff(camYaw + Math.PI, 0); updateCamera(0, true);
+  },
   offer: (title, options, done, hint) => {
     $('relicTitle').textContent = title; attackHeld = false; $('relicHint').textContent = hint ?? 'Choose a relic to keep for the rest of this run.';
     input.x = input.y = 0;
@@ -3052,17 +3221,14 @@ const crawlApi = {
 };
 function enterCrawl(join) {
   if (!crawl) return toast('The dungeon could not load. Reload the page.');
-  unlockAudio(); removeBots(); closeLobby(); taken.clear(); hostOnly.seen = null;
+  unlockAudio(); removeBots(); closeLobby(); taken.clear(); hostOnly.seen = null; if (layered()) layers.clear();
   brawlG ??= G; mode = 'crawl'; started = true; show = null; $('menu').hidden = true; $('ending').hidden = true; $('results').hidden = true; document.activeElement?.blur();
   document.body.classList.add('crawl');
   me.slots = [{ w: 0 }, null]; me.cur = 0; me.coins = 0; got.clear();
-  hush(); crawl.start(join, foreverMode, join ? '' : $('floorPick').value); send();
+  hush(); crawl.start(join, foreverMode); send();
   if (crawl.run.forever) setTimeout(() => toast('Forever mode: fewer weapons, but they never break'), 2400);
 }
 /* ---------- the lobby: gather your party before going down ---------- */
-for (const realm of world?.REALMS ?? []) $('floorPick').append(new Option(realm.name, realm.key));
-try { $('floorPick').value = localStorage.getItem('lg-floor') ?? ''; if ($('floorPick').selectedIndex < 0) $('floorPick').value = ''; } catch {}
-$('floorPick').onchange = () => { try { localStorage.setItem('lg-floor', $('floorPick').value); } catch {} };
 let foreverMode = false;
 try { foreverMode = !!localStorage.getItem('lg-forever'); } catch {}
 let lobby = null;                          // { since, timer } while the lobby is open
@@ -3082,6 +3248,14 @@ function openLobby() {
   lobby.timer = setInterval(refreshLobby, 200);
   $('menu').hidden = true; $('lobby').hidden = false; send(); refreshLobby();
 }
+// straight to camp, unless a brother is already waiting or out there
+function adventure() {
+  if (!crawl) return toast('The adventure could not load. Reload the page.');
+  unlockAudio();
+  if (canFull && !isFull() && matchMedia('(pointer: coarse)').matches) goFull();
+  if (lobbyMates().length) return openLobby();
+  enterCrawl();
+}
 function closeLobby() {
   if (lobby) clearInterval(lobby.timer);
   lobby = null; $('lobby').hidden = true;
@@ -3094,7 +3268,7 @@ function refreshLobby() {
   if (running && running.c.a + 700 < mine) return enterCrawl(running.c);      // the party set off while you were waiting here
   const leader = !running && waiting.every(m => mine > m.c.a + 300 || (Math.abs(mine - m.c.a) <= 300 && myPeer < m.peer));
   const rows = [{ name: ($('nick').value.trim() || 'You') + ' (you)', color: me.color, note: leader ? 'Leader' : 'Ready' },
-    ...mates.map(m => ({ name: m.name, color: m.color, note: m.c.st !== 'run' ? 'Ready' : m.c.ov ? 'Finished' : 'Floor ' + m.c.floor }))];
+    ...mates.map(m => ({ name: m.name, color: m.color, note: m.c.st !== 'run' ? 'Ready' : m.c.ov ? 'Finished' : 'Out adventuring' }))];
   const shown = JSON.stringify([rows, leader, !!running, !!room, foreverMode]);
   if (shown === lobby.shown) return;
   lobby.shown = shown;
@@ -3103,25 +3277,24 @@ function refreshLobby() {
     el.className = 'rank'; el.style.setProperty('--c', COLORS[row.color]); name.textContent = row.name; note.textContent = row.note; el.append(name, note); return el;
   }));
   $('lobbyHint').textContent = !room ? 'Multiplayer is not available here, so this will be a solo run.'
-    : running ? `A run is under way on floor ${running.c.floor}.`
+    : running ? `The party is already out, ${running.c.floor - 1} ${running.c.floor === 2 ? 'chair' : 'chairs'} so far.`
       : waiting.length ? (leader ? 'Press Start when everyone is in.' : 'Waiting for the leader to start.')
       : mates.length ? 'The others are still on their finish screen. Start, and they can join.'
-        : 'Ask your brother to tap Dungeon crawl on his device. Or start alone.';
+        : 'Ask your brother to tap Adventure on his device. Or start alone.';
   $('lobbyStart').hidden = !leader && !running;
   $('lobbyStart').textContent = running ? 'Join the run' : waiting.length ? `Start with ${waiting.length + 1} goblins` : 'Start alone';
   $('lobbyStart').onclick = () => enterCrawl(running?.c);
   $('lootMode').hidden = !leader || !!running;
-  $('floorRow').hidden = !leader || !!running || !world;
   $('lootMode').textContent = foreverMode ? 'Loot: forever weapons (fewer finds, never break)' : 'Loot: normal (plenty, but they break)';
   $('lootMode').onclick = () => { foreverMode = !foreverMode; lobby.shown = ''; try { localStorage.setItem('lg-forever', foreverMode ? '1' : ''); } catch {} refreshLobby(); };
 }
 function leaveCrawl() {
   if (mode !== 'crawl') return;
-  crawl.stop(); hush(); dropEverything(); mode = 'brawl'; document.body.classList.remove('crawl');
+  if (layered()) layers.clear(); crawl.stop(); hush(); dropEverything(); mode = 'brawl'; document.body.classList.remove('crawl');
   $('arrow').hidden = true; $('relics').hidden = true; $('ending').hidden = true; $('banner').hidden = true;
   N = 31; G = brawlG; brawlG = null; buildLevel(G.m); placeChests(); resetChestViews();
   me.slots = [{ w: 0 }, null]; me.cur = 0; const [i, j] = SPAWNS[0]; me.x = toWorld(i); me.z = toWorld(j); me.y = heightAt(me.x, me.z);
-  started = false; $('menu').hidden = false; $('play').textContent = 'Play'; send();
+  started = false; $('menu').hidden = false; $('play').textContent = 'Arena brawl'; send();
 }
 
 /* ---------- loop ---------- */
@@ -3129,34 +3302,40 @@ function update(dt) {
   const now = performance.now(), k = input.keys;
   yawGoal += ((held('turnLeft') ? 1 : 0) - (held('turnRight') ? 1 : 0)) * 2.6 * dt;
   camYaw += (yawGoal - camYaw) * (1 - Math.exp(-28 * dt));
+  if (mode === 'crawl' && crawl.camp()) camYaw = yawGoal = 0;      // the camp is drawn from the south
+  if (layered() && (held('turnLeft') || held('turnRight'))) dragged = now;      // your turn beats the map's
   comboT = Math.max(0, comboT - dt); me.recoil = Math.max(0, (me.recoil ?? 0) - dt);
   if (buffer.attack && me.cool <= 0 && now - buffer.attack < 220) attack();
   if (buffer.dodge && me.dodgeCd <= 0 && now - buffer.dodge < 220) actions.dodge();
   if (attackHeld && weaponId() === 0 && me.cool <= 0 && me.bubble <= 0) attack();      // hold to keep swinging
-  for (const t of ['formT', 'dodgeCd', 'cool', 'shieldT', 'boots', 'shrunk', 'immune', 'flat', 'giant', 'frozen', 'ghost', 'emoteT']) me[t] = Math.max(0, me[t] - dt);
+  for (const t of ['formT', 'dodgeCd', 'cool', 'shieldT', 'boots', 'shrunk', 'immune', 'flat', 'giant', 'frozen', 'ghost', 'emoteT', 'holdT']) me[t] = Math.max(0, me[t] - dt);
   me.flashT -= dt;
+  if (me.pinned) { const [sx, sz] = started ? wish() : [0, 0]; if (Math.hypot(sx, sz) > 0.1) me.face = Math.atan2(sx, sz); }      // on a mount the stick only turns you, so the ride can read it
+  if (layered()) stepLayers(dt);
   if (mode === 'crawl') { netUpdate(dt, now); partyLoot(now); crawl.update(dt); music(crawl.cue()); }
   else { netUpdate(dt, now); if (started) hostStep(dt, now); syncMap(); stepIntro(dt); music(started ? 'arena:' + MAPS[G.m].name : 'lobby'); }
   stepZones(dt); ambience(dt);
   if (me.dead > 0 && (me.dead -= dt) <= 0) respawn();
   if (me.bubble > 0 && (me.bubble -= dt) <= 0) freeBubble();
-  if ((view().follow || cam.follow) && !firstPerson() && lookId === null && me.moving) {   // swing in behind you
+  if ((view().follow || cam.follow) && !stageYaw && !firstPerson() && lookId === null && me.moving) {   // swing in behind you
     const behind = Math.atan2(-me.vx, -me.vz);
     if (Math.abs(angleDiff(behind, yawGoal)) < 2.6) yawGoal += angleDiff(behind, yawGoal) * Math.min(1, dt * 1.6);
   }
   if ((firstPerson() || shiftLock) && me.dodgeT <= 0 && me.dead <= 0) me.face = angleDiff(yawGoal + Math.PI, 0);
-  const stuck = !!show || (mode === 'crawl' && (crawl.run.choosing || crawl.run.cine > 0)) || me.frozen > 0 || me.dead > 0 || me.flat > 0 || me.bubble > 0 || overNow();
+  const stuck = !!show || (mode === 'crawl' && (crawl.run.choosing || crawl.run.cine > 0 || crawl.frozen())) || me.frozen > 0 || me.dead > 0 || me.flat > 0 || me.bubble > 0 || me.holdT > 0 || overNow();
   let [wx, wz] = started && !stuck ? wish() : [0, 0];
-  if (me.dodgeT > 0) {
+  const pin = pinNext; pinNext = null;      // a set piece is holding the goblin this frame
+  if (pin) { me.dodgeT = Math.max(0, me.dodgeT - dt); me.vx = me.vz = me.kx = me.kz = me.walk = 0; }
+  else if (me.dodgeT > 0) {
     me.dodgeT -= dt;
     move(me.dodgeX * CFG.dodge.speed * dt, me.dodgeZ * CFG.dodge.speed * dt);
   } else {
-    const speed = CFG.speed * (me.attackT >= 0 ? 0.55 : 1) * (me.boots > 0 ? 1.4 : 1) * (me.shrunk > 0 ? 1.3 : 1) * (me.giant > 0 ? 0.85 : 1) * (me.formT > 0 ? FORMS[me.form].speed : 1) * (mode === 'crawl' ? 1 + 0.14 * crawl.has('swift') + 0.05 * crawl.stat('swift') : 1);
+    const speed = CFG.speed * (me.attackT >= 0 ? 0.55 : 1) * (me.boots > 0 ? 1.4 : 1) * (me.shrunk > 0 ? 1.3 : 1) * (me.giant > 0 ? 0.85 : 1) * (me.formT > 0 ? FORMS[me.form].speed : 1) * (mode === 'crawl' ? 1 + 0.14 * crawl.has('swift') + 0.05 * crawl.stat('swift') : 1) * (layered() ? layers.surface(me).speed : 1);
     const ice = hazardAt(me.x, me.z) === 2 && me.y < heightAt(me.x, me.z) + 0.1;
     const grip = Math.min(1, dt * (ice ? 1.8 : 18));       // a touch of weight; ice keeps you sliding
     me.vx += (wx * speed * (ice ? 1.2 : 1) - me.vx) * grip; me.vz += (wz * speed * (ice ? 1.2 : 1) - me.vz) * grip;
     if (stuck) me.vx = me.vz = 0;
-    move(me.vx * dt, me.vz * dt);
+    move(me.vx * dt, me.vz * dt, dt);
     if (Math.hypot(wx, wz) > 0.1) {
       if (!firstPerson() && !shiftLock) me.face += angleDiff(Math.atan2(wx, wz), me.face) * (1 - Math.exp(-18 * dt));
       me.walk += dt * 13 * Math.hypot(wx, wz);
@@ -3164,12 +3343,16 @@ function update(dt) {
     } else me.walk = 0;
   }
   if (me.fx || me.fz) move(me.fx * dt, me.fz * dt);          // flying off a bounce pad
-  const floor = heightAt(me.x, me.z);
-  if (land && me.vy <= 0 && me.y - floor < 0.35) me.y = floor;          // walking downhill is not falling
-  if (me.y > floor || me.vy > 0) {
-    me.vy -= 18 * dt; me.y += me.vy * dt;
-    if (me.y <= floor) { me.y = floor; me.vy = 0; me.fx = me.fz = 0; }
-  } else { me.y = floor; me.vy = 0; me.fx = me.fz = 0; }
+  if (pushX || pushZ) { if (!pin && me.dead <= 0) move(pushX * dt, pushZ * dt); pushX = pushZ = 0; }      // wind, tilts and belts
+  const floor = layered() ? me.y : heightAt(me.x, me.z);
+  if (layered()) { if (!pin && me.dead <= 0) fallLayered(dt); }
+  else {
+    if (land && me.vy <= 0 && me.y - floor < 0.35) me.y = floor;          // walking downhill is not falling
+    if (me.y > floor || me.vy > 0) {
+      me.vy -= 18 * dt; me.y += me.vy * dt;
+      if (me.y <= floor) { me.y = floor; me.vy = 0; me.fx = me.fz = 0; }
+    } else { me.y = floor; me.vy = 0; me.fx = me.fz = 0; }
+  }
   me.lavaT -= dt;
   if (started && me.dead <= 0 && me.lavaT <= 0 && me.dodgeT <= 0 && !overNow() && hazardAt(me.x, me.z) === 1 && me.y < floor + 0.1) {
     me.lavaT = 0.55; stats.lava++; me.vy = 6; me.y += 0.02;
@@ -3223,7 +3406,7 @@ function update(dt) {
     if (item && Math.abs(heightAt(item.x, item.z) - me.y) < 0.8) request = { i: item.id, at: now };
   }
   for (const [key, s] of shots) stepShot(key, s, dt);
-  const near = PADS.findIndex(p => Math.hypot(p.x - me.x, p.z - me.z) < 0.7 && Math.abs(heightAt(p.x, p.z) - me.y) < 0.5);
+  const near = layered() ? -1 : PADS.findIndex(p => Math.hypot(p.x - me.x, p.z - me.z) < 0.7 && Math.abs(heightAt(p.x, p.z) - me.y) < 0.5);
   if (near >= 0 && !me.onPad && me.dead <= 0) {
     const pad = PADS[near];
     me.onPad = true;
@@ -3239,6 +3422,8 @@ function update(dt) {
       emit(me.x, me.y + 0.2, me.z, ['#fff36b', '#ff5ef0'], { n: 40, speed: 5, up: 3 }); ring(me.x, me.y, me.z, '#fff36b', 2); tone(150, 900, 0.3, 'square', 0.14);
     }
   } else if (near < 0) me.onPad = false;
+  if (pin) holdAt(pin); else if (me.pinned) resettle();      // let go: layers.js starts the goblin fresh from here
+  me.pinned = !!pin;
 }
 function dress(g) {                       // crown, shield bubble and trap bubble, made once per goblin
   if (g.extra) return g.extra;
@@ -3547,7 +3732,11 @@ function pose(g, a, time) {
   if (a.bubble) { g.root.position.y += 0.35 + Math.sin(time * 4) * 0.1; g.body.rotation.z = Math.sin(time * 6) * 0.35; }
   accessories(g, x, a, time);
   g.flash(a.flashT > 0);
-  g.shadow.position.set(a.x, heightAt(a.x, a.z) + 0.07, a.z);
+  if (!layered()) g.shadow.position.set(a.x, heightAt(a.x, a.z) + 0.07, a.z);
+  else {                                     // on the ledge below it; none over a void
+    const under = layers.ground(a.x, a.z, a.y)?.y;
+    if (under === undefined || a.y - under > 9) g.shadow.visible = false; else g.shadow.position.set(a.x, under + 0.07, a.z);
+  }
   // ---- changing into a beast, and being one ----
   const local = g === goblin;
   if (x.formShown !== form && !a.dead) {
@@ -3637,7 +3826,7 @@ function hud(list) {
   if (other) put('iconSwap', 'src', other.w, (el, x) => el.src = ICONS[x]);
   css('bAttack', '--cd', weapon().interval > 0.3 ? (Math.ceil(Math.min(1, me.cool / weapon().interval) * 20) / 20).toString() : '0');
   css('bDodge', '--cd', (Math.ceil(me.dodgeCd / CFG.dodge.cooldown * 20) / 20).toString());
-  const chest = CHESTS.some((c, k) => G.c[k][1] === 0 && Math.abs(c.y - me.y) < 1 && Math.hypot(c.x - me.x, c.z - me.z) < 1.7);
+  const chest = CHESTS.some((c, k) => chestShown(k) && G.c[k][1] === 0 && Math.abs(c.y - me.y) < 1 && Math.hypot(c.x - me.x, c.z - me.z) < 1.7);
   const loot = !chest && !!nearest(liveItems().filter(i => i.kind <= MAXW), 1.4);
   const stranger = mode === 'crawl' ? crawl.nearLabel() : null;
   hide('bOpen', !(chest || loot || me.open || stranger));
@@ -3668,7 +3857,7 @@ function hud(list) {
 const hand = new THREE.Group(); scene.add(camera); camera.add(hand);
 let handId = -1;
 function handView(time) {                 // the weapon in front of you in first person
-  hand.visible = started && !show && firstPerson() && me.dead <= 0;
+  hand.visible = started && !show && firstPerson() && me.dead <= 0 && !me.hidden;
   if (!hand.visible) return;
   if (handId !== weaponId()) { handId = weaponId(); hand.clear(); hand.add(blocks(MODELS[handId])); }
   const w = weapon(), t = me.attackT;
@@ -3692,21 +3881,27 @@ function rideGoblin(g, r) {
 }
 function draw(time, dt) {
   const list = scores(), lead = list[0].kos > 0 ? list[0].peer : null;
+  // in camp the goblins stand on the saga's own stage
+  const campScene = mode === 'crawl' ? crawl.goblinScene() : null, home = campScene ?? scene;
+  for (const g of [goblin, ...[...remotes.values()].map(o => o.goblin)]) if (g.root.parent !== home) home.add(g.root, g.shadow);
+  document.body.classList.toggle('camp', !!campScene);
   worldVisuals(dt, time);
   if (show && started) versus(time);
   pose(goblin, { ...me, w: weaponId(), look, swingT: me.castT, swingW: me.castW, seed: me.castN, roll: me.dodgeT > 0 ? CFG.dodge.time - me.dodgeT : 0, flat: me.flat > 0, bubble: me.bubble > 0, shrunk: me.shrunk > 0, shield: bubbled(), dead: me.dead > 0, form: me.formT > 0 ? me.form : 0, giant: me.giant > 0, frozen: me.frozen > 0, ghost: me.ghost > 0, emote: me.emoteT > 0 ? me.emote : 0, crown: lead === myPeer }, time);
   if (camDist <= 0.9 && started && !show) goblin.root.visible = false;
   const ride = mode === 'crawl' ? crawl.ridePose() : null;
   rideGoblin(goblin, ride);
+  if (me.hidden) goblin.root.visible = goblin.shadow.visible = false;
   handView(time);
   const now = performance.now();
   for (const o of remotes.values()) if (o.visible) {
     const swingT = o.swingFrom ? (now - o.swingFrom) / 1000 : -1;
     pose(o.goblin, { ...o, ...flagsToPose(o.state.flags), emote: o.state.emote, hideGhost: Math.hypot(o.x - me.x, o.z - me.z) > 2.6, w: o.state.w, look: o.state.look, swingT, seed: o.swingN, crown: lead === o.peer }, time);
     rideGoblin(o.goblin, ride && crawl.ridePose(o.peer)); if (ride) o.tag.hidden = true;
+    if (o.hidden) o.goblin.root.visible = o.goblin.shadow.visible = false;
   }
   document.body.classList.toggle('menu', !started);
-  document.body.classList.toggle('intro', !!show);
+  document.body.classList.toggle('intro', !!show || sceneOn());
   if (!started) preview(time);
   else {
     if (camera.view) camera.clearViewOffset();
@@ -3722,11 +3917,16 @@ function draw(time, dt) {
     const settle = Math.exp(-14 * dt); kickX *= settle; kickZ *= settle;
     if (Math.abs(kickX) + Math.abs(kickZ) < 0.002) kickX = kickZ = 0;
   }
+  if (mode === 'crawl') camera.rotateZ(crawl.sway());          // a fight room that tips the floor
   camera.updateMatrixWorld();
   if (!started) seeThroughUpdate(true, 0, heightAt(0, 0), 0);
   else seeThroughUpdate(!show && !firstPerson() && me.dead <= 0, seeOther ? seeAt.x : me.x, seeOther ? Math.min(seeAt.y - 0.9, me.y) : me.y, seeOther ? seeAt.z : me.z);
   followSun(me.x, me.y, me.z - 4, dt);
-  renderer.render(scene, camera);
+  if (mode === 'crawl') {
+    crawl.sceneCamera(camera);                    // a floor scene takes the camera just before the picture is made
+    if (campScene || crawl.saga.cine.active) kit.see.on.value = 0;
+  }
+  if (!(mode === 'crawl' && crawl.render(renderer))) renderer.render(scene, camera);
   if (started && !show) { placeTags(lead); placeFloats(dt); if (mode === 'crawl') crawl.placeBars(camera, canvas.clientWidth, canvas.clientHeight); }
   hud(list);
 }
@@ -3819,9 +4019,9 @@ snowLabel();
 const shakeLabel = () => $('shakeButton').textContent = 'Screen shake: ' + (shakeScale >= 1 ? 'full' : shakeScale > 0 ? 'gentle' : 'off');
 $('shakeButton').onclick = () => { shakeScale = shakeScale >= 1 ? 0.4 : shakeScale > 0 ? 0 : 1; shakeLabel(); try { localStorage.setItem('lg-shake', shakeScale); } catch {} };
 shakeLabel();
-$('pause').onclick = () => { $('sheet').hidden = false; attackHeld = false; input.x = input.y = 0; };
+$('pause').onclick = () => { lootLabel(); $('sheet').hidden = false; attackHeld = false; input.x = input.y = 0; };
 $('resume').onclick = () => $('sheet').hidden = true;
-$('mapsButton').onclick = () => { if (mode === 'crawl') { $('sheet').hidden = true; return leaveCrawl(); } started = false; $('sheet').hidden = true; $('menu').hidden = false; $('play').textContent = 'Resume'; send(); };
+$('mapsButton').onclick = () => { if (mode === 'crawl') { $('sheet').hidden = true; return leaveCrawl(); } started = false; $('sheet').hidden = true; $('menu').hidden = false; $('play').textContent = 'Resume brawl'; send(); };
 $('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? 'Sound: off' : 'Sound: on'; unlockAudio(); };
 /* full screen: iPad and desktop browsers allow it from a tap; iPhone does not */
 const root = document.documentElement;
@@ -3853,12 +4053,14 @@ function nowPlaying(title) {
   nowPlaying.timer = setTimeout(() => el.classList.remove('on'), 3500);
 }
 try { crawl = (await import('./crawl.js')).createCrawl(crawlApi); soundtrack?.setBosses(crawl.BOSSES); } catch (e) { console.warn('crawl', e); }
-$('crawlButton').onclick = openLobby;
+$('crawlButton').onclick = adventure;
+const lootLabel = () => { const b = $('lootRow'); b.hidden = !(mode === 'crawl' && crawl.isHost()); b.textContent = 'Loot: ' + (crawl?.run.forever ? 'forever weapons' : 'normal'); };
+$('lootRow').onclick = () => { foreverMode = crawl.run.forever = !crawl.run.forever; try { localStorage.setItem('lg-forever', foreverMode ? '1' : ''); } catch {} lootLabel(); toast(foreverMode ? 'Fewer weapons, but they never break' : 'Plenty of weapons, but they break'); };
 for (const b of $('points').querySelectorAll('button')) b.onclick = () => crawl.spend(b.dataset.k);
 $('lobbyBack').onclick = () => { closeLobby(); $('menu').hidden = false; send(); };
 setInterval(() => {                        // show on the menu when someone is waiting downstairs
   const n = started || lobby ? 0 : lobbyMates().length;
-  $('crawlButton').textContent = n ? `Dungeon crawl (${n} waiting)` : 'Dungeon crawl';
+  $('crawlButton').textContent = n ? `Adventure (${n} waiting)` : 'Adventure';
 }, 700);
 $('endAgain').onclick = () => { leaveCrawl(); $('menu').hidden = true; openLobby(); };
 $('endLeave').onclick = leaveCrawl;
@@ -3884,7 +4086,7 @@ $('musicVol').onchange = unlockAudio;
   room.onPeers(show, offline);
   room.onConnection(show, offline);
 })();
-window.__lootGoblins = { say, soundtrack, kit, anim, goblin, world, critters, scene, renderer, shiftLock: () => shiftLock, heightAt2: (x, z) => heightAt(x, z), binds: () => binds, keys: input.keys, openLobby, crawl: () => crawl, mode: () => mode, enterCrawl, leaveCrawl, rarity: RARITY, cam, emote, bots: () => botList(), icons: ICONS, show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, hurt, scores, setYaw: v => camYaw = yawGoal = v };
+window.__lootGoblins = { say, soundtrack, kit, anim, goblin, world, critters, scene, renderer, shiftLock: () => shiftLock, heightAt2: (x, z) => heightAt(x, z), binds: () => binds, keys: input.keys, openLobby, crawl: () => crawl, mode: () => mode, enterCrawl, leaveCrawl, rarity: RARITY, cam, emote, bots: () => botList(), icons: ICONS, show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, api: crawlApi, layers: () => layers, hurt, scores, setYaw: v => camYaw = yawGoal = v };
 </script>
 </body>
 </html>
