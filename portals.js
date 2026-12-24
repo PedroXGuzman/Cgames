@@ -612,7 +612,7 @@ body.menu .dep,body.intro .dep,body.lg-scene .dep{visibility:hidden}
         if (!d) return;
         if (point) at.set(point.x, point.y, point.z).project(camera);
         const px = (at.x + 1) / 2 * W_, py = (1 - at.y) / 2 * H_;
-        const show = !!point && at.z < 1 && px > -40 && px < W_ + 40 && py > -20 && py < H_;
+        const show = !!point && at.z < 1 && px > -40 && px < W_ + 40 && py > -H_ * .6 && py < H_;      // a tall door's board is held below the top edge
         if (!show) { if (el) el.hidden = true; return; }
         if (!el) { el = document.createElement('div'); el.className = 'dep-plate'; d.tags.appendChild(el); this.write(text, color); }
         el.hidden = false;

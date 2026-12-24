@@ -1652,7 +1652,7 @@ export function createCrawl(api) {
   function placeSigns(camera, W, H_) {
     for (const q of run.deep?.signs ?? []) {
       const d = q.d, near = !frozen() && !run.ride && !(q.open && q.t > 4) && Math.hypot(me.x - d.x, me.z - d.z) < 13 && Math.abs((me.y ?? d.y) - d.y) < 4.5;
-      q.plate.put(near ? { x: d.x, y: d.y + 2.1 + (q.open ? Math.min(2, q.t * 2) : 0), z: d.z } : null, camera, W, H_);
+      q.plate.put(near ? { x: d.x, y: d.y + 2.1 + (q.open ? Math.min(.8, q.t) : 0), z: d.z } : null, camera, W, H_);
     }
   }
   function stepDeep(dt) {
