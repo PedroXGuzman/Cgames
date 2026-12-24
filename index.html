@@ -3272,7 +3272,7 @@ function lobbyMates() {
   const list = [];
   for (const q of room?.peers() ?? []) {
     const p = q.presence;
-    if (q.sameTab || q.kind !== 'viewer' || p?.v !== 9 || !p.c || (p.c.st !== 'lobby' && p.c.st !== 'run') || !num(p.c.a, -1e5, 1e10)) continue;
+    if (q.sameTab || q.kind !== 'viewer' || p?.v !== 10 || !p.c || (p.c.st !== 'lobby' && p.c.st !== 'run') || !num(p.c.a, -1e5, 1e10)) continue;
     list.push({ peer: q.peer, name: typeof p.n === 'string' && p.n.trim() ? p.n.trim().slice(0, 12) : 'Goblin', color: int(p.col ?? p.s?.[8], 0, COLORS.length - 1) ? p.col ?? p.s[8] : 0, c: p.c });
   }
   return list;

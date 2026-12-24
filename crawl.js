@@ -288,19 +288,23 @@ export function createCrawl(api) {
     if (now === gotSaved) return;
     gotSaved = now; try { localStorage.setItem(GOT, now); } catch {}
   }
-  // any visit that starts with a goblin holding only the spoon lays it a common, a couple of steps up the road
+  // the one starter rule, on any floor: a goblin holding only the spoon is laid a common (never better) a couple of steps
+  // up the road, or just ahead of the host when the sitting goes straight to a boss. One gift a sitting: one left lying
+  // goes with its floor and is laid again on the next, and a goblin who has picked it up (armed) gets no other
   function stepStarter(crew) {
-    if (!run.host || run.ftime < .4 || !run.start || !run.layout || run.beat !== 'arrive' && run.beat !== 'calm') return;
-    const need = crew.filter(q => !run.armed.has(q.peer) && !q.w);
+    const road = (run.beat === 'arrive' || run.beat === 'calm') && !!run.start && !!run.layout;
+    if (!run.host || run.ftime < .4 || !road && run.beat !== 'boss') return;
+    for (const q of crew) if (q.w && run.laid.has(q.peer)) run.armed.add(q.peer);
+    const need = crew.filter(q => !q.w && !run.armed.has(q.peer) && run.laid.get(q.peer) !== run.gen);
     if (!need.length) return;
-    const keys = gear.loot.starter(need.length, heldKeys()), x0 = api.toWorld(run.start[0]), z0 = api.toWorld(run.start[1]);
+    const keys = gear.loot.starter(need.length, heldKeys()), x0 = road ? api.toWorld(run.start[0]) : me.x, z0 = road ? api.toWorld(run.start[1]) : me.z;
     let dx = api.toWorld(run.exit[0]) - x0, dz = api.toWorld(run.exit[1]) - z0; const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
     need.forEach((q, k) => {
-      const side = [0, 1.7, -1.7, 3.4][run.armed.size % 4];
+      const side = [0, 1.7, -1.7, 3.4][crew.indexOf(q) % 4];
       let x = x0 + dx * 2.5 - dz * side, z = z0 + dz * 2.5 + dx * side;
       if (run.deep) { const at = run.deep.map.start, spot = spotNear(api.layers, at[0], at[1], at[2], 1.5, 3, Math.PI + (side ? Math.sign(side) * .8 : 0)); api.lay(spot[0], spot[2], gear.idOf(keys[k]), spot[1]); run.armed.add(q.peer); return; }
       if (api.solid(api.toCell(x), api.toCell(z))) { x = x0 + dx * 1.6; z = z0 + dz * 1.6; }
-      api.lay(x, z, gear.idOf(keys[k])); run.armed.add(q.peer);
+      api.lay(x, z, gear.idOf(keys[k])); run.laid.set(q.peer, run.gen);
     });
   }
 
@@ -1839,7 +1843,6 @@ export function createCrawl(api) {
       if (beat === 'arrive') stories.arrive(sk, floorStage(), null);
       else addNpc(false);
       if (beat === 'board') run.beat = 'calm';
-      if (beat !== 'arrive') armLate();
     } else if (beat === 'piece') loadPiece(sk);
     else if (beat === 'payoff' || beat === 'home' && !bossOf(sk)) {
       run.finishing = sk;
@@ -1856,15 +1859,10 @@ export function createCrawl(api) {
     showPoints();
     if (was === 'camp' && beat !== 'camp') $('points').hidden = true;
   }
-  // a run that starts on a later floor: one weapon per goblin at their feet, once the goblins can walk
-  function armLate() {
-    if (!run.host || run.armed || run.floor <= 1) return;
-    run.armed = true; api.drop(me.x, me.z + 1.5, party().map(() => api.lootWeapon(run.floor, 'starter')));
-  }
   // a step inside the same place: nothing is rebuilt
   function step(beat) {
     run.beat = beat; run.beatT = 0; run.count = 0;
-    if (beat === 'calm') { addNpc(false); armLate(); }
+    if (beat === 'calm') addNpc(false);
     else if (beat === 'home') {
       if (run.layout && run.at) {
         addNpc(true);
@@ -2406,7 +2404,7 @@ export function createCrawl(api) {
 
   function start(join, forever) {          // join: the host's packet, if the party is already out
     run.stats = { might: 0, vit: 0, swift: 0, arc: 0 }; run.points = 0;
-    Object.assign(run, { on: true, floor: chairs() + 1, lives: 3, level: 1, xp: 0, kills: 0, relics: [], choosing: false, combo: 0, comboT: 0, picked: 0, age: join ? -2000 : 0, host: !join, lastPacket: null, hits: [], hseq: 0, done: new Map(), beats: new Map(), clockAt: null, joinAt: null, hostPeer: null, eseq: 0, tag: Math.random().toString(36).slice(2, 5), time: 0, wait: 0, armed: new Set(), asks: [], lootSeed: null, decoy: null, fangs: false, weak: 1, start: null, finishing: null, from: null, lesson: '', told: false, hostGates: null, hostChairs: null, hauled: 0, held: null, gen: 0, fresh: false, beat: 'camp', sk: 'camp' });
+    Object.assign(run, { on: true, floor: chairs() + 1, lives: 3, level: 1, xp: 0, kills: 0, relics: [], choosing: false, combo: 0, comboT: 0, picked: 0, age: join ? -2000 : 0, host: !join, lastPacket: null, hits: [], hseq: 0, done: new Map(), beats: new Map(), clockAt: null, joinAt: null, hostPeer: null, eseq: 0, tag: Math.random().toString(36).slice(2, 5), time: 0, wait: 0, armed: new Set(), laid: new Map(), asks: [], lootSeed: null, decoy: null, fangs: false, weak: 1, start: null, finishing: null, from: null, lesson: '', told: false, hostGates: null, hostChairs: null, hauled: 0, held: null, gen: 0, fresh: false, beat: 'camp', sk: 'camp' });
     run.forever = join ? !!join.fv : !!forever;
     ST.reset(true);
     run.seed = join ? join.seed : 1 + (Math.random() * 1e6 | 0);
@@ -2450,7 +2448,8 @@ export function createCrawl(api) {
       if (!wasHost) {                                             // take over cleanly: drop half-finished attacks
         toast('You are running the adventure now');
         attempt('films', () => saga.takeOver());                    // films the old host still had to show
-        for (const m of run.mobs) { m.path = []; m.think = 0; m.rest = 1; m.kx = m.kz = m.wind = m.charging = m.leap = 0; }
+        for (const q of party()) run.laid.set(q.peer, run.gen);     // the old host's starter gifts may still be lying here: none twice
+        for (const m of run.mobs) { m.path = []; m.think = 0; m.rest = 1; m.kx = m.kz = m.wind = m.charging = m.leap = m.air = 0; }   // and nothing left hanging mid-pounce
         const b = run.boss;
         if (b && !b.custom) { Object.assign(b, { cool: 1.5, move: null, wind: 0, casting: 0, breathing: 0, charging: 0, air: 0, fist: null, net: null }); b.y = 0; b.queue ??= []; }
         else if (b) b.net = null;
