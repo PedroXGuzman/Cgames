@@ -3256,13 +3256,16 @@ const crawlApi = {
   },
   ending: (won, text) => { $('endTitle').textContent = won ? 'The dungeon is yours!' : 'Your run is over'; $('endText').textContent = text; $('ending').hidden = false; music('menu'); }
 };
-function enterCrawl(join) {
+// the list of adventures comes first for whoever sets off (joiners get the host's)
+function chooseStory(go) { if (crawl?.choose) crawl.choose(go, () => {}); else go(); }
+function enterCrawl(join, tale) {
   if (!crawl) return toast('The dungeon could not load. Reload the page.');
+  $('taleChooser')?.remove();
   unlockAudio(); removeBots(); closeLobby(); taken.clear(); hostOnly.seen = null; if (layered()) layers.clear();
   brawlG ??= G; mode = 'crawl'; started = true; show = null; $('menu').hidden = true; $('ending').hidden = true; $('results').hidden = true; document.activeElement?.blur();
   document.body.classList.add('crawl');
   me.slots = [{ w: 0 }, null]; me.cur = 0; me.coins = 0; got.clear(); me.stars = {};
-  gear.newRun(); hush(); crawl.start(join, foreverMode); send();
+  gear.newRun(); hush(); crawl.start(join, foreverMode, tale); send();
 }
 /* ---------- the lobby: gather your party before going down ---------- */
 let foreverMode = false;
@@ -3290,7 +3293,7 @@ function adventure() {
   unlockAudio();
   if (canFull && !isFull() && matchMedia('(pointer: coarse)').matches) goFull();
   if (lobbyMates().length) return openLobby();
-  enterCrawl();
+  chooseStory(tale => enterCrawl(null, tale));
 }
 function closeLobby() {
   if (lobby) clearInterval(lobby.timer);
@@ -3313,13 +3316,13 @@ function refreshLobby() {
     el.className = 'rank'; el.style.setProperty('--c', COLORS[row.color]); name.textContent = row.name; note.textContent = row.note; el.append(name, note); return el;
   }));
   $('lobbyHint').textContent = !room ? 'Multiplayer is not available here, so this will be a solo run.'
-    : running ? `The party is already out, ${running.c.floor - 1} ${running.c.floor === 2 ? 'chair' : 'chairs'} so far.`
+    : running ? running.c.tl ? 'The party is already out adventuring.' : `The party is already out, ${running.c.floor - 1} ${running.c.floor === 2 ? 'chair' : 'chairs'} so far.`
       : waiting.length ? (leader ? 'Press Start when everyone is in.' : 'Waiting for the leader to start.')
       : mates.length ? 'The others are still on their finish screen. Start, and they can join.'
         : 'Ask your brother to tap Adventure on his device. Or start alone.';
   $('lobbyStart').hidden = !leader && !running;
   $('lobbyStart').textContent = running ? 'Join the run' : waiting.length ? `Start with ${waiting.length + 1} goblins` : 'Start alone';
-  $('lobbyStart').onclick = () => enterCrawl(running?.c);
+  $('lobbyStart').onclick = () => running ? enterCrawl(running.c) : chooseStory(tale => { if (mode !== 'crawl') enterCrawl(null, tale); });
   $('lootMode').hidden = true;                  // dungeon weapons never break now, in either mode
   $('lootMode').textContent = foreverMode ? 'Loot: forever weapons (fewer finds, never break)' : 'Loot: normal (plenty, but they break)';
   $('lootMode').onclick = () => { foreverMode = !foreverMode; lobby.shown = ''; try { localStorage.setItem('lg-forever', foreverMode ? '1' : ''); } catch {} refreshLobby(); };

@@ -23,6 +23,7 @@ import { createSetpiecesA } from './setpieces_a.js';
 import { createSetpiecesB } from './setpieces_b.js';
 import { createSaga, setShipped, progress, allies, BOSS_GATES, MAP_IDS, PEOPLE } from './saga.js';
 import { createStoryScenes } from './story_scenes.js';
+import { createTale, chooseTale, TALES } from './tales.js';
 import { createPortals } from './portals.js';
 import { SAGA } from './loot.js';
 import { ROAD_OF, ROAD_TITAN, MAP_BOSS, ROOMS as ROAD_ROOMS, LIKE, stopOf } from './roads.js';
@@ -279,14 +280,14 @@ export function createCrawl(api) {
   function lootFloor() {
     if (run.lootSeed !== run.seed) {
       gear.loot.startRun(run.seed); run.lootSeed = run.seed;
-      try { if (chairs() > 0) gear.loot.setGot(JSON.parse(localStorage.getItem(GOT)) ?? {}); else localStorage.removeItem(GOT); } catch {}
+      try { if (chairs() > 0) gear.loot.setGot(JSON.parse(localStorage.getItem(gotKey())) ?? {}); else localStorage.removeItem(gotKey()); } catch {}
     }
-    gear.loot.startFloor(run.floor, SAGA[clamp(progress(saga.save).act, 1, 5)]);
+    gear.loot.startFloor(run.floor, SAGA[clamp(standing().act, 1, 5)]);
   }
   function keepGot() {
     const now = JSON.stringify(gear.loot.got());
     if (now === gotSaved) return;
-    gotSaved = now; try { localStorage.setItem(GOT, now); } catch {}
+    gotSaved = now; try { localStorage.setItem(gotKey(), now); } catch {}
   }
   // the one starter rule, on any floor: a goblin holding only the spoon is laid a common (never better) a couple of steps
   // up the road, or just ahead of the host when the sitting goes straight to a boss. One gift a sitting: one left lying
@@ -1431,17 +1432,37 @@ export function createCrawl(api) {
   const shipped = id => ROAD_OF[id] ? !!map3d(id) : !!SCENE[id] && !!SET_PIECES[id];
   setShipped(shipped, Object.fromEntries([...Object.entries(SET_PIECES).map(([k, r]) => [k, r.title]), ...Object.keys(ROAD_OF).map(k => [k, stopOf(k)])]));
   const portals = createPortals(THREE, kit, { tone, renderer: api.renderer });
-  const saga = createSaga({ THREE, kit, tone, say: (who, text, color) => api.say(who, text, color), portals });
+  const chairsSaga = createSaga({ THREE, kit, tone, say: (who, text, color) => api.say(who, text, color), portals });
+  let saga = chairsSaga;                        // or the campaign being played (tales.js): run.tale is its id
   const stories = createStoryScenes({ THREE, kit, tone, stage: want => stageFor(want) });
   const frozen = () => run.on && (stories.active || saga.cine.active || saga.map.visible);
-  const chairs = () => progress(saga.save).chairs;
+  const standing = () => run.tale ? saga.progress() : progress(saga.save);
+  const chairs = () => standing().chairs;                        // in a campaign: chapters finished
+  const floorNow = () => run.tale ? saga.floor() : chairs() + 1;
+  const gotKey = () => run.tale ? GOT + '-' + run.tale : GOT;
+  const tw = s => run.tale ? saga.words(s) : s;                  // a campaign's names for what the game already says
+  const taleCtx = { THREE, kit, tone, say: (who, text, color) => api.say(who, text, color), portals, stories, pieces: SET_PIECES, gates: BOSS_GATES, shipped: id => shipped(id),
+    get bosses() { return BOSSES; },
+    api: { camera: api.camera, sceneParty: () => api.sceneParty(), sceneHide: () => api.sceneHide(), isHost: () => run.host, voters: () => voters(),
+      floorStage: () => run.beat === 'boss' ? arenaStage() : run.layout && run.at ? floorStage() : null } };
+  function use(id) {                                             // switch stories; true if it changed
+    id = id && TALES[id] ? id : null;
+    if (id === (run.tale ?? null)) return false;
+    stories.finish(true);
+    leaveCamp();
+    if (run.tale) saga.dispose();
+    run.tale = id;
+    saga = id ? createTale(TALES[id], taleCtx) : chairsSaga;
+    return true;
+  }
   const partyChairs = () => run.host ? chairs() : run.hostChairs ?? chairs();      // a guest shows the host's table, not its own
 
   // everything the set pieces, fight rooms and colossal fights are allowed to touch
   const sturdier = m => m;                      // party size is priced in by spawnMob (TUNE.mobHp) for every monster
   const shared = {
     THREE, kit, fx, me, stage: scene, scene, emit, ring, boom, floatText, toast, flash, tone, shake, warningFx,
-    callout: t => api.callout(t), banner: (...a) => api.banner(...a), say: (...a) => api.say(...a),
+    floatText: (x, y, z, t, c) => floatText(x, y, z, tw(t), c), toast: t => toast(tw(t)),
+    callout: t => api.callout(tw(t)), banner: (title, sub, color) => api.banner(tw(title), tw(sub), color), say: (who, text, color) => api.say(tw(who), tw(text), color),
     toWorld: api.toWorld, toCell: api.toCell, solid: api.solid, heightAt: api.heightAt, layers: api.layers,
     isHost: () => run.host, floor: () => hard(), time: () => run.ftime, party: () => api.party(), elites: () => TUNE.elites(hard()),
     spawn(type, i, j, { elite, tag } = {}) {
@@ -1454,7 +1475,7 @@ export function createCrawl(api) {
     drop: (x, z, kinds, y) => api.drop(x, z, kinds, y), openWay: (k, instant) => openWay(k, instant),
     ground: (x, z, y) => api.layers.footing(x, z, y), won: (site, instant) => roomWon(site, instant),
     swings: () => api.swings(), push: api.push, pin: api.pin, place: api.place, hold: api.hold, hideMe: api.hideMe,
-    has: () => false, allies: () => allies(saga.save),
+    has: () => false, allies: () => run.tale ? { bowls: 0 } : allies(saga.save),
     // a big fight's cooking sticks like any monster's would; in a set piece it stays a short stumble, so the ride is never taken over
     status: (kind, { dur = 1 } = {}) => { if (run.beat === 'boss' && STATUSES.some(s => s.key === kind)) ST.apply(kind, { dur }); else if (kind === 'flat') me.flat = Math.max(me.flat, dur); else api.hold(Math.min(dur, .8)); }
   };
@@ -1488,13 +1509,14 @@ export function createCrawl(api) {
   /* ---------- where a scene is played ---------- */
   const at3 = (x, z) => ({ x, y: api.heightAt(x, z), z });
   const voters = () => api.mates().map(q => q.peer);
-  const castStage = anchors => ({ scene, camera: api.camera, anchors, heightAt: api.heightAt, chairs: partyChairs(), party: api.sceneParty(), hide: [...api.sceneHide(), ...run.mobs.map(m => m.rig.root), ...(run.boss ? [run.boss.rig.root] : [])], host: () => run.host, voters });
+  const castStage = anchors => ({ scene, camera: api.camera, anchors, heightAt: api.heightAt, chairs: run.tale ? 0 : partyChairs(), party: api.sceneParty(), hide: [...api.sceneHide(), ...run.mobs.map(m => m.rig.root), ...(run.boss ? [run.boss.rig.root] : [])], host: () => run.host, voters });
   // on a 3D floor the walls a camera must not look through can be further off
-  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {}, { sub: stopOf(run.sk), again: saga.save.q[MAP_IDS.indexOf(run.sk)] > 0 });      // again: that chair is already at the table
+  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {}, { sub: stopOf(run.sk), again: !run.tale && saga.save.q[MAP_IDS.indexOf(run.sk)] > 0 });      // again: that chair is already at the table
   const campStage = () => ({ saga, scene: saga.camp.scene, camera: saga.camp.camera, host: () => run.host, voters });
   const arenaStage = () => castStage({ start: at3(me.x, me.z), door: at3(api.toWorld(run.exit[0]), api.toWorld(run.exit[1])) });
   // a guest is told which scene the host is in, and asks where to play it
   function stageFor(want) {
+    if (want.kind === 'tale') return run.tale ? saga.filmStage(want.id) : null;
     if (want.kind !== 'play') return run.layout && run.at && run.sk === want.id ? floorStage() : null;
     if (want.id?.startsWith('boss_')) return run.beat === 'boss' ? arenaStage() : null;
     return run.beat === 'camp' && saga.camp.visible ? campStage() : null;
@@ -1526,12 +1548,13 @@ export function createCrawl(api) {
   function dropNpc() { if (run.npc) { attempt('resident', () => run.npc.dispose()); run.npc = null; } }
   function addNpc(solved) {
     dropNpc();
-    if (run.at) run.npc = attempt('resident', () => stories.npc(run.sk, run.at.npc, { scene, face: run.at.start, solved }), null);
+    if (run.at) run.npc = attempt('resident', () => run.tale ? saga.npc(run.sk, run.at.npc, { scene, face: run.at.start, solved }) : stories.npc(run.sk, run.at.npc, { scene, face: run.at.start, solved }), null);
   }
   function leaveCamp() { if (saga.camp.visible) saga.camp.hide(); saga.camp.offer?.(null); if (saga.map.visible) saga.map.hide(); stories.lessonEnd(); }
 
   // whichever guest of honour this party will meet, the gate says so
   function nameTheGate() {
+    if (run.tale) return;
     const tally = bossKey('finale') === 'tn_tallyho';
     Object.assign(BOSS_GATES.finale, tally ? { name: 'Tallyho', line: 'One last game. Winner sets the table.' } : { name: 'Old Bottomless', line: 'Nobody swings in anger. He is hungry, not wicked. Feed him a beating.' });
   }
@@ -1825,13 +1848,14 @@ export function createCrawl(api) {
   // a beat that needs the world built again: the host counts it, and everyone follows the count
   function goTo(beat, sk) {
     run.gen++;
-    run.floor = chairs() + 1;
+    run.floor = floorNow();
     enterBeat(beat, sk);
     api.send?.();
   }
   function enterBeat(beat, sk) {
     const was = run.beat;
     run.beat = beat; run.sk = sk; run.beatT = 0; run.count = 0; run.skipPiece = false; run.wait = 0; run.picked = 0;
+    if (run.tale) saga.enter(bossOf(sk) ? saga.after(bossOf(sk)) : sk);
     me.dead = 0; me.hp = Math.max(me.hp, 60);
     if (beat === 'piece') run.lives = Math.max(run.lives, 1);      // a set piece costs nothing, so nobody sits one out
     if (beat === 'camp' || beat === 'arrive' || beat === 'boss' || beat === 'temple') { run.lives = Math.max(3, 3 + has('life')); me.hp = 100; }
@@ -1840,20 +1864,21 @@ export function createCrawl(api) {
       if (run.host && run.finishing) { saga.finish(run.finishing, 0); run.finishing = null; }
     } else if (beat === 'arrive' || beat === 'calm' || beat === 'board') {
       loadFloor(sk, false);
-      if (beat === 'arrive') stories.arrive(sk, floorStage(), null);
+      if (beat === 'arrive') run.tale ? saga.arrive(sk) : stories.arrive(sk, floorStage(), null);
       else addNpc(false);
       if (beat === 'board') run.beat = 'calm';
     } else if (beat === 'piece') loadPiece(sk);
     else if (beat === 'payoff' || beat === 'home' && !bossOf(sk)) {
       run.finishing = sk;
       loadFloor(sk, true);
-      if (beat === 'payoff') stories.payoff(sk, floorStage(), null);
+      if (beat === 'payoff') run.tale ? saga.payoff(sk) : stories.payoff(sk, floorStage(), null);
       else addNpc(true);
     } else if (beat === 'boss' || beat === 'spoils' || beat === 'home') {
       const key = bossOf(sk);
-      run.finishing = GATE_OF(key);
+      run.finishing = run.tale ? (key === saga.finaleKey() ? 'tale:finale' : null) : GATE_OF(key);
       loadArena(key);
       if (beat !== 'boss') run.bossDone = true;
+      else if (run.tale) saga.playBoss(key);
       else if (STORY_SCENE[key]) stories.play(STORY_SCENE[key], arenaStage(), null);
     } else if (beat === 'temple') loadTemple();
     showPoints();
@@ -1878,14 +1903,14 @@ export function createCrawl(api) {
     run.bossDone = true;
     api.music('camp');
     const last = run.finishing === 'finale';
-    api.callout(last ? 'SUPPER IS SERVED!' : 'VICTORY!');
+    api.callout((run.tale ? saga.cheer(bossOf(run.sk)) : last && 'SUPPER IS SERVED!') || 'VICTORY!');
     if (run.host) dropLoot(x, z, [weapon('boss'), weapon('elite'), 40, 44, 43, 43, 43, 43]);
     if (run.host) step('spoils');
   }
   function chooseRelic() {
     run.choosing = true;
     const gen = run.gen, options = [...RELICS].sort(() => Math.random() - .5).slice(0, 3);
-    api.offer('A prize for the table', options, id => {
+    api.offer(run.tale ? 'A prize for the road' : 'A prize for the table', options, id => {
       run.choosing = false;
       if (run.gen !== gen) return;
       run.relics.push(id);
@@ -1896,22 +1921,28 @@ export function createCrawl(api) {
     });
   }
   function enterGate(id) {
+    if (id === 'boss_tale') return goTo('boss', 'boss:' + saga.finaleKey());
     if (id.startsWith('boss_')) return goTo('boss', 'boss:' + bossKey(id.slice(5)));
     if (shipped(id) && !saga.roadFilm(id, () => goTo('arrive', id))) goTo('arrive', id);      // a new road has its own film first
   }
   // the top of a road map: its own boss if it has one, else straight to the payoff
-  const roadEnd = id => BOSSES['mb_' + id] && api.layers ? goTo('boss', 'boss:mb_' + id) : goTo('payoff', id);
+  const roadEnd = id => {
+    const key = run.tale ? saga.bossOf(id) : BOSSES['mb_' + id] && api.layers ? 'mb_' + id : null;
+    return key ? goTo('boss', 'boss:' + key) : goTo('payoff', id);
+  };
 
   // the camp: lessons for the newcomer, a hello for the guests, and the gates
   function stepCamp(dt) {
     me.x = clamp(me.x, -14, 14); me.z = clamp(me.z, -12, 8); me.y = 0;
+    const film = run.tale && run.host && !stories.active && run.beatT > .2 ? saga.due() : null;     // a campaign's opening, turns and ending
+    if (film) { saga.roll(film); return; }
     if (run.opening && run.host && !stories.active) { run.opening = false; stories.play('prologue', campStage(), null); return; }
     if (frozen()) { run.campMark = null; return; }
     let taught = true;
     if (!run.noLesson) {
-      const r = stories.lesson(dt, { me, swung: me.castN !== run.lastSwing, rolled: me.dodgeT > 0, stage: campStage() });
+      const r = stories.lesson(dt, { me, swung: me.castN !== run.lastSwing, rolled: me.dodgeT > 0, stage: campStage(), words: tw });
       if (r.push) api.push(r.push.x, r.push.z);
-      if (r.say && run.told !== r.say[1]) { run.told = r.say[1]; api.say(r.say[0], r.say[1], r.say[0] === 'Gran' ? '#ffb0d0' : '#7dff8a'); }
+      if (r.say && run.told !== r.say[1]) { run.told = r.say[1]; api.say(tw(r.say[0]), tw(r.say[1]), r.say[0] === 'Gran' ? '#ffb0d0' : '#7dff8a'); }
       run.lesson = r.prompt; taught = r.step === 'done'; run.campMark = r.at;
     } else run.lesson = '';
     if (taught) { const g = saga.camp.gates()[0]?.gate.group.position; run.campMark = g ? { x: g.x, y: .5, z: g.z } : null; }
@@ -1931,7 +1962,7 @@ export function createCrawl(api) {
       if (!run.count) { if (run.beatT > 1 && !rooms.busy() && run.out?.open && inDoor()) { run.count = 3; tone(440, 880, .3, 'triangle', .1); } }
       else if ((run.count -= dt) <= 0) { run.count = 0; run.beat = 'board'; run.beatT = 0; api.send?.(); }
     } else if (b === 'board') { if (run.ride && run.ride.t >= rideTime() + .25) ROAD_OF[run.sk] ? roadEnd(run.sk) : goTo('piece', run.sk); }
-    else if (b === 'piece') { if (run.skipPiece || H.done()) goTo('payoff', run.sk); }
+    else if (b === 'piece') { if (run.skipPiece || H.done()) roadEnd(run.sk); }
     else if (b === 'payoff') { if (!stories.active && run.beatT > .5) step('home'); }
     else if (b === 'home') {
       if (run.layout && run.out) {
@@ -1942,8 +1973,8 @@ export function createCrawl(api) {
     } else if (b === 'spoils') {
       const all = party();
       if (run.beatT > 5 && (all.every(q => q.picked === run.gen) || run.beatT > run.wait)) {
-        const k = bossOf(run.sk);
-        if (k?.startsWith('mb_')) goTo('payoff', k.slice(3)); else step('home');       // a map's boss leads back to its host
+        const k = bossOf(run.sk), back = run.tale ? saga.after(k) : k?.startsWith('mb_') ? k.slice(3) : null;
+        if (back) goTo('payoff', back); else step('home');                               // a map's boss leads back to its host
       }
     } else if (b === 'temple') {
       if (run.shrine?.done) {
@@ -2217,6 +2248,7 @@ export function createCrawl(api) {
   }
   function pack(budget = 2600) {
     const c = { st: 'run', a: Math.round(run.age), seed: run.seed, floor: clamp(run.floor, 1, 99), sk: run.sk, gn: run.gen, bt: run.beat, ov: 0, lv: run.lives, pk: run.picked, boom: has('boom'), fv: run.forever ? 1 : 0 };
+    if (run.tale) c.tl = run.tale;
     if (!run.host) {
       c.tg = run.tag;                           // hit numbers start again with every join: the host counts them per visit
       c.hit = run.hits.filter(h => run.time - h.born < 1.5).map(h => [h.n, h.id, h.dmg, h.dx, h.dz, r1(h.knock), h.stun, h.st]);
@@ -2397,26 +2429,29 @@ export function createCrawl(api) {
   document.body.append(bar);
   function drawBar() {
     const open = run.on && run.host && !frozen();
-    mapButton.hidden = !(open && run.beat === 'camp' && !run.lesson && !progress(saga.save).gate);
+    mapButton.hidden = !(open && !run.tale && run.beat === 'camp' && !run.lesson && !progress(saga.save).gate);
     helpButton.hidden = !(open && run.beat === 'piece' && H.stuck);
+    helpButton.textContent = tw('Gran helps');
     homeButton.hidden = !(open && run.beat === 'home' && run.beatT > 3);
   }
 
-  function start(join, forever) {          // join: the host's packet, if the party is already out
+  function start(join, forever, tale) {    // join: the host's packet, if the party is already out; tale: a campaign's id
+    use(join ? join.tl : tale);
     run.stats = { might: 0, vit: 0, swift: 0, arc: 0 }; run.points = 0;
-    Object.assign(run, { on: true, floor: chairs() + 1, lives: 3, level: 1, xp: 0, kills: 0, relics: [], choosing: false, combo: 0, comboT: 0, picked: 0, age: join ? -2000 : 0, host: !join, lastPacket: null, hits: [], hseq: 0, done: new Map(), beats: new Map(), clockAt: null, joinAt: null, hostPeer: null, eseq: 0, tag: Math.random().toString(36).slice(2, 5), time: 0, wait: 0, armed: new Set(), laid: new Map(), asks: [], lootSeed: null, decoy: null, fangs: false, weak: 1, start: null, finishing: null, from: null, lesson: '', told: false, hostGates: null, hostChairs: null, hauled: 0, held: null, gen: 0, fresh: false, beat: 'camp', sk: 'camp' });
+    Object.assign(run, { on: true, floor: floorNow(), lives: 3, level: 1, xp: 0, kills: 0, relics: [], choosing: false, combo: 0, comboT: 0, picked: 0, age: join ? -2000 : 0, host: !join, lastPacket: null, hits: [], hseq: 0, done: new Map(), beats: new Map(), clockAt: null, joinAt: null, hostPeer: null, eseq: 0, tag: Math.random().toString(36).slice(2, 5), time: 0, wait: 0, armed: new Set(), laid: new Map(), asks: [], lootSeed: null, decoy: null, fangs: false, weak: 1, start: null, finishing: null, from: null, lesson: '', told: false, hostGates: null, hostChairs: null, hauled: 0, held: null, gen: 0, fresh: false, beat: 'camp', sk: 'camp' });
     run.forever = join ? !!join.fv : !!forever;
     ST.reset(true);
     run.seed = join ? join.seed : 1 + (Math.random() * 1e6 | 0);
     me.swift = 0;
     run.noLesson = !!join || chairs() > 0;            // anyone with a chair at the table knows the buttons
-    run.opening = !join && !saga.save.seen.includes('spill') && !saga.save.q.some(Boolean);
+    run.opening = !join && !run.tale && !saga.save.seen.includes('spill') && !saga.save.q.some(Boolean);
     if (join) { run.fresh = true; run.joinAt = 1.5; follow(join); if (run.fresh) enterBeat('camp', 'camp'); run.fresh = !join.bt; }
     else goTo('camp', 'camp');
   }
   function stop() {
     clearFloor(); clearScenery(); world.clear(); fx.clear(); api.horizon(false); leaveCamp();
     for (let guard = 60; saga.cine.active && guard--;) saga.cine.skip();
+    use(null);
     run.on = false; $('points').hidden = true; drawBar(); api.holdMusic?.(null);
   }
 
@@ -2441,6 +2476,7 @@ export function createCrawl(api) {
     } else if (!run.host) {
       run.forever = !!host.c.fv;
       if (host.c.seed !== run.seed) { run.seed = host.c.seed; run.fresh = true; }
+      if (use(host.c.tl)) run.fresh = true;                        // the host's campaign is everybody's
       follow(host.c);
       mirror(host);
       if (run.joinAt > 0 && run.beat !== 'piece') joinBeside(host, dt);
@@ -2517,7 +2553,7 @@ export function createCrawl(api) {
       if (run.beat !== 'camp') direct(dt);
       if (run.beat === 'boss' && !run.boss && !run.bossDone && !frozen() && run.beatT > .3) startBoss(bossOf(run.sk));
       if (run.beat !== 'camp' && run.beat !== 'piece' && party().every(q => q.lives <= 0)) {
-        if (!run.hauled) { run.hauled = 3; toast('Gran hauls you home. Have some stew and try again'); }
+        if (!run.hauled) { run.hauled = 3; toast(tw('Gran hauls you home. Have some stew and try again')); }
         else if ((run.hauled -= dt) <= 0) { run.hauled = 0; run.finishing = null; goTo('camp', 'camp'); }
       } else run.hauled = 0;
     }
@@ -2533,13 +2569,13 @@ export function createCrawl(api) {
 
   function goalLine() {
     const b = run.beat, out = run.out?.def;
-    if (b === 'camp') { const gate = progress(saga.save).gate; if (run.lesson) return '';      // the lesson has its own big prompt
-      return (gate ? `${BOSS_GATES[gate].name} is waiting` : run.host ? 'Walk into a gate' : 'The host picks a gate'); }
+    if (b === 'camp') { const gate = standing().gate; if (run.lesson) return '';      // the lesson has its own big prompt
+      return (gate ? `${BOSS_GATES[gate].name} is waiting` : run.host ? run.tale ? saga.goal() : 'Walk into a gate' : 'The host picks a gate'); }
     if (run.deep && b === 'calm') return run.count > 0 ? `${ROAD_OF[run.sk] ? 'Up and on' : 'Boarding'} in ${Math.ceil(run.count)}` : rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : run.out?.open ? `Find your way to ${out?.name ?? 'the way out'}` : 'Find the ringed arena and win to open the way');
     const next = rooms.rooms().find(r => !r.done), close = next && me.z < next.z + next.R + 12;      // a shut gate is only news once you are near it
     if (b === 'calm') return run.count > 0 ? `Boarding in ${Math.ceil(run.count)}` : (rooms.busy() || close) && rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : `Follow the road to ${out?.name ?? 'the way out'}`);
     if (b === 'board') return out?.name ?? '';
-    if (b === 'piece') return H.hud();
+    if (b === 'piece') return tw(H.hud());
     if (b === 'boss') return run.boss ? run.boss.words || 'Defeat the boss' : '';
     if (b === 'spoils') return 'Choose your prize';
     if (b === 'home') return !run.layout ? 'Gather the spoils' : run.count > 0 ? `Home in ${Math.ceil(run.count)}` : 'Take your gift, then step into the door';
@@ -2547,10 +2583,10 @@ export function createCrawl(api) {
     return '';
   }
   function hud() {
-    const boss = bossOf(run.sk), fresh = !boss && run.host && run.finishing === run.sk && (run.beat === 'home') && !saga.save.q[MAP_IDS.indexOf(run.sk)], n = partyChairs() + (fresh ? 1 : 0);
-    const place = run.beat === 'camp' ? 'Camp' : run.temple ? TEMPLE.name : boss ? BOSSES[boss]?.name ?? 'The act boss' : PEOPLE[run.sk]?.name ?? '';
+    const boss = bossOf(run.sk), fresh = !run.tale && !boss && run.host && run.finishing === run.sk && (run.beat === 'home') && !saga.save.q[MAP_IDS.indexOf(run.sk)], n = partyChairs() + (fresh ? 1 : 0);
+    const place = run.beat === 'camp' ? (run.tale ? TALES[run.tale].campName ?? 'Camp' : 'Camp') : run.temple ? TEMPLE.name : boss ? BOSSES[boss]?.name ?? 'The act boss' : (run.tale && saga.label(run.sk)) || PEOPLE[run.sk]?.name || '';
     const risk = run.boss || run.temple || run.layout && rooms.busy();
-    const stats = `${n} ${n === 1 ? 'chair' : 'chairs'}` + (risk ? '   ' + '♥'.repeat(Math.max(0, run.lives)) : '');
+    const stats = (run.tale ? `${n} of ${saga.chapters.length} ${TALES[run.tale].count ?? 'chapters'}` : `${n} ${n === 1 ? 'chair' : 'chairs'}`) + (risk ? '   ' + '♥'.repeat(Math.max(0, run.lives)) : '');
     const text = [place, stats, goalLine()].join('|');
     if (text !== run.hudText) { run.hudText = text; const [a, b, c] = text.split('|'); $('crawlFloor').textContent = a; $('crawlStats').textContent = b; $('crawlGoal').textContent = c; }
     $('xpFill').style.width = run.xp / (run.level * 40) * 100 + '%';
@@ -2634,9 +2670,12 @@ export function createCrawl(api) {
   const stageCam = () => run.on && run.beat === 'piece' && H.active ? H.camera() : null;
   const goblinScene = () => run.on && run.beat === 'camp' && saga.camp.visible && !saga.cine.active && !saga.map.visible ? saga.camp.scene : null;
   function render(renderer) {                 // the camp, its films and the tablecloth are drawn by the saga
+    if (run.on && run.tale) return saga.render(renderer);         // its camp, and films on sets of its own
     if (!run.on || !(saga.cine.active || saga.map.visible || run.beat === 'camp' && saga.camp.visible)) return false;
     saga.render(renderer);
     return true;
   }
-  return { abilities: abil, kits: KITS, typeKeys: TYPE_KEYS, mobById, foes, chestLoot, decoy, share, tilt: aspect => run.temple ? -.6 : run.open ? -.36 - .12 * wide(aspect) : 0, lift: aspect => run.temple && !run.boss ? 4.4 : run.open ? .7 + .25 * wide(aspect) : 0, pull: () => run.temple ? 1.6 : 1, forceTemple: () => run.forceTemple = true, interact, nearLabel, spend, stat, isOpen: () => run.open || run.temple, elsewhere, hostPeer: () => run.hostPeer, cameraShot, bossCam, ridePose, cue, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, goto, warn, frozen, sealed: () => run.on && !!run.deep?.signs.some(q => !q.open), barred, render, goblinScene, stageCam, sceneCamera: camera => run.on && stories.camera(camera), sceneActive: () => stories.active, sway: () => run.layout && !frozen() ? rooms.sway() : 0, camp: () => run.on && run.beat === 'camp', saga, stories, host: H, rooms, types: TYPES, themed: THEMED, BOSSES: [...Object.keys(BOSSES), 'titan:tallyho'] };
+  return { abilities: abil, kits: KITS, typeKeys: TYPE_KEYS, mobById, foes, chestLoot, decoy, share, tilt: aspect => run.temple ? -.6 : run.open ? -.36 - .12 * wide(aspect) : 0, lift: aspect => run.temple && !run.boss ? 4.4 : run.open ? .7 + .25 * wide(aspect) : 0, pull: () => run.temple ? 1.6 : 1, forceTemple: () => run.forceTemple = true, interact, nearLabel, spend, stat, isOpen: () => run.open || run.temple, elsewhere, hostPeer: () => run.hostPeer, cameraShot, bossCam, ridePose, cue, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, goto, warn, frozen, sealed: () => run.on && !!run.deep?.signs.some(q => !q.open), barred, render, goblinScene, stageCam, sceneCamera: camera => run.on && stories.camera(camera), sceneActive: () => stories.active, sway: () => run.layout && !frozen() ? rooms.sway() : 0, camp: () => run.on && run.beat === 'camp', get saga() { return saga; }, story: () => run.tale ?? null,
+    // the start card's list of adventures; done(null) is the chairs story
+    choose: (done, back) => chooseTale({ chairs: progress(chairsSaga.save).chairs, onPick: done, onBack: back }), stories, host: H, rooms, types: TYPES, themed: THEMED, BOSSES: [...Object.keys(BOSSES), 'titan:tallyho'] };
 }

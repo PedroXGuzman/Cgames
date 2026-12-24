@@ -881,8 +881,9 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   }
 
   /* ---------- running a scene ---------- */
-  const codeOf = (kind, id) => kind === 'arrive' ? 1000 + FLOOR_IDS.indexOf(id) : kind === 'payoff' ? 2000 + FLOOR_IDS.indexOf(id) : 3000 + SCENE_IDS.indexOf(id);
-  const fromCode = c => c >= 3000 ? { kind: 'play', id: SCENE_IDS[c - 3000] } : c >= 2000 ? { kind: 'payoff', id: FLOOR_IDS[c - 2000] } : { kind: 'arrive', id: FLOOR_IDS[c - 1000] };
+  // 'tale' scenes come from the campaign being played (tales.js): S.book = { code(id), id(code), build(id) }
+  const codeOf = (kind, id) => kind === 'tale' ? S.book?.code(id) ?? 0 : kind === 'arrive' ? 1000 + FLOOR_IDS.indexOf(id) : kind === 'payoff' ? 2000 + FLOOR_IDS.indexOf(id) : 3000 + SCENE_IDS.indexOf(id);
+  const fromCode = c => c >= 5000 ? { kind: 'tale', id: S.book?.id(c) ?? null } : c >= 3000 ? { kind: 'play', id: SCENE_IDS[c - 3000] } : c >= 2000 ? { kind: 'payoff', id: FLOOR_IDS[c - 2000] } : { kind: 'arrive', id: FLOOR_IDS[c - 1000] };
 
   function begin(kind, id, stage, onEnd, build) {
     if (run) S.finish(true);
@@ -892,7 +893,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
       // learn the walls first, so nobody is stood inside one and the camera never looks through one
       const c = R.mark ?? R.npc;
       R.land = survey(stage, c, stage.reach ?? 17);
-      made = build(R);
+      made = build(R, S.tools);
     } catch (e) { console.warn('scene', kind, id, e); onEnd?.(); return false; }
     const hidden = (stage.hide ?? []).filter(o => o?.visible);
     for (const o of hidden) o.visible = false;
@@ -923,7 +924,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     const u = ui;
     if (u) {
       u.low.replaceChildren();
-      u.low.style.setProperty('--c', s.who ? INK[s.who] ?? PEOPLE[run.id]?.color ?? '#ffd98a' : '#6a5896');
+      u.low.style.setProperty('--c', s.who ? s.ink ?? INK[s.who] ?? PEOPLE[run.id]?.color ?? '#ffd98a' : '#6a5896');
       if (s.card) { const c = el('div', 'lgc-card', u.low); el('small', '', c, s.card.small); el('strong', '', c, s.card.big); el('em', '', c, s.card.sub); }
       else { if (s.plus) el('span', 'lgc-plus', u.low, s.plus); if (s.who) el('b', '', u.low, s.who); run.words = el('p', '', u.low); }
       if (!s.line) run.words = null;
@@ -931,7 +932,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   }
   function speak(s) {
     if (run.stop || !s.line) return;
-    const vo = VOICE[s.who] ?? PEOPLE[run.id]?.vo ?? [500, 10, 'square'];
+    const vo = s.vo ?? VOICE[s.who] ?? PEOPLE[run.id]?.vo ?? [500, 10, 'square'];
     run.stop = babble(tone, vo, s.line) || (() => {});
   }
 
@@ -958,6 +959,13 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   /* ---------- the doors in ---------- */
   S.arrive = (id, stage, onEnd) => WORDS[id] ? begin('arrive', id, stage, onEnd, R => arrival(R, id)) : (onEnd?.(), false);
   S.payoff = (id, stage, onEnd) => WORDS[id] ? begin('payoff', id, stage, onEnd, R => payoff(R, id)) : (onEnd?.(), false);
+  S.tale = (id, stage, onEnd) => {
+    const build = stage && S.book?.build(id);
+    return build ? begin('tale', id, stage, onEnd, build) : (onEnd?.(), false);
+  };
+  // what a campaign's scenes are built from
+  S.tools = { actor, goblinActor, goblinParts, model, resident, troupe, marks, frame, poseOf, body, headOf, box, ease, back, sfx, VIEW, PEOPLE };
+  S.book = null;
   S.play = (sceneId, stage, onEnd) => {
     if (sceneId === 'prologue') {
       const saga = stage.saga;
@@ -1139,7 +1147,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   /* ---------- three lessons in camp ---------- */
   let school = null;
   const taught = () => { try { return !!storage?.getItem('lg-taught'); } catch { return false; } };
-  S.lesson = (dt, { me, swung = false, rolled = false, stage } = {}) => {
+  S.lesson = (dt, { me, swung = false, rolled = false, stage, words = s => s } = {}) => {
     if (!school) {
       if (taught() || !stage?.scene) return { step: 'done', prompt: '', at: null };
       const A = stage.anchors ?? {}, gran = A.gran ?? { x: -6.2, y: 0, z: -1 }, pot = A.pot ?? { x: -3.2, y: 0, z: -1.4 }, puddle = A.puddle ?? { x: -10.1, y: 0, z: -.7 };
@@ -1176,7 +1184,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     L.hoop.visible = !!target;
     if (target) { L.hoop.position.set(target.x, target.y ?? 0, target.z); L.hoop.scale.setScalar(1 + Math.sin(L.t * 5) * .12); }
     L.fx.step(dt);
-    const prompt = { move: 'Walk to Gran', swing: 'Bonk the pot', roll: 'Roll the puddle', done: '' }[L.step];
+    const prompt = words({ move: 'Walk to Gran', swing: 'Bonk the pot', roll: 'Roll the puddle', done: '' }[L.step]);
     if (L.u) { L.u.prompt.hidden = !prompt || !!run; if (L.u.prompt.textContent !== prompt) L.u.prompt.textContent = prompt; }
     const out = { step: L.step, prompt, at: target, push, say };
     if (L.step === 'done' && (L.done = (L.done ?? 0) + dt) > 1.5) S.lessonEnd();
