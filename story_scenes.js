@@ -881,8 +881,9 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   }
 
   /* ---------- running a scene ---------- */
-  const codeOf = (kind, id) => kind === 'arrive' ? 1000 + FLOOR_IDS.indexOf(id) : kind === 'payoff' ? 2000 + FLOOR_IDS.indexOf(id) : 3000 + SCENE_IDS.indexOf(id);
-  const fromCode = c => c >= 3000 ? { kind: 'play', id: SCENE_IDS[c - 3000] } : c >= 2000 ? { kind: 'payoff', id: FLOOR_IDS[c - 2000] } : { kind: 'arrive', id: FLOOR_IDS[c - 1000] };
+  // 'tale' scenes come from the campaign being played (tales.js): S.book = { code(id), id(code), build(id) }
+  const codeOf = (kind, id) => kind === 'tale' ? S.book?.code(id) ?? 0 : kind === 'arrive' ? 1000 + FLOOR_IDS.indexOf(id) : kind === 'payoff' ? 2000 + FLOOR_IDS.indexOf(id) : 3000 + SCENE_IDS.indexOf(id);
+  const fromCode = c => c >= 5000 ? { kind: 'tale', id: S.book?.id(c) ?? null } : c >= 3000 ? { kind: 'play', id: SCENE_IDS[c - 3000] } : c >= 2000 ? { kind: 'payoff', id: FLOOR_IDS[c - 2000] } : { kind: 'arrive', id: FLOOR_IDS[c - 1000] };
 
   function begin(kind, id, stage, onEnd, build) {
     if (run) S.finish(true);
@@ -892,7 +893,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
       // learn the walls first, so nobody is stood inside one and the camera never looks through one
       const c = R.mark ?? R.npc;
       R.land = survey(stage, c, stage.reach ?? 17);
-      made = build(R);
+      made = build(R, S.tools);
     } catch (e) { console.warn('scene', kind, id, e); onEnd?.(); return false; }
     const hidden = (stage.hide ?? []).filter(o => o?.visible);
     for (const o of hidden) o.visible = false;
@@ -923,7 +924,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     const u = ui;
     if (u) {
       u.low.replaceChildren();
-      u.low.style.setProperty('--c', s.who ? INK[s.who] ?? PEOPLE[run.id]?.color ?? '#ffd98a' : '#6a5896');
+      u.low.style.setProperty('--c', s.who ? s.ink ?? INK[s.who] ?? PEOPLE[run.id]?.color ?? '#ffd98a' : '#6a5896');
       if (s.card) { const c = el('div', 'lgc-card', u.low); el('small', '', c, s.card.small); el('strong', '', c, s.card.big); el('em', '', c, s.card.sub); }
       else { if (s.plus) el('span', 'lgc-plus', u.low, s.plus); if (s.who) el('b', '', u.low, s.who); run.words = el('p', '', u.low); }
       if (!s.line) run.words = null;
@@ -931,7 +932,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   }
   function speak(s) {
     if (run.stop || !s.line) return;
-    const vo = VOICE[s.who] ?? PEOPLE[run.id]?.vo ?? [500, 10, 'square'];
+    const vo = s.vo ?? VOICE[s.who] ?? PEOPLE[run.id]?.vo ?? [500, 10, 'square'];
     run.stop = babble(tone, vo, s.line) || (() => {});
   }
 
@@ -958,6 +959,13 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   /* ---------- the doors in ---------- */
   S.arrive = (id, stage, onEnd) => WORDS[id] ? begin('arrive', id, stage, onEnd, R => arrival(R, id)) : (onEnd?.(), false);
   S.payoff = (id, stage, onEnd) => WORDS[id] ? begin('payoff', id, stage, onEnd, R => payoff(R, id)) : (onEnd?.(), false);
+  S.tale = (id, stage, onEnd) => {
+    const build = stage && S.book?.build(id);
+    return build ? begin('tale', id, stage, onEnd, build) : (onEnd?.(), false);
+  };
+  // what a campaign's scenes are built from
+  S.tools = { actor, goblinActor, goblinParts, model, resident, troupe, marks, frame, poseOf, body, headOf, box, ease, back, sfx, VIEW, PEOPLE };
+  S.book = null;
   S.play = (sceneId, stage, onEnd) => {
     if (sceneId === 'prologue') {
       const saga = stage.saga;
@@ -1127,11 +1135,20 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     thing.position.set(at.x - fz * 1.85 - fx * .45, at.y, at.z + fx * 1.85 - fz * .45);
     if (face) thing.rotation.y = Math.atan2(face.x - thing.position.x, face.z - thing.position.z) * .6;
     thing.scale.setScalar(1.3);
+    const [, , , , mood0, joy] = LOOK[id];
+    // once said, the payoff scene has only just said thank you, so nothing is called then
+    return S.keeper(a, thing, at, { face, solved, team, ground, say }, { name: PEOPLE[id].npc, color: PEOPLE[id].color, vo: PEOPLE[id].vo, line: solved ? '' : WORDS[id]?.go, mood0, joy });
+  };
+  // somebody waiting on a floor: they notice the team, call out once, and otherwise potter between their spot and their
+  // thing (beside them; it may be missing). who: { name, color, vo, line, mood0, joy }
+  S.keeper = (a, thing, at, { face, solved = false, team, ground, say } = {}, who = {}) => {
+    const home = { x: at.x, y: at.y, z: at.z }, homeYaw = face ? Math.atan2(face.x - at.x, face.z - at.z) : 0;
+    const spot = thing?.position ?? { x: at.x + Math.cos(homeYaw) * 1.85, y: at.y, z: at.z - Math.sin(homeYaw) * 1.85 };
     // half way to their thing: where they go to fuss over it
-    const tx = thing.position.x - at.x, tz = thing.position.z - at.z, tl = Math.hypot(tx, tz) || 1;
+    const tx = spot.x - at.x, tz = spot.z - at.z, tl = Math.hypot(tx, tz) || 1;
     const work = { x: at.x + tx / tl * .9, y: at.y, z: at.z + tz / tl * .9 };
     const h = ground?.(work.x, work.z), canWalk = !ground || Number.isFinite(h) && Math.abs(h - at.y) < .2;
-    const [, , , , mood0, joy] = LOOK[id], seed = a.seed * 3;
+    const { mood0 = 'think', joy = 'cheer' } = who, seed = a.seed * 3;
     let last = null, close = false, greetT = 9, quiet = null, hushed = false, going = '';
     const go = (to, name) => { if (going === name) return; going = name; if (canWalk && Math.hypot(to.x - a.x, to.z - a.z) > .1) a.go(to, Math.hypot(to.x - a.x, to.z - a.z) / 1.3); };
     return {
@@ -1150,16 +1167,16 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
           a.face = near; a.eyesOn = near;
           if (close && greetT < 1.3) m = 'wave';
           else if (close) {
-            const line = solved ? '' : WORDS[id]?.go;       // the payoff scene has only just said thank you
-            if (!hushed && line) { hushed = true; say?.(PEOPLE[id].npc, line, PEOPLE[id].color); try { quiet = babble(tone, PEOPLE[id].vo, line); } catch {} }
+            const line = who.line;
+            if (!hushed && line) { hushed = true; say?.(who.name, line, who.color); try { quiet = babble(tone, who.vo, line); } catch {} }
             talking = !!line && greetT < 4.6;
             // once said, they fidget the way they are: worried, waving you on, or dancing for joy
             if (!talking) { const beat = (greetT + seed) % 9; m = solved ? (beat < 2.5 ? joy : 'idle') : beat < 1.8 ? 'point' : beat > 5 && beat < 7 ? mood0 : 'idle'; if (m === 'point') a.face = work; }
           }
         } else {                                               // nobody about: their own round, on the wall clock
-          const beat = (Date.now() / 1000 + PEOPLE[id].npc.length) % 18;
+          const beat = (Date.now() / 1000 + (who.name?.length ?? 0)) % 18;
           a.eyesOn = near;
-          if (beat < 8) { go(work, 'work'); a.face = thing.position; m = solved ? (beat > 5 ? joy : 'nod') : beat < 3.5 ? mood0 : beat < 6 ? 'think' : 'point'; }
+          if (beat < 8) { go(work, 'work'); a.face = spot; m = solved ? (beat > 5 ? joy : 'nod') : beat < 3.5 ? mood0 : beat < 6 ? 'think' : 'point'; }
           else { go(home, 'home'); a.face = face ?? { x: a.x + Math.sin(homeYaw), z: a.z + Math.cos(homeYaw) }; m = beat < 13 ? 'look' : beat < 15.5 ? (solved ? 'wave' : 'sad') : 'idle'; }
         }
         a.talking = talking;
@@ -1173,7 +1190,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   /* ---------- three lessons in camp ---------- */
   let school = null;
   const taught = () => { try { return !!storage?.getItem('lg-taught'); } catch { return false; } };
-  S.lesson = (dt, { me, swung = false, rolled = false, stage } = {}) => {
+  S.lesson = (dt, { me, swung = false, rolled = false, stage, words = s => s } = {}) => {
     if (!school) {
       if (taught() || !stage?.scene) return { step: 'done', prompt: '', at: null };
       const A = stage.anchors ?? {}, gran = A.gran ?? { x: -6.2, y: 0, z: -1 }, pot = A.pot ?? { x: -3.2, y: 0, z: -1.4 }, puddle = A.puddle ?? { x: -10.1, y: 0, z: -.7 };
@@ -1210,7 +1227,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     L.hoop.visible = !!target;
     if (target) { L.hoop.position.set(target.x, target.y ?? 0, target.z); L.hoop.scale.setScalar(1 + Math.sin(L.t * 5) * .12); }
     L.fx.step(dt);
-    const prompt = { move: 'Walk to Gran', swing: 'Bonk the pot', roll: 'Roll the puddle', done: '' }[L.step];
+    const prompt = words({ move: 'Walk to Gran', swing: 'Bonk the pot', roll: 'Roll the puddle', done: '' }[L.step]);
     if (L.u) { L.u.prompt.hidden = !prompt || !!run; if (L.u.prompt.textContent !== prompt) L.u.prompt.textContent = prompt; }
     const out = { step: L.step, prompt, at: target, push, say };
     if (L.step === 'done' && (L.done = (L.done ?? 0) + dt) > 1.5) S.lessonEnd();

@@ -14,6 +14,12 @@ const ease = k => k * k * (3 - 2 * k);
 const hop = k => Math.sin(Math.PI * clamp(k, 0, 1));
 const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 export const RIDE_SECONDS = 3.8;
+// a way for each of a fixed list of places, no two alike: a campaign's chapter keeps its ride however the yard is laid
+export function waysFor(ids, taken = []) {
+  const used = new Set(taken), out = {};
+  for (const id of ids) used.add(out[id] = WAYS[id] && !used.has(WAYS[id]) ? WAYS[id] : SPARE.find(k => !used.has(k)) ?? SPARE[0]);
+  return out;
+}
 const BOARD = .26;                                    // the share of a camp ride spent climbing aboard
 
 // which way goes where; a second choice keeps two of a kind out of the yard at once
@@ -396,7 +402,7 @@ export function createPortals(THREE, kit, { renderer = null, tone, maps } = {}) 
     const boss = String(mapId).startsWith('boss_');
     const color = (boss ? '#c8384a' : spec.colors?.[0]) ?? '#c8874a', name = spec.name ?? mapId;
     const used = new Set([...gates].map(g => g.kind));
-    let kind = WAYS[mapId] ?? SPARE[hash(mapId) % SPARE.length];
+    let kind = KINDS[spec.way] ? spec.way : WAYS[mapId] ?? SPARE[hash(mapId) % SPARE.length];
     if (used.has(kind)) kind = SPARE.find(k => !used.has(k)) ?? kind;
     const K = KINDS[kind], C = contraption(kind, color, x < 0 ? -1 : 1);
     const group = C.group; group.position.set(x, y, z); group.rotation.y = yaw;

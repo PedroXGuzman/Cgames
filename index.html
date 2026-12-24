@@ -105,8 +105,8 @@ body.bossing #crawlGoal{display:none}          /* the boss bar says it all, and 
 #nowPlaying{position:fixed;left:50%;bottom:calc(var(--sb) + 2px);transform:translateX(-50%);z-index:9;pointer-events:none;font:700 10px var(--ui);color:var(--mute);background:rgba(10,7,18,.7);padding:1px 8px;border-radius:8px;white-space:nowrap;opacity:0;transition:opacity .6s}
 #nowPlaying.on{opacity:.85}
 body.talking #nowPlaying{display:none}
-#callout{left:50%;top:42%;transform:translate(-50%,-50%) rotate(-5deg);font:calc(44px*var(--u)) var(--display);color:var(--hit);-webkit-text-stroke:2px var(--edge);text-shadow:0 5px 0 var(--edge);white-space:nowrap;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
-#respawn{left:50%;top:44%;transform:translate(-50%,-50%);font:calc(38px*var(--u)) var(--display);color:var(--hit);text-shadow:0 4px 0 var(--edge);white-space:nowrap}
+#callout{left:50%;top:42%;transform:translate(-50%,-50%) rotate(-5deg);font:calc(44px*var(--u)) var(--display);color:var(--hit);-webkit-text-stroke:2px var(--edge);text-shadow:0 5px 0 var(--edge);width:max-content;max-width:94vw;text-align:center;line-height:1.05;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+#respawn{left:50%;top:44%;transform:translate(-50%,-50%);font:calc(38px*var(--u)) var(--display);color:var(--hit);text-shadow:0 4px 0 var(--edge);width:max-content;max-width:94vw;text-align:center}
 
 /* corner: ping and pause */
 #corner{position:fixed;right:calc(var(--sr) + 10px);top:calc(var(--st) + 8px);z-index:3;display:flex;gap:8px;align-items:center}
@@ -241,7 +241,7 @@ body.talking #banner.low{bottom:auto;top:24%}
 @media (orientation:portrait){#speech{bottom:auto;top:calc(var(--st) + 178px*var(--u));width:min(94vw,540px)} body.bossing #speech{bottom:auto;top:calc(var(--st) + 66px + 92px*var(--u))} body.bossing #toast{top:56%} body.talking #banner.low{top:auto;bottom:calc(var(--sb) + 240px*var(--u))}}
 body.menu #speech,body.intro #speech{visibility:hidden}
 /* the adventure: its few extra buttons, and a HUD that gets out of the way of camp and scenes */
-body.intro :is(#crawlTop,#arrow,#bossBar,#points,#advBar,#nowPlaying),body.camp #tags,body.lg-scene :is(#crawlTop,#arrow,#bossBar,#points,#advBar,#tags,#nowPlaying){visibility:hidden}
+body.intro :is(#crawlTop,#arrow,#bossBar,#points,#advBar,#nowPlaying),body.camp #tags,body.lg-scene :is(#crawlTop,#arrow,#bossBar,#points,#advBar,#tags,#nowPlaying,#speech,#banner,#callout,#toast){visibility:hidden}
 #advBar{position:fixed;right:calc(var(--sr) + 10px);top:calc(var(--st) + 56px*var(--u));z-index:4;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
 body.menu #advBar,body:not(.crawl) #advBar{display:none}
 #advBar button{background:var(--panel);border:2px solid var(--gold);border-radius:11px;padding:6px 12px 7px;font-size:calc(14px*var(--u));font-weight:800;min-height:36px}
@@ -2623,7 +2623,7 @@ function worldVisuals(dt, time) {
       if (rank >= 4) g.add(beam('#ffffff', 2 + rank * 0.6, 0.45));
       g.position.set(x, iy ?? groundAt(x, z, me.y + 1), z); scene.add(g); itemViews.set(id, v = { g, model, t: 0 });
     }
-    v.g.visible = !parked?.has(id);
+    v.g.visible = !parked?.has(id) && !(mode === 'crawl' && crawl?.sceneActive?.());   // loot on the floor never stands in front of a film
     v.t += dt;
     v.model.position.y = 0.55 + Math.sin(time * 3 + x) * 0.12 + Math.max(0, 1 - v.t * 3) * 0.8;
     v.model.rotation.y = time * 2.4 + z;
@@ -3280,13 +3280,16 @@ const crawlApi = {
   },
   ending: (won, text) => { $('endTitle').textContent = won ? 'The dungeon is yours!' : 'Your run is over'; $('endText').textContent = text; $('ending').hidden = false; music('menu'); }
 };
-function enterCrawl(join) {
+// the list of adventures comes first for whoever sets off (joiners get the host's)
+function chooseStory(go) { if (crawl?.choose) crawl.choose(go, () => {}); else go(); }
+function enterCrawl(join, tale) {
   if (!crawl) return toast('The dungeon could not load. Reload the page.');
+  $('taleChooser')?.remove();
   unlockAudio(); removeBots(); closeLobby(); taken.clear(); hostOnly.seen = null; if (layered()) layers.clear();
   brawlG ??= G; mode = 'crawl'; started = true; show = null; $('menu').hidden = true; $('ending').hidden = true; $('results').hidden = true; document.activeElement?.blur();
   document.body.classList.add('crawl');
   me.slots = [{ w: 0 }, null]; me.cur = 0; me.coins = 0; got.clear(); me.stars = {};
-  gear.newRun(); hush(); crawl.start(join, foreverMode); send();
+  gear.newRun(); hush(); crawl.start(join, foreverMode, tale); send();
 }
 /* ---------- the lobby: gather your party before going down ---------- */
 let foreverMode = false;
@@ -3314,7 +3317,7 @@ function adventure() {
   unlockAudio();
   if (canFull && !isFull() && matchMedia('(pointer: coarse)').matches) goFull();
   if (lobbyMates().length) return openLobby();
-  enterCrawl();
+  chooseStory(tale => enterCrawl(null, tale));
 }
 function closeLobby() {
   if (lobby) clearInterval(lobby.timer);
@@ -3337,13 +3340,13 @@ function refreshLobby() {
     el.className = 'rank'; el.style.setProperty('--c', COLORS[row.color]); name.textContent = row.name; note.textContent = row.note; el.append(name, note); return el;
   }));
   $('lobbyHint').textContent = !room ? 'Multiplayer is not available here, so this will be a solo run.'
-    : running ? `The party is already out, ${running.c.floor - 1} ${running.c.floor === 2 ? 'chair' : 'chairs'} so far.`
+    : running ? running.c.tl ? 'The party is already out adventuring.' : `The party is already out, ${running.c.floor - 1} ${running.c.floor === 2 ? 'chair' : 'chairs'} so far.`
       : waiting.length ? (leader ? 'Press Start when everyone is in.' : 'Waiting for the leader to start.')
       : mates.length ? 'The others are still on their finish screen. Start, and they can join.'
         : 'Ask your brother to tap Adventure on his device. Or start alone.';
   $('lobbyStart').hidden = !leader && !running;
   $('lobbyStart').textContent = running ? 'Join the run' : waiting.length ? `Start with ${waiting.length + 1} goblins` : 'Start alone';
-  $('lobbyStart').onclick = () => enterCrawl(running?.c);
+  $('lobbyStart').onclick = () => running ? enterCrawl(running.c) : chooseStory(tale => { if (mode !== 'crawl') enterCrawl(null, tale); });
   $('lootMode').hidden = true;                  // dungeon weapons never break now, in either mode
   $('lootMode').textContent = foreverMode ? 'Loot: forever weapons (fewer finds, never break)' : 'Loot: normal (plenty, but they break)';
   $('lootMode').onclick = () => { foreverMode = !foreverMode; lobby.shown = ''; try { localStorage.setItem('lg-forever', foreverMode ? '1' : ''); } catch {} refreshLobby(); };
