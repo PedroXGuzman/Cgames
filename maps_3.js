@@ -151,7 +151,8 @@ function gateDress(a, map, flags, beam_ = '#4a3a30') {
       a.box(x, y, z, .66, .66, .1, KEY[n], 'plain', 0, yaw, PI / 4); a.glow(x + s * f * .07, y, z + c * f * .07, .2, .2, .06, '#ffffff', 0, yaw, PI / 4);
     });
     for (const f of [-1, 1]) g.needs.forEach((n, i) => {
-      const d = 1.15 + i * .55, x = g.x + s * f * d, z = g.z + c * f * d, y = gy(a, x, z, g.y + 1, -99);
+      // (a gantry map has no land under it for the art to ask: there the floor comes from the pieces)
+      const d = 1.15 + i * .55, x = g.x + s * f * d, z = g.z + c * f * d, y = a.ground ? gy(a, x, z, g.y + 1, -99) : floorsAt(map, x, z).find(q => abs(q.y - g.y) < .5)?.y ?? -99;
       if (abs(y - g.y) < .5) for (let u = -g.w / 2 + .8; u <= g.w / 2 - .7; u += .95) a.box(x + c * u, y + .03, z - s * u, .55, .03, .3, KEY[n], 'plain', 0, yaw);
     });
   }
@@ -536,6 +537,7 @@ function worksArt(a) {
   paintRing(a, 8, 12, 2, 5.4, '#ffd23a', 34, .2, .004); paint(a, 8, 30, -22, 5, 5, teal, .785); paintRing(a, 13, 20, -14, 3.6, teal, 24, .3, .006);
   a.anim((dt, t) => { vane.rotation.y = t * .5 + sin(t * .7) * .4; hand.rotation.x = sin(t * 1.3) * 1.1; press.position.y = 7.4 - max(0, sin(t * 1.9)) * 1.4; });
   for (const [x, y, z] of [[13, 3.4, 28], [24, 6, 2], [-13, 24, -4], [8, 41, 2]]) a.smoke(x, y, z, ['#ffffff', '#e8f4ff'], 2);
+  gateDress(a, m, { a: [7, 4, 22.6] }, iron);
   a.sparkle(0, 24, 0, 26, ['#ffffff', '#d8f0ff'], 3, -.6);
 }
 
@@ -624,6 +626,11 @@ const sky_works = finish({
     valve('v2', -13.6, 20, -16.4), valve('v2', 9.4, 20, -12),
     valve('v3', 7.4, 4, 16.6), valve('v3', -8, 4, 11.8),
     pair('locker', 31.4, -4, -1.6)
+  ],
+  // the two ways up off the pipe floor (its cannon sleeps until the floor is won): the pressure walk and the ladder
+  gates: [
+    { id: 'g1', x: 10, y: 4.3, z: 25.8, w: 3.2, yaw: 0, needs: ['a'] },
+    { id: 'g2', x: 9, y: 12, z: 10, w: 3, yaw: 0, needs: ['a'] }
   ],
   start: [33, 0, 30], exit: [13, 20, -16.4],
   sites: {

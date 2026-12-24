@@ -82,7 +82,8 @@ export function createArmory(G) {
     hit(foe, { dmg, knock, dx, dz, st, def }) { if (inDungeon()) G.crawl().hit(foe.ref, ids.get(def.key), dmg, knock, dx, dz, WEAPONS[ids.get(def.key)], st); },
     move: G.move,
     lunge: (vx, vz) => { me.kx += vx; me.kz += vz; },
-    hop: vy => { me.vy = vy; me.y += .02; },
+    // (no second jump off thin air while a gate on a 3D floor is shut: it carried a goblin over the drop and round it)
+    hop: vy => { if (me.vy !== 0 && inDungeon() && G.crawl().sealed()) return; me.vy = vy; me.y += .02; },
     heal: n => { if (me.dead <= 0) me.hp = Math.min(100, me.hp + n); },
     pep: n => pep.gain(n),
     coin: (x, z) => { me.coins++; G.floatText(x, G.heightAt(x, z) + 1.4, z, '+1 coin', '#ffc83d'); },
