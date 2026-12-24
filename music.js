@@ -67,7 +67,8 @@ export const MUSIC = {
     tallyho: DEAL,                    // the gambling boss
     slimeking: CART, colossus: RAG, wyrm: DOOR, titan: WALTZ, voidking: STAR,
     grumbletooth: CART, the_referee: WALTZ, aphid_empress: CART, maestro_mantis: WALTZ, baron: RAG, sir_bloat: CART,
-    old_knot: DOOR, undertow: DOOR, nosegay: RAG, madame_mimicry: RAG, vell: STAR, lord_ricochet: STAR, dame_domino: WALTZ
+    old_knot: DOOR, undertow: DOOR, nosegay: RAG, madame_mimicry: RAG, vell: STAR, lord_ricochet: STAR, dame_domino: WALTZ,
+    snip: RAG, otto_backwards: STAR, chef_bubbo: CART, auntie_hum: WALTZ, wick: STAR, jolly_jack: RAG
   }
 };
 // a set-piece version of a boss shares its tune: 'boss:titan:mordax' is the Void King
