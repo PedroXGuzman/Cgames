@@ -90,7 +90,8 @@ export function createArsenal(THREE, ctx) {
   const fx = { sparks: (...a) => ctx.fx?.sparks?.(...a), slash: (...a) => ctx.fx?.slash?.(...a), scorch: (...a) => ctx.fx?.scorch?.(...a), pillar: (...a) => ctx.fx?.pillar?.(...a), shock: (...a) => ctx.fx?.shock?.(...a) };
   const ground = (x, z) => ctx.heightAt?.(x, z) ?? 0;
   const blockedAt = (x, z, y) => ctx.shotBlocked?.(x, z, y) ?? false;
-  const foes = () => ctx.foes?.() ?? [];
+  let who = null;                                        // whose effect is running: in the arena everyone else is a foe to it
+  const foes = () => ctx.foes?.(who) ?? [];
   const me = () => ctx.me?.() ?? { x: 0, y: 0, z: 0, face: 0, moving: false, rolledAgo: 99, hp: 100 };
   const goblinOf = owner => owner === null ? me() : ctx.goblin?.(owner) ?? null;
 
@@ -188,7 +189,7 @@ export function createArsenal(THREE, ctx) {
       const d = Math.hypot(q.dx, q.dz) || 1;
       watch.set(q.id, { at: now, hp: foe.hp, dmg, x: foe.x, y: foe.y, z: foe.z, foe, c: q.c });
       if (q.def.ult && !q.c.ult) charge = Math.min(100, charge + dmg / 40);
-      ctx.hit?.(foe, { dmg, knock: q.knock, dx: q.dx / d, dz: q.dz / d, st: [...q.st], def: q.def });
+      ctx.hit?.(foe, { dmg, knock: q.knock, dx: q.dx / d, dz: q.dz / d, st: [...q.st], def: q.def, ult: !!q.c.ult });
     }
   }
   function kills() {
@@ -282,12 +283,14 @@ export function createArsenal(THREE, ctx) {
   });
   const nearest = (x, z, max, skip) => {
     let best = null, bd = max;
-    for (const f of foes()) { const d = Math.hypot(f.x - x, f.z - z); if (d < bd && !skip?.has(keyOf(f))) { bd = d; best = f; } }
+    for (const f of foes()) { const d = Math.hypot(f.x - x, f.z - z); if (d < bd && !f.hidden && !skip?.has(keyOf(f))) { bd = d; best = f; } }
     return best;
   };
   const hitAll = (c, list, dmg, x, z, o = {}) => { for (const f of list) damage(c, f, dmg, { dx: f.x - x, dz: f.z - z, ...o }); return list; };
 
   /* ---------- projectiles ---------- */
+  // another goblin's wall, shield or circling motes stop a shot (arena only)
+  const walled = (owner, x, y, z) => { for (const e of ents) if (e.blocks && e.owner !== owner && e.blocks(x, y, z)) return true; return false; };
   // o: {x,y,z,dx,dz,speed,range,life,r,dmg,knock,st,pierce,bounce,home,turn,mesh,scale,spin,path,onHit,onEnd,once,split}
   function projectile(c, o) {
     const k = { x: o.x, y: o.y ?? ground(o.x, o.z) + .75, z: o.z, dx: o.dx, dz: o.dz, gone: 0, hit: new Set(), bounces: o.bounce ?? 0 };
@@ -316,6 +319,7 @@ export function createArsenal(THREE, ctx) {
           if (blockedAt(k.x, nz, ny)) { k.dz = -k.dz; nz = k.z; }
           tone(900, 500, .05, 'square', .04);
         }
+        if (!o.over && ctx.versus?.() && walled(c.owner, nx, ny, nz)) return false;
         k.x = nx; k.y = ny; k.z = nz;
         if (o.noHit) continue;
         for (const f of foes()) {
@@ -767,6 +771,7 @@ export function createArsenal(THREE, ctx) {
     if (!goblinOf(owner) || age > 4) return;
     const c = cast(owner, def, row);
     o.equipped = def;
+    who = owner;
     const before = new Set(ents);
     const [f0, f1, secs, wave] = def.sfx ?? [420, 180, .1, 'square'];
     tone(f0, f1, secs, wave, c.mine ? .07 : .035);
@@ -811,6 +816,7 @@ export function createArsenal(THREE, ctx) {
       const made = () => [...ents].filter(e => !before.has(e));
       for (let t = 0; t + 1 / 60 <= Math.min(age, 1); t += 1 / 60) for (const e of made()) step(e, 1 / 60);
     }
+    who = null;
     flush();
   }
   // the foe an attack is meant for: nearest in the front cone, else one right beside us
@@ -818,7 +824,7 @@ export function createArsenal(THREE, ctx) {
     let best = null, bd = range + .5, a = Math.atan2(c.dx, c.dz);
     for (const f of foes()) {
       const dx = f.x - c.x, dz = f.z - c.z, d = Math.hypot(dx, dz);
-      if (d < bd && level(f, c.y) && Math.abs(angleDiff(Math.atan2(dx, dz), a)) < .75) { bd = d; best = f; }
+      if (d < bd && !f.hidden && level(f, c.y) && Math.abs(angleDiff(Math.atan2(dx, dz), a)) < .75) { bd = d; best = f; }
     }
     return best;
   }
@@ -968,7 +974,7 @@ export function createArsenal(THREE, ctx) {
     let target = null, bd = (def.act === 'dash' ? 4.5 : row.aim) + .5;
     for (const f of foes()) {
       const dx = f.x - g.x, dz = f.z - g.z, d = Math.hypot(dx, dz);
-      if (d < bd && level(f, g.y) && Math.abs(angleDiff(Math.atan2(dx, dz), g.face)) < .75 && (ctx.inSight?.(g.x, g.z, f.x, f.z) ?? true)) { bd = d; target = f; }
+      if (d < bd && !f.hidden && level(f, g.y) && Math.abs(angleDiff(Math.atan2(dx, dz), g.face)) < .75 && (ctx.inSight?.(g.x, g.z, f.x, f.z) ?? true)) { bd = d; target = f; }
     }
     const dir = target ? Math.atan2(target.x - g.x, target.z - g.z) : g.face, dx = Math.sin(dir), dz = Math.cos(dir);
     const out = { x: g.x, y: g.y, z: g.z, dx, dz, mv: 0, cool: row.interval, face: dir, lunge: 0, style: row.style, windup: row.windup, recover: row.recover, pep: row.pep };
@@ -1007,7 +1013,9 @@ export function createArsenal(THREE, ctx) {
   function step(e, dt) {
     if (e.dead) return;
     e.t += dt;
+    const was = who; who = e.owner;
     if (!goblinOf(e.owner) || (!e.long && e.t > 8.2) || !e.step(dt)) drop(e);
+    who = was;
   }
   function update(dt) {
     now += dt;
@@ -1019,7 +1027,7 @@ export function createArsenal(THREE, ctx) {
     if (def?.passive && goblinOf(null)) def.passive(primitives(cast(null, def, { id: 'passive' + (now | 0), x: g.x, y: g.y, z: g.z, dx: Math.sin(g.face), dz: Math.cos(g.face) })), dt);
     for (const [owner, s] of owners) if (owner !== '' && s.equipped?.passive) {
       const p = goblinOf(owner);
-      if (p) s.equipped.passive(primitives(cast(owner, s.equipped, { id: 'passive' + (now | 0), x: p.x, y: p.y, z: p.z, dx: Math.sin(p.face), dz: Math.cos(p.face) })), dt);
+      if (p) { who = owner; s.equipped.passive(primitives(cast(owner, s.equipped, { id: 'passive' + (now | 0), x: p.x, y: p.y, z: p.z, dx: Math.sin(p.face), dz: Math.cos(p.face) })), dt); who = null; }
     }
     kills();
     flush();
@@ -1033,17 +1041,17 @@ export function createArsenal(THREE, ctx) {
     plan, fire, update,
     // what an owner has in hand (null for the local goblin): passives run for it
     equip(defOrKey, owner = null) { own(owner).equipped = (typeof defOrKey === 'string' ? defs.get(defOrKey) : defOrKey) ?? null; },
-    incoming(dmg) {
+    incoming(dmg, soft) {
       if (!(dmg > 0)) return dmg;
       const o = own(null);
       let out = dmg;
       for (const b of o.buffs) {
-        if (b.invuln) return 0;
+        if (b.invuln) { if (!soft) return 0; out *= .35; continue; }
         if (b.block) { b.block(dmg); return 0; }
         if (b.armor !== undefined) out *= b.armor;
       }
       if (now < o.guard) out *= .65;
-      if (o.ult) out *= .3;
+      if (o.ult) out *= soft ? .6 : .3;
       return Math.max(1, Math.round(out));
     },
     parry(x, y, z) {

@@ -3,6 +3,7 @@
 import { createArsenal, cook } from './arsenal.js';
 import { createLoot, CLASSIC } from './loot.js';
 import { createEnergy, price, PEP } from './energy.js';
+import { usesFor } from './versus.js';
 import { WEAPONS_A } from './weapons_a.js';
 import { WEAPONS_B } from './weapons_b.js';
 import { WEAPONS_C } from './weapons_c.js';
@@ -21,7 +22,7 @@ const FANGS = 40;                                   // Dragonfang's dungeon dama
 export function createArmory(G) {
   const { THREE, scene, camera, kit, blocks, WEAPONS, MODELS, RARITY, me, remotes, renderer, $ } = G;
   const defs = new Map(), ids = new Map(), keys = new Map();
-  const add = (id, def) => { WEAPONS[id] = cook(def); MODELS[id] = def.model; defs.set(id, def); ids.set(def.key, id); keys.set(id, def.key); };
+  const add = (id, def) => { WEAPONS[id] = cook(def); WEAPONS[id].uses = usesFor(WEAPONS[id]); MODELS[id] = def.model; defs.set(id, def); ids.set(def.key, id); keys.set(id, def.key); };
   NEW.forEach((d, k) => add(FIRST_ID + k, d));
   for (const d of OLD) add(d.legacy, d);
   for (const id of Object.keys(CLASSIC).map(Number)) { ids.set('classic_' + id, id); keys.set(id, 'classic_' + id); }
@@ -37,7 +38,7 @@ export function createArmory(G) {
   const inForm = () => me.formT > 0;
   // false: too tired, so the caller swings the spoon instead. cool is how long this press ties the goblin up.
   function pay(id, w, cool) {
-    if (!inDungeon() || inForm() || !id) return true;
+    if (inForm() || !id) return true;
     cool ??= (w.shot || w.zone ? w.interval : (w.windup ?? 0) + .1 + (w.recover ?? .2)) || .5;
     return pep.spend(id, { ...w, pep: price(w.rarity, pep.cost(id, w), cool), cool });
   }
@@ -78,16 +79,22 @@ export function createArmory(G) {
     me: () => ({ x: me.x, y: me.y, z: me.z, face: me.face, moving: me.moving, rolledAgo: rolledAgo(), hp: me.hp }),
     goblin: owner => { const o = remotes.get(owner); return o?.visible ? { x: o.x, y: o.y, z: o.z, face: o.face } : null; },
     mates: () => [...remotes.values()].filter(o => o.visible).map(o => ({ x: o.x, y: o.y, z: o.z })),
-    foes: () => inDungeon() ? G.crawl().foes() : [],
-    hit(foe, { dmg, knock, dx, dz, st, def }) { if (inDungeon()) G.crawl().hit(foe.ref, ids.get(def.key), dmg, knock, dx, dz, WEAPONS[ids.get(def.key)], st); },
+    // in the arena the foes are the other goblins and the practice bots (versus.js)
+    versus: () => !inDungeon(),
+    foes: owner => inDungeon() ? G.crawl().foes() : G.versus.foes(owner),
+    hit(foe, blow) {
+      if (!inDungeon()) return G.versus.hit(foe, blow);
+      const { dmg, knock, dx, dz, st, def } = blow;
+      G.crawl().hit(foe.ref, ids.get(def.key), dmg, knock, dx, dz, WEAPONS[ids.get(def.key)], st);
+    },
     move: G.move,
     lunge: (vx, vz) => { me.kx += vx; me.kz += vz; },
     // (no second jump off thin air while a gate on a 3D floor is shut: it carried a goblin over the drop and round it)
     hop: vy => { if (me.vy !== 0 && inDungeon() && G.crawl().sealed()) return; me.vy = vy; me.y += .02; },
-    heal: n => { if (me.dead <= 0) me.hp = Math.min(100, me.hp + n); },
+    heal: n => { if (me.dead <= 0) me.hp = Math.min(100, me.hp + (inDungeon() ? n : G.versus.heal(n))); },
     pep: n => pep.gain(n),
     coin: (x, z) => { me.coins++; G.floatText(x, G.heightAt(x, z) + 1.4, z, '+1 coin', '#ffc83d'); },
-    decoy: (x, z, secs) => { if (inDungeon()) G.crawl().decoy(x, z, secs); },
+    decoy: (x, z, secs) => { if (inDungeon()) G.crawl().decoy(x, z, secs); else G.versus.decoy(x, z, secs); },
     // (a weapon that steps you somewhere never steps past a shut gate, however far the throw or wide of its doors)
     place: (x, z) => { if (G.solid(G.toCell(x), G.toCell(z)) || (inDungeon() && G.crawl().barred(me.x, me.z, x, z, me.y, 4))) return; me.x = x; me.z = z; me.y = G.heightAt(x, z); },
     banner: (name, color) => G.banner(name.toUpperCase(), '', color),
@@ -181,11 +188,13 @@ export function createArmory(G) {
     if (!pay(id, { ...w, pep: plan.pep }, plan.cool)) return false;
     me.face = plan.face; me.cool = plan.cool; me.castT = 0; me.castW = id; me.castN++; me.combo = plan.mv; me.attackT = -1;
     record(id, plan);
+    // arena weapons wear out (a second press, or a swing made as the beast, is free)
+    if (!inDungeon() && plan.mv !== 10 && !(plan.mv === 4 && (def.use || def.moves))) G.spend();
     return true;
   }
   function ult() {
     const id = G.weaponId(), def = defs.get(id);
-    if (G.locked?.() || !def?.ult || !inDungeon() || me.dead > 0 || me.bubble > 0 || me.flat > 0 || me.frozen > 0) return;
+    if (G.locked?.() || !def?.ult || !G.started() || me.dead > 0 || me.bubble > 0 || me.flat > 0 || me.frozen > 0) return;
     const row = arsenal.ult(def);
     if (!row) return;
     me.cool = row.cool; me.castT = 0; me.castW = id; me.castN++; me.combo = 0; me.attackT = -1; me.open = null;
@@ -201,7 +210,7 @@ export function createArmory(G) {
   for (const t of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) ultButton.addEventListener(t, () => ultButton.classList.remove('down'));
   ultButton.addEventListener('click', e => { if (e.detail === 0) ult(); });
   function stepButton() {
-    const id = G.weaponId(), def = defs.get(id), show = !!def?.ult && inDungeon() && G.started();
+    const id = G.weaponId(), def = defs.get(id), show = !!def?.ult && G.started();
     if (show !== ultShown) { ultShown = show; ultButton.hidden = !show; }
     if (!show) return;
     const level = Math.floor(arsenal.charge() * 40) / 40, ready = level >= 1;
@@ -234,8 +243,8 @@ export function createArmory(G) {
   /* ---------- every frame ---------- */
   let pepShown = false;
   function update(dt) {
-    const dungeon = inDungeon() && G.started() && !G.putAway?.();      // no meter while the weapons are put away
-    if (dungeon !== pepShown) { pepShown = dungeon; pep.show(dungeon); }
+    const dungeon = inDungeon() && G.started(), meter = G.started() && !G.putAway?.();      // no meter while the weapons are put away
+    if (meter !== pepShown) { pepShown = meter; pep.show(meter); }
     arsenal.equip(inForm() ? null : defs.get(G.weaponId()) ?? null);
     pep.bonus(dungeon ? 30 * G.crawl().has('ammo') : 0);
     pep.dancing(me.emoteT > 0 && me.emote === 1);
@@ -255,12 +264,14 @@ export function createArmory(G) {
     idOf: key => ids.get(key), keyOf: id => keys.get(id),
     equipPeer: (peer, id) => arsenal.equip(defs.get(id) ?? null, peer),
     dropPeer: peer => arsenal.clear(peer),
-    incoming: dmg => inDungeon() ? arsenal.incoming(dmg) : dmg,
+    incoming: dmg => arsenal.incoming(dmg, !inDungeon()),
     hurt: dmg => arsenal.onHurt(dmg),
     parry: (x, y, z) => arsenal.parry(x, y, z),
     state: owner => arsenal.state(owner),
     die: () => { arsenal.clear(null); endSky(); tintFx = null; tintEl.style.opacity = '0'; },
     clear: clearAll,
+    // a hit landed in the arena: some Pep back, and the ultimate fills far faster than on monsters
+    landed(dmg) { pep.landed(); arsenal.setCharge(arsenal.charge() + dmg / 250); },
     newRun() { clearAll(); arsenal.setCharge(0); pep.reset(); greeted.clear(); },
     // how hard a classic hits in the dungeon (loot.js), as a factor on the arena number
     classic(id) { const pve = id === 30 ? FANGS : CLASSIC[id]?.pve; return pve && WEAPONS[id]?.damage ? pve / WEAPONS[id].damage : 1; },

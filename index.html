@@ -393,8 +393,8 @@ try {
 THREE.ColorManagement.enabled = false;
 // block kit, creatures, weapon motion and the dungeon's worlds (a missing art file must not stop the arena)
 const optional = path => import(path).catch(e => { console.warn(path, e); return {}; });
-const [{ createKit }, { createBestiary }, { createAnim }, { createFx }, worldMod, crittersA, crittersB, musicMod, layersMod, castlesMod, { createArmory }, { createStatuses }] = await Promise.all([
-  import('./kit.js'), import('./bestiary.js'), import('./anim.js'), import('./fx.js'), optional('./world.js'), optional('./critters_a.js'), optional('./critters_b.js'), optional('./music.js'), optional('./layers.js'), optional('./castles.js'), import('./armory.js'), import('./statuses.js')]);
+const [{ createKit }, { createBestiary }, { createAnim }, { createFx }, worldMod, crittersA, crittersB, musicMod, layersMod, castlesMod, { createArmory }, { createStatuses }, { createVersus, createOdds }] = await Promise.all([
+  import('./kit.js'), import('./bestiary.js'), import('./anim.js'), import('./fx.js'), optional('./world.js'), optional('./critters_a.js'), optional('./critters_b.js'), optional('./music.js'), optional('./layers.js'), optional('./castles.js'), import('./armory.js'), import('./statuses.js'), import('./versus.js')]);
 const kit = createKit(THREE);
 const bestiary = createBestiary(THREE, kit);
 
@@ -1667,7 +1667,7 @@ const actions = {
   attack() { attackHeld = true; attack(); },
   dodge() {
     if (mode === 'crawl' && started && !show && !sceneOn() && statuses.press('dodge')) return;
-    if (!started || show || sceneOn() || me.dead > 0 || me.flat > 0 || me.bubble > 0 || me.frozen > 0 || me.holdT > 0) return;
+    if (!started || show || sceneOn() || me.dead > 0 || me.flat > 0 || me.bubble > 0 || me.frozen > 0 || me.holdT > 0 || me.rooted > 0) return;
     if (layered() && layers.release(me)) return;          // Roll lets go of a ladder, climb or line
     if (me.dodgeCd > 0) { buffer.dodge = performance.now(); return; }
     buffer.dodge = 0;
@@ -1906,6 +1906,7 @@ function stepShot(key, k, dt) {
       if (!PIERCE(type)) return dropShot(key);
     }
   }
+  if (k.owner && mode !== 'crawl' && gear.parry(k.x, k.y, k.z)) return dropShot(key);
   if (type !== 'chicken' && type !== 'gift' && type !== 'hole' && type !== 'spirit' && !k.done && k.owner && Math.hypot(k.x - me.x, k.z - me.z) < CFG.radius + (type === 'deer' ? 0.7 : type === 'bees' || type === 'bubble' ? 0.35 : 0.2) && Math.abs(k.y - me.y - 0.7) < 0.9) {
     const s = me.attackT >= 0 && weaponId() === 2 && me.attackT < WEAPONS[2].windup + 0.2;
     if (s) {                                              // frying pan sends it back
@@ -2078,6 +2079,11 @@ function hurt(from, id, w, wid, dx, dz) {
   const attacker = remotes.get(from);
   if (attacker?.state.flags & FLAG.giant) { damage = Math.round(damage * 1.5); w = { ...w, knock: w.knock * 1.5 }; }
   if (me.giant > 0) w = { ...w, knock: w.knock * 0.4 };
+  if (mode !== 'crawl') {                    // nobody goes down in one, and shoves do not chain
+    if (damage > 0) damage = brawl.cap(damage);
+    w = { ...w, knock: brawl.shove(w.knock) };
+    if (w.st) brawl.afflict(w.st, from, wid);
+  }
   if (effect === 'shrink') { me.shrunk = 5; floatText(me.x, me.y + 2, me.z, 'TINY!', '#46e0a0'); }
   if (effect === 'flat' && me.immune <= 0) { me.flat = 1; me.immune = 1 + RULES.immune; SFX.squeak(); floatText(me.x, me.y + 2, me.z, 'SPLAT', '#ff6a9a'); }
   if (effect === 'bubble' && me.immune <= 0) { me.bubble = 3; me.immune = 3 + RULES.immune; SFX.bubble(); toast('Trapped! Tap Attack fast to pop out'); }
@@ -2086,10 +2092,10 @@ function hurt(from, id, w, wid, dx, dz) {
   me.hp = Math.max(0, Math.min(100, me.hp - damage)); me.kx += dx * w.knock * shove; me.kz += dz * w.knock * shove;
   if (damage > 0) { kick(dx, dz, Math.min(0.5, 0.1 + damage * 0.012)); hitStop(Math.min(0.11, 0.03 + damage * 0.0025)); me.hurtX = dx; me.hurtZ = dz; navigator.vibrate?.(30); }
   me.flashT = 0.12; shake = Math.max(shake, Math.min(0.35, 0.1 + Math.abs(damage) * 0.01)); me.open = null;
-  floatText(me.x, me.y + 1.6, me.z, (damage < 0 ? '+' : '-') + Math.abs(damage), damage < 0 ? '#7dff8a' : '#ff5d5d');
+  if (damage) floatText(me.x, me.y + 1.6, me.z, (damage < 0 ? '+' : '-') + Math.abs(damage), damage < 0 ? '#7dff8a' : '#ff5d5d');
   emit(me.x, me.y + 0.8, me.z, ['#ff5d5d', '#fff', COLORS[me.color]], { n: 14, speed: 4 }); SFX.hit();
-  ack();
-  if (damage > 0 && mode === 'crawl') gear.hurt(damage);
+  if (!w.quiet) ack();
+  if (damage > 0) gear.hurt(damage);
   if (me.hp <= 0) die(from, wid);
   send();
   return true;
@@ -2104,7 +2110,8 @@ function die(killer, wid) {
   }
   myDeaths[killer] = (myDeaths[killer] ?? 0) + 1;
   myKo = [nextId(), killer, wid];
-  const best = me.slots.filter(s => s && s.w).sort((a, b) => b.w - a.w)[0];
+  gear.die(); brawl.clearMe();
+  const best = me.slots.filter(s => s && s.w).sort((a, b) => WEAPONS[b.w].rarity - WEAPONS[a.w].rarity || b.w - a.w)[0];
   const lost = Math.ceil(me.coins / 2); me.coins -= lost;
   myDrop = [nextId(), r2(me.x), r2(me.z), best ? best.w : -1, Math.min(6, lost), performance.now()];
   emit(me.x, me.y + 0.8, me.z, [COLORS[me.color], '#fff', '#ffc83d'], { n: 46, speed: 6, up: 5, life: 0.9, size: 0.13 });
@@ -2114,6 +2121,7 @@ function die(killer, wid) {
   koMessage(wid, $('nick').value.trim() || 'You', nameOf(killer));
 }
 function respawn() {
+  if (mode !== 'crawl') { gear.pep.reset(); brawl.clearMe(); }
   if (layered()) {                           // back to the last safe ledge
     placeAt(...layers.checkpoint(me)); me.hp = 100; me.dead = 0; me.shieldT = RULES.spawnShield;
     ring(me.x, me.y, me.z, COLORS[me.color], 2.5); emit(me.x, me.y + 0.5, me.z, COLORS[me.color], { n: 30, up: 5 });
@@ -2184,6 +2192,7 @@ function receive(o, p, now) {
   o.round = int(p.r, 0, 1e6) ? p.r : 0;
   o.hidden = p.hm === 1;                     // their set piece is drawing something else in their place
   o.g = p.g ?? null;
+  if (mode !== 'crawl' && o.round === G.r) brawl.read(o, p);      // catalog weapon hits: claims for the host, verdicts from it
   if (o.round === G.r && p.d && typeof p.d === 'object') {
     const clean = {};
     for (const [k, v] of Object.entries(p.d).slice(0, 8)) if (peerOk(k) && int(v, 0, 99)) clean[k] = v;
@@ -2348,11 +2357,14 @@ function botHurt(o, wid, damage, knock, dx, dz, w) {
   const b = o.bot;
   if (!b || b.dead > 0) return;
   if (me.giant > 0) { damage = Math.round(damage * 1.5); knock *= 1.5; }
-  if (w?.freeze || w?.flat || w?.bubble) { b.stun = w.freeze ?? (w.bubble ? 2 : 1); floatText(o.x, o.y + 2, o.z, w.freeze ? 'FROZEN!' : w.bubble ? 'TRAPPED!' : 'SPLAT', '#cdefff'); }
+  if (damage > 0) damage = brawl.cap(damage, o.peer);
+  knock = brawl.shove(knock, o.peer);
+  if ((w?.freeze || w?.flat || w?.bubble) && !(b.immune > 0)) { b.stun = w.freeze ?? (w.bubble ? 2 : 1); b.immune = b.stun + 2; floatText(o.x, o.y + 2, o.z, w.freeze ? 'FROZEN!' : w.bubble ? 'TRAPPED!' : 'SPLAT', '#cdefff'); }
+  if (w?.st) brawl.afflictBot(o, w.st, wid);
   b.hp = Math.max(0, b.hp - damage); b.kx += dx * knock; b.kz += dz * knock; o.flashT = 0.12; o.hurtX = dx; o.hurtZ = dz;
-  floatText(o.x, o.y + 1.7, o.z, '-' + damage, '#ffd23d'); emit(o.x, o.y + 0.8, o.z, ['#fff', COLORS[o.color]], { n: 12, speed: 4 }); SFX.hit();
+  if (damage) floatText(o.x, o.y + 1.7, o.z, '-' + damage, '#ffd23d'); emit(o.x, o.y + 0.8, o.z, ['#fff', COLORS[o.color]], { n: 12, speed: 4 }); SFX.hit();
   if (b.hp > 0) return;
-  b.dead = RULES.respawn + 0.5; b.deaths++;
+  b.dead = RULES.respawn + 0.5; b.deaths++; brawl.clearBot(o.peer); b.immune = b.rooted = b.slow = 0;
   tally.set(o.peer, { [myPeer]: b.deaths });
   emit(o.x, o.y + 0.8, o.z, [COLORS[o.color], '#fff', '#ffc83d'], { n: 46, speed: 6, up: 5, life: 0.9, size: 0.13 }); ring(o.x, o.y, o.z, COLORS[o.color], 3); SFX.ko();
   koMessage(wid, o.name, nameOf(myPeer)); scoredKo(o.name);
@@ -2372,14 +2384,14 @@ function botStep(dt, now) {
     b.cool -= dt; b.stun -= dt; b.think -= dt;
     let moving = false;
     const free = b.dead <= 0 && b.stun <= 0 && !show && !overNow() && started;
-    const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz), seen = me.dead <= 0 && me.ghost <= 0;
+    const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz), lure = brawl.lure(), seen = !lure && me.dead <= 0 && me.ghost <= 0;
     if (free) {
-      if (b.think <= 0) { b.think = 0.45 + Math.random() * 0.2; b.path = route(o, seen ? me : { x: toWorld(SPAWNS[b.deaths % SPAWNS.length][0]), z: toWorld(SPAWNS[b.deaths % SPAWNS.length][1]) }); }
+      if (b.think <= 0) { b.think = 0.45 + Math.random() * 0.2; b.path = route(o, seen ? me : lure ?? { x: toWorld(SPAWNS[b.deaths % SPAWNS.length][0]), z: toWorld(SPAWNS[b.deaths % SPAWNS.length][1]) }); }
       let tx = me.x, tz = me.z;
       if (b.path.length > 1 || !seen) { const c = b.path[0]; if (c) { tx = toWorld(c[0]); tz = toWorld(c[1]); if (Math.hypot(tx - o.x, tz - o.z) < 0.35) b.path.shift(); } else { tx = o.x; tz = o.z; } }
       const mx = tx - o.x, mz = tz - o.z, m = Math.hypot(mx, mz);
-      if (m > 0.05 && !(seen && d < 1.4)) {
-        const step = Math.min(m, CFG.speed * 0.66 * dt);
+      if (m > 0.05 && !(seen && d < 1.4) && !(b.rooted > 0)) {
+        const step = Math.min(m, CFG.speed * 0.66 * (b.slow > 0 ? 0.65 : 1) * dt);
         o.x += mx / m * step; o.z += mz / m * step; moving = true;
         o.face += angleDiff(Math.atan2(mx, mz), o.face) * Math.min(1, dt * 12);
       }
@@ -2443,14 +2455,8 @@ function scatter(x, z, kinds, y) {
     }
     if (blocked(ix, iz, heightAt(x, z)) || Math.abs(heightAt(ix, iz) - heightAt(x, z)) > 0.3) { ix = x; iz = z; } addItem(k, ix, iz); });
 }
-function lootFor(type) {
-  const any = a => a[Math.random() * a.length | 0];
-  const epic = [12, 14, 15, 21, 27, 32, 35, 36], legend = [13, 16, 17, 23, 25, 28, 31, 33], mid = [3, 5, 6, 8, 9, 10, 11, 12, 14, 15, 18, 19, 20, 22, 24, 27, 32, 34, 35, 36, 37];
-  // the centre chest: two epics, and only now and then a legendary (mythics and the fangs are dungeon-only)
-  if (type === 2) return [Math.random() < 0.2 ? any(legend) : any(epic), any(epic), 44, 42, 43, 43, 43, 40];
-  if (type === 1) return [any(mid), any([40, 41, 42, 44, 45]), 43, 43];
-  return [any([1, 2, 4, 7, 8, 5, 18, 19, 22]), any([40, 41, 43, 43, 45])];
-}
+// every weapon can turn up: the odds by chest are in versus.js
+const lootFor = type => (odds ??= createOdds(WEAPONS)).chest(type);
 function players() {
   const list = [{ peer: myPeer, age: performance.now() - joinedAt, x: me.x, z: me.z, request, drop: myDrop, me: true }];
   for (const o of remotes.values()) if (o.visible && !o.bot) list.push({ peer: o.peer, age: o.age, x: o.state.x, z: o.state.z, request: o.request, drop: o.drop });
@@ -2473,7 +2479,7 @@ function newRound(map = (G.m + 1) % MAPS.length) {
 function hostStep(dt, now) {
   const all = players();
   const host = all.reduce((a, b) => (b.age > a.age + 500 || (Math.abs(b.age - a.age) <= 500 && b.peer < a.peer)) ? b : a);
-  amHost = !!host.me;
+  amHost = !!host.me; hostPeer = host.peer;
   if (!amHost) {
     opening.done = true; opening.crowd = all.length;                                     // follow the host's copy of the world
     const o = remotes.get(host.peer), g = readG(o?.g);
@@ -2533,6 +2539,7 @@ function syncMap() {
 function startRound() {
   syncMap();
   myDeaths = {}; tally.clear(); myDrop = null; myKo = null; request = null;
+  gear.newRun(); brawl.reset();
   me.coins = 0; me.slots = [{ w: 0 }, null]; me.cur = 0; me.flat = me.bubble = me.shrunk = me.boots = me.giant = me.frozen = me.ghost = 0; stats.bites = stats.lava = stats.rolls = 0; me.shield = false;
   if (started) respawn();
 }
@@ -2639,7 +2646,7 @@ function send() {
   if (!room) return;
   const now = performance.now();
   const name = $('nick').value.trim().slice(0, 12);
-  if (!started) return void room.presence({ v: 10, s: null, g: null, z: null, n: name, col: me.color, c: lobby ? { st: 'lobby', a: Math.round(now - lobby.since) } : null }).catch(() => {});
+  if (!started) return void room.presence({ v: 10, s: null, g: null, z: null, bh: null, bv: null, n: name, col: me.color, c: lobby ? { st: 'lobby', a: Math.round(now - lobby.since) } : null }).catch(() => {});
   const echo = {};
   for (const o of remotes.values()) if (o.t !== null) echo[o.peer] = [o.t, Math.round(now - o.at)];
   const crawling = mode === 'crawl';
@@ -2653,6 +2660,11 @@ function send() {
     q: request ? (request.c ? { c: request.c } : { i: request.i }) : null,
     g: (crawling ? crawl.isHost() && !document.hidden : amHost) ? { r: G.r, m: G.m, intro: Math.round(G.intro), left: Math.round(G.left), over: Math.round(G.over), legend: Math.round(Math.max(0, G.legend)), c: G.c, i: G.i, win: G.win } : null
   };
+  Object.assign(state, crawling ? { bh: null, bv: null } : brawl.pack());
+  if (!crawling) {                         // the same 4 KiB in the arena: shed the oldest attacks and loot first
+    const trim = [() => state.a.splice(0, Math.ceil(state.a.length / 2)), () => state.h.splice(0, Math.ceil(state.h.length / 2)), () => state.a.splice(0, Math.ceil(state.a.length / 2)), () => { if (state.g) { state.g = { ...state.g, i: [...state.g.i] }; thinItems(state.g.i, state.g.i.length - 10); } }, () => { if (state.g) state.g.i = state.g.i.slice(-8); }, () => { state.e = {}; state.a.length = 0; }];
+    for (let i = 0; i < trim.length && new TextEncoder().encode(JSON.stringify(state)).length > 3900; i++) trim[i]();
+  }
   if (crawling) {                          // the room carries at most 4 KiB: the dungeon packs into what is left
     state.c = crawl.pack(Math.max(1800, 3900 - JSON.stringify(state).length));
     const trim = [() => state.a.splice(0, Math.ceil(state.a.length / 2)), () => state.c.hit?.splice(0, 8), () => { if (state.g) { state.g.i = [...state.g.i]; thinItems(state.g.i, state.g.i.length - 12); } }, () => { if (state.g) thinItems(state.g.i, state.g.i.length - 6); }];
@@ -3067,11 +3079,24 @@ $('speech').addEventListener('pointerdown', e => {
 });
 
 /* ---------- catalog weapons, Pep and the loot economy (armory.js) ---------- */
+// arena brawl: every weapon in the chests, goblin-on-goblin damage and crowd control (versus.js)
+let hostPeer = 'me', odds = null;
+const brawl = createVersus({
+  me, remotes, FLAG, WEAPONS, colors: COLORS, nextId, floatText, botHurt, hurt, send, now: () => clock * 1000,
+  myPeer: () => myPeer, hostPeer: () => hostPeer, amHost: () => amHost, live: () => mode !== 'crawl' && started && !show && !overNow(),
+  idOf: key => gear.idOf(key), landed: dmg => gear.landed(dmg), hitSound: () => SFX.hit(),
+  bleed(dmg, by, wid) {
+    if (!dmg) return;
+    me.hp = Math.max(0, me.hp - dmg); me.flashT = 0.12; floatText(me.x, me.y + 1.6, me.z, '-' + dmg, '#ff8c32'); me.lastBy = by; me.lastAt = performance.now();
+    if (me.hp <= 0) die(by, wid);
+  }
+});
 const gear = createArmory({
+  versus: brawl, spend: () => spend(),
   THREE, scene, camera, kit, blocks, renderer, $, fx: vfx, WEAPONS, MODELS, RARITY, me, remotes,
   emit, ring, boom, floatText, tone, flash, hitStop, move, heightAt, toCell, solid, shotBlocked, inSight, banner: (...a) => crawlApi.banner(...a),
   shake: v => shake = Math.max(shake, v), mode: () => mode, putAway: () => putAway(), started: () => started, crawl: () => crawl, weaponId: () => putAway() ? 0 : weaponId(), record, send,
-  locked: () => sceneOn() || putAway() || mode === 'crawl' && (!!crawl.run.ride || !statuses.canAttack() || !statuses.armed())
+  locked: () => sceneOn() || putAway() || mode === 'crawl' && (!!crawl.run.ride || !statuses.canAttack() || !statuses.armed()) || mode !== 'crawl' && (!!show || overNow())
 });
 
 /* ---------- statuses the monsters leave on goblins (statuses.js); each device runs its own goblin's ---------- */
@@ -3328,7 +3353,7 @@ function leaveCrawl() {
   if (mode !== 'crawl') return;
   if (layered()) layers.clear(); crawl.stop(); statuses.reset(); hush(); dropEverything(); mode = 'brawl'; document.body.classList.remove('crawl');
   $('arrow').hidden = true; $('relics').hidden = true; $('ending').hidden = true; $('banner').hidden = true;
-  N = 31; G = brawlG; brawlG = null; buildLevel(G.m); placeChests(); resetChestViews();
+  N = 31; G = brawlG; brawlG = null; buildLevel(G.m); placeChests(); resetChestViews(); brawl.reset(); gear.newRun();
   me.slots = [{ w: 0 }, null]; me.cur = 0; const [i, j] = SPAWNS[0]; me.x = toWorld(i); me.z = toWorld(j); me.y = heightAt(me.x, me.z);
   started = false; $('menu').hidden = false; $('play').textContent = 'Arena brawl'; send();
 }
@@ -3349,7 +3374,7 @@ function update(dt) {
   if (me.pinned) { const [sx, sz] = started ? wish() : [0, 0]; if (Math.hypot(sx, sz) > 0.1) me.face = Math.atan2(sx, sz); }      // on a mount the stick only turns you, so the ride can read it
   if (layered()) stepLayers(dt);
   if (mode === 'crawl') { netUpdate(dt, now); partyLoot(now); crawl.update(dt); statuses.update(dt); statuses.screen(dt); music(crawl.cue()); }
-  else { netUpdate(dt, now); if (started) hostStep(dt, now); syncMap(); stepIntro(dt); music(started ? 'arena:' + MAPS[G.m].name : 'lobby'); }
+  else { netUpdate(dt, now); if (started) hostStep(dt, now); syncMap(); stepIntro(dt); brawl.update(dt); music(started ? 'arena:' + MAPS[G.m].name : 'lobby'); }
   stepZones(dt); ambience(dt); gear.update(dt);
   const spell = gear.state(null);
   if (me.dead > 0 && (me.dead -= dt) <= 0) respawn();
@@ -3369,7 +3394,7 @@ function update(dt) {
     me.dodgeT -= dt;
     move(me.dodgeX * CFG.dodge.speed * dt, me.dodgeZ * CFG.dodge.speed * dt);
   } else {
-    const speed = CFG.speed * spell.speed * (me.attackT >= 0 ? 0.55 : 1) * (me.boots > 0 ? 1.4 : 1) * (me.shrunk > 0 ? 1.3 : 1) * (me.giant > 0 ? 0.85 : 1) * (me.formT > 0 ? FORMS[me.form].speed : 1) * (mode === 'crawl' ? 1 + 0.14 * crawl.has('swift') + 0.05 * crawl.stat('swift') : 1) * (layered() ? layers.surface(me).speed : 1);
+    const speed = CFG.speed * spell.speed * (me.attackT >= 0 ? 0.55 : 1) * (me.boots > 0 ? 1.4 : 1) * (me.shrunk > 0 ? 1.3 : 1) * (me.giant > 0 ? 0.85 : 1) * (me.formT > 0 ? FORMS[me.form].speed : 1) * (mode === 'crawl' ? 1 + 0.14 * crawl.has('swift') + 0.05 * crawl.stat('swift') : brawl.pace()) * (layered() ? layers.surface(me).speed : 1);
     const ice = hazardAt(me.x, me.z) === 2 && me.y < heightAt(me.x, me.z) + 0.1;
     const slow = dungeon ? statuses.speed() : 1;
     const grip = Math.min(1, dt * (ice ? 1.8 : 18) * (dungeon ? statuses.grip() : 1));       // a touch of weight; ice keeps you sliding
@@ -3413,7 +3438,7 @@ function update(dt) {
       const reach = wid === 4 && a?.extra ? a.extra : w.range, fx0 = Math.sin(me.face), fz0 = Math.cos(me.face);
       swingEffect(me.x, me.y, me.z, fx0, fz0, wid, reach, me.combo);
       if (w.wave) { spawnShot(null, { id: (a?.id ?? nextId()) + 'v', w: wid, wave: w.wave, x: me.x, y: me.y, z: me.z, dx: fx0, dz: fz0 }, 0); tone(900, 200, 0.2, 'sawtooth', 0.08); }
-      let spent = false, fed = wid !== 0 || mode !== 'crawl';
+      let spent = false, fed = wid !== 0;
       for (const o of targets()) {                 // react on my screen right away; their device decides the damage
         if (!o.visible || o.state.flags & (FLAG.dead | FLAG.dodge) || Math.abs(o.y - me.y) > (layered() ? 1.5 : 1)) continue;
         const dx = o.x - me.x, dz = o.z - me.z, d = Math.hypot(dx, dz);
@@ -4145,7 +4170,7 @@ $('musicVol').onchange = unlockAudio;
   room.onPeers(show, offline);
   room.onConnection(show, offline);
 })();
-window.__lootGoblins = { tick: (dt = 1 / 30, paint) => { clock += dt; update(dt); updateCamera(dt); if (paint) draw(clock, dt); }, statuses, gear, say, soundtrack, kit, anim, goblin, world, critters, scene, renderer, shiftLock: () => shiftLock, heightAt2: (x, z) => heightAt(x, z), binds: () => binds, keys: input.keys, openLobby, crawl: () => crawl, mode: () => mode, enterCrawl, leaveCrawl, rarity: RARITY, cam, emote, bots: () => botList(), icons: gear.iconOf, show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, api: crawlApi, layers: () => layers, hurt, scores, setYaw: v => camYaw = yawGoal = v };
+window.__lootGoblins = { brawl, lootFor, tick: (dt = 1 / 30, paint) => { clock += dt; update(dt); updateCamera(dt); if (paint) draw(clock, dt); }, statuses, gear, say, soundtrack, kit, anim, goblin, world, critters, scene, renderer, shiftLock: () => shiftLock, heightAt2: (x, z) => heightAt(x, z), binds: () => binds, keys: input.keys, openLobby, crawl: () => crawl, mode: () => mode, enterCrawl, leaveCrawl, rarity: RARITY, cam, emote, bots: () => botList(), icons: gear.iconOf, show: () => show, look, buildLevel, MAPS, spawns: () => SPAWNS, pads: () => PADS, heightAt, zones, weapons: WEAPONS, me, remotes, shots, attack, take, camera, solid, toCell, actions, chests: CHESTS, G: () => G, api: crawlApi, layers: () => layers, hurt, scores, setYaw: v => camYaw = yawGoal = v };
 </script>
 </body>
 </html>
