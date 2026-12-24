@@ -1285,6 +1285,8 @@ const thaw = (() => {
     climb([-23, -12], [-20, -12], 0, 10, 0, 'ice'),                                // and into the snow cave
     climb([15, -9], [15, -5], 12, 16, PI / 2, 'bone'),                             // past the door: up her side
     // the thawed calf carries you up to the camp
+    // the crevasse under the door has no walk back up: a puff of steam at its foot throws you out
+    { k: 'pad', x: 4, y: 2, z: -28.5, to: [0.8, 8, -25.5], h: 3, kind: 'geyser' },
     { k: 'lift', x: -11.7, y: 0, z: 8, w: 3.6, d: 3.6, pts: [[-11.7, 8.1, 8]], mode: 'rider', speed: 3, skin: 'fur', look: 'creature', color: '#8a5a40' },
     zip([25, 26, -28.6], [21, 12, -3.4], {}),                                            // the drag rope off the tusk
     zip([-2.4, 16, -6], [-18, 0, 10], {}),                                          // and off her back to the lake

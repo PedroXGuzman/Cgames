@@ -894,6 +894,8 @@ const chess = (() => {
   P.pad(-3, 0, 6, [-12.5, 4, 6], { kind: 'spring' });
   P.pad(-1, 0, 17, [13.5, 8, 15], { kind: 'spring' });
   P.pad(33, -6, -5, [31, 0, -12], { kind: 'spring' });
+  // the east valley is walled in by the yard and the ramp: this spring is the way back up out of it
+  P.pad(27, 0, -12, [24, 8, 8], { kind: 'spring' });
   // rook lifts: a tower that carries you
   const rookLift = (x, y, z, to, col) => P.add({ k: 'lift', x, y, z, w: 3.2, d: 3.2, mode: 'rider', speed: 3.5, color: col, pts: [to], draw: b => {
     for (const [dx, dz] of [[-1.4, -1.4], [1.4, -1.4], [-1.4, 1.4], [1.4, 1.4]]) { b.box(dx, .35, dz, .5, .7, .5, col, 'brick'); b.box(dx, .76, dz, .64, .14, .64, '#e8c86a', 'metal'); }
