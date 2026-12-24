@@ -3430,7 +3430,10 @@ function update(dt) {
   }
   if (attackHeld && (weapon().shot || weapon().zone || gear.repeats(weapon())) && me.bubble <= 0) attack();
   if (Math.hypot(me.kx, me.kz) > 0.05) {
-    if (me.dead <= 0) move(me.kx * dt, me.kz * dt);
+    // while a gate on a 3D floor is shut, a lunge or a knock carries you through the air only above floor close below:
+    // it cannot fling a jump over a gap and round the gate
+    const under = me.vy !== 0 && mode === 'crawl' && layered() && crawl.sealed() ? layers.ground(me.x + me.kx * dt, me.z + me.kz * dt, me.y) : undefined;
+    if (me.dead <= 0 && !(under === null || me.y - under?.y > 2)) move(me.kx * dt, me.kz * dt);
     const fade = Math.exp(-9 * dt); me.kx *= fade; me.kz *= fade;
   }
   me.moving = me.dodgeT <= 0 && Math.hypot(wx, wz) > 0.1;
