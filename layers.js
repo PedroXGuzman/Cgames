@@ -3901,6 +3901,13 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
     for (const { g, p } of cur.W.pads) if (inside(p.x, p.y, p.z)) g.asleep = on;
     for (const { g, p } of cur.W.zips) if (inside(...p.a)) g.asleep = on;
   };
+  // the pads and zip heads round one spot rest for this floor: nothing snatches a goblin out of an open way out
+  L.still = (x, y, z, r) => {
+    if (!cur) return;
+    const near_ = (a, b, c) => Math.hypot(a - x, c - z) <= r && Math.abs(b - y) < 2.5;
+    for (const { g, p } of cur.W.pads) if (near_(p.x, p.y, p.z)) g.asleep = true;
+    for (const { g, p } of cur.W.zips) if (near_(...p.a)) g.asleep = true;
+  };
   L.calm = (id, on = true) => { if (!cur) return; if (on) cur.M.calm.add(id); else if (!cur.done.has(id)) cur.M.calm.delete(id); };
   L.flag = name => !!cur && cur.M.flag(name);
   L.setFlag = (name, on) => !!cur && cur.M.set(name, on);

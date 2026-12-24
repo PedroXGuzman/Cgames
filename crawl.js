@@ -1394,6 +1394,7 @@ export function createCrawl(api) {
     const o = run.out;
     if (!o || o.open) return;
     o.open = true; o.ex.group.visible = true; attempt('exit', () => o.ex.open()); seeBehind(o);
+    if (run.deep) api.layers.still(o.x, o.y, o.z, o.def.radius + 1);      // no zip or pad takes a goblin out of the door
     if (run.layout && !run.deep) world.lightExit(true);
   }
   const WALK_IN = 1;                                                // everyone gathers on the spot, then the ride
@@ -1612,6 +1613,7 @@ export function createCrawl(api) {
 
     rooms.start(id, run.layout, { seed: run.seed + index * 7919, roster: run.roster, cleared });
     buildExit();
+    if (cleared) api.layers.still(map.exit[0], map.exit[1], map.exit[2], 10);      // the payoff: a short walk to the door, on foot
     if (!D.gating.size) openExit();                       // otherwise it stands shut until the arenas that bar the way are won
     else if (ROAD_OF[id]) run.out.ex.group.visible = true;      // a road's goal can be seen from the start, dark until then
     run.at = { start: spotOf(start), npc: spotOf(keeper), door: spotOf(map.exit) };
