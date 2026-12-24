@@ -216,10 +216,10 @@ const hive = (() => {
   const G = ground(P, { base: -8, y: 0, skin: 'floor', rock: 'comb' });
   // the walls of the hollow: ragged comb, low on the south side where the camera looks over it
   G.up(-45, -45, 45, -43.5, 30);
-  [[-41, -37, 9, 26], [-28, -43, 9, 34], [-12, -44, 8, 24], [20, -45, 9, 30], [39, -40, 9, 22], [-45, -20, 6, 24], [-45, 36, 7, 10]]
+  [[-41, -37, 9, 26], [-28, -43, 9, 34], [-12, -44, 8, 24], [20, -45, 9, 30], [39, -40, 9, 34], [-45, -20, 6, 24], [-45, 36, 7, 10]]
     .forEach(([x, z, r, y]) => G.knob(x, z, r, y));
   // wax terraces: nursery (and its spur to the web), wax works, pollen store and piper shelf
-  G.lv(-22.5, 0, -3, 22.5, 4); G.up(-22.5, -16.5, -7.5, 0, 4);
+  G.lv(-22.5, 0, -3, 22.5, 4); G.up(-22.5, -18, -7.5, 0, 4);      // (to z -18: no slot to fall into behind it)
   G.lv(9, 9, 28.5, 27, 12);
   G.lv(-42, -15, -22.5, 3, 12); G.up(-45, -28.5, -19.5, -15, 12);
   G.up(-45, -43.5, -24, -28.5, 12);                  // the old comb behind the piper shelf
@@ -976,7 +976,7 @@ const library = (() => {
   G.trail('B-X', [[29, 8, -3], [34.6, 12, -9.6], [31, 16, -27]], 4.5, q);
   G.trail('C-T', [[-21, 16, -21], [-21, 20, -31], [-19.5, 20, -34.5], [-11, 24, -32]], 4.5, { skin: 'spiral' });
   // the binding cellar, its tunnel from the cookery aisles, and the ladder shaft
-  G.hole(-1.5, -4.5, 9, 10.5, -8, 6.5);
+  G.hole(0, -4.5, 9, 9, -8, 6.5);                   // (no slot between the cellar wall and the pit)
   G.hole(1.5, -4.5, 6, -1.5, -8, 9.5);
   G.cave('A-H', [[-11, 0, 18], [-2, -4, 15.5], [4, -8, 7]], 4.5, 4.5);
   for (const [x0, z0, x1, z1, y, skin] of [[16.5, -3, 31.5, 15, 8, 'east'], [-31.5, -22.5, -16.5, -4.5, 16, 'west'], [-1.5, -15, 9, -4.5, 8, 'map'], [-19.5, 4.5, -10.5, 24, 0, 'cookery'], [-12, -15, -4.5, -7.5, 16, 'ledge']]) G.paint(x0, z0, x1, z1, y, { skin });
@@ -1395,13 +1395,13 @@ const jelly = (() => {
     for (let k = 0; k < 36; k++) { const an = k / 36 * TAU, x = bx + Math.sin(an) * 11.8, z = bz + Math.cos(an) * 11.8; K.glow(x, 19.75, z, .8, .5, .8, k % 2 ? '#ffb0f0' : '#ffe8ff', an); }
     for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) K.glow(bx + dx * 4.2, 25.15, bz + dz * 4.2, 2.2, .3, 2.2, '#d8a8ff', PI / 4);
     // her tentacles, swaying, and her four great ribbons
-    for (const half of [0, 1]) K.mover(bx, 20.4, bz, (b, l) => {
-      for (let k = half; k < 16; k += 2) {
+    K.mover(bx, 20.4, bz, (b, l) => {
+      for (let k = 0; k < 16; k++) {
         const an = k / 16 * TAU + .1, x = Math.sin(an) * 10.6, z = Math.cos(an) * 10.6, len = Math.cos(an) > .3 ? 2 : 4 + (k % 3);
         for (let j = 0; j < len; j++) b.box(x + Math.sin(j * 1.3) * .2, -j * .62 - .3, z + Math.cos(j * 1.1) * .2, .26 - j * .02, .66, .26 - j * .02, j % 2 ? '#c07aff' : '#8a4ae0');
         l.box(x + Math.sin(len * 1.3) * .2, -len * .62 - .4, z, .3, .3, .3, k % 4 < 2 ? '#8affff' : '#ff9ae8');
       }
-    }, (g, t) => { g.rotation.y = Math.sin(t * .5 + half * 2) * .09; g.position.y = 20.4 + Math.sin(t * 1.1 + half * 3) * .18; });
+    }, (g, t) => { g.rotation.y = Math.sin(t * .5) * .09; g.position.y = 20.4 + Math.sin(t * 1.1) * .18; });
     for (const [dx, dz] of [[-12.6, -3], [12.8, -9], [-6, -12.8], [6, -12.8]]) for (let j = 0; j < 16; j++) { K.box(bx + dx + Math.sin(j * .7) * .7, 20.4 - j * 1.1, bz + dz + Math.cos(j * .5) * .4, 1.5 - j * .06, 1.14, .22, j % 2 ? '#e86ac8' : '#c84ab0'); if (j % 3 === 0) K.glow(bx + dx + Math.sin(j * .7) * .7, 20.4 - j * 1.1, bz + dz + Math.cos(j * .5) * .4 + .15, .3, .3, .06, '#ffe0f8'); }
     art.sparkle(bx, 19, bz, 9, ['#c8a0ff', '#ffffff', '#8affff'], 9); art.sparkle(bx, 27, bz, 6, ['#ff9ae8', '#ffffff'], 4);
     // bounce caps at the gust, glow shells, brass helmet posts, anchors
@@ -1444,12 +1444,11 @@ const jelly = (() => {
     for (const [x, z] of [[24.4, 39.4], [35.8, 39.4]]) { chain(x, 6, z, 30); K.glow(x, 12, z, .5, .7, .5, '#4ad8c0'); }
     // little jellies adrift in three shoals, some knotted together
     const drift = [[-14, 4, 26, 1.4], [14, 9, 6, 1], [20, -1, -18, 1.8], [-32, 2, -2, 1.2], [14, 20, -4, .9], [-22, 23, -8, 1.5], [42, 16, -12, 2], [-40, 14, -30, 2.4], [24, 31, -32, 1.6], [-30, 30, 6, 1.1]];
-    for (let q = 0; q < 3; q++) K.mover(0, 0, 0, (b, l) => drift.forEach(([x, y, z, s], i) => {
-      if (i % 3 !== q) return;
+    K.mover(0, 0, 0, (b, l) => drift.forEach(([x, y, z, s], i) => {                              // one shoal mesh: fewer draw calls
       const c = CORAL[(i + 2) % 5];
       l.box(x, y, z, s, s * .5, s, c); l.box(x, y + s * .32, z, s * .66, s * .24, s * .66, tone(c, 1.2));
       for (let k = 0; k < 4; k++) for (let j = 0; j < 3; j++) b.box(x + (k < 2 ? -1 : 1) * s * .3 + Math.sin(j + k) * .08, y - s * .35 - j * s * .34, z + (k % 2 ? -1 : 1) * s * .3, s * .1, s * .34, s * .1, tone(c, .75));
-    }), (g, t) => { g.position.y = Math.sin(t * .8 + q * 2) * .8; g.position.x = Math.sin(t * .23 + q) * 1.2; });
+    }), (g, t) => { g.position.y = Math.sin(t * .8) * .8; g.position.x = Math.sin(t * .23) * 1.2; });
     // kelp climbing from the floor of the sea, and far reefs
     for (let i = 0; i < 46; i++) { const x = (hash(i, 1) - .5) * 92, z = (hash(i, 2) - .5) * 92, top = -5 + hash(i, 3) * 6; for (let y = -8, j = 0; y < top; y += 1.6, j++) K.box(x + Math.sin(j * .8 + i) * .5, y + .8, z, .5, 1.7, .2, j % 2 ? '#1a6a5a' : '#12503f', i, 'leaf'); art.glow(x + Math.sin((top + 8) / 2 + i) * .5, top + .6, z, .3, .3, .3, CORAL[i % 5]); }
     for (let i = 0; i < 18; i++) { const a = i / 18 * TAU, r = 60 + hash(i) * 14, x = Math.sin(a) * r, z = Math.cos(a) * r, h = 10 + hash(i, 4) * 22; art.far(x, -20 + h / 2, z, 4 + hash(i, 5) * 4, h, 4, '#123a5c', 'stone', 0, a, 0); art.far(x, -20 + h, z, 6, 3, 6, '#1a4c70', 'stone', 0, a + .7, 0); art.far(x + 2, -20 + h + 3, z, 1.2, 5, 1.2, '#1a4c70', 'stone', 0, a, .3); if (i % 2) art.glow(x * .95, -20 + h * .8, z * .95, .5, .5, .5, CORAL[i % 5]); }
@@ -1474,7 +1473,8 @@ const seed = (() => {
   G.lv(3, -16.5, 4.5, -12, 20);                      // the foot of its vine
   G.lv(4.5, -30, 9, -21, 25);                        // and the root shelf under the high bough
   G.lv(27, -22.5, 36, -16.5, 16);                    // a perch only the seed puffs reach
-  G.lv(-39, -25.5, -28.5, -15, -5);                  // the grub pit
+  G.lv(-40.5, -27, -27, -15, -5);                    // the grub pit, with room to walk round the nest
+  G.up(-12, 15, -10.5, 16.5, 7);                     // a root-bound slot under the funnel mound, filled
   // THE TWO ROOT GATES: the sapling's landing below the crown, and the bough landing before the bud
   G.lv(-12, -1.5, 0, 4.5, 20); G.lv(-9, -7.5, -3, -1.5, 20);
   G.up(-12, -7.5, -9, -1.5, 27); G.up(-3, -7.5, 0, -1.5, 27);
@@ -1496,7 +1496,7 @@ const seed = (() => {
   for (const [x0, z0, x1, z1, y, skin] of [[-34.5, 6, -18, 22.5, 10, 'leaf'], [-15, -22.5, 3, -6, 20, 'crown'], [15, -36, 25.5, -24, 32, 'bud'], [24, -15, 39, -1.5, 6, 'torn'], [4.5, -30, 15, -12, 25, 'jetty'], [-12, -7.5, 0, 4.5, 20, 'bark'], [3, -39, 15, -30, 32, 'bark']]) G.paint(x0, z0, x1, z1, y, { skin });
   P.room(8, 0, 24, 18, 16, { h: 6.5, roof: 'cave', floor: false, skin: 'hollow', doors: [
     { side: 'e', at: -1, w: 4, h: 4 }, { side: 'n', at: 6.6, w: 3.4, h: 4 }, { side: 'n', at: -6, w: 3.6, h: 4 }, { side: 'w', at: 3.4, w: 3.8, h: 4 }] });   // A root hollow
-  P.room(-34, -5, -20, 9, 9, { h: 4, roof: 'dome', floor: false, skin: 'grub', doors: [{ side: 's', at: 0, w: 3.6 }, { side: 'e', at: 0, w: 3.6 }] });   // H grub nest
+  P.room(-34, -5, -20.5, 9, 9, { h: 4, roof: 'dome', floor: false, skin: 'grub', doors: [{ side: 's', at: 0, w: 3.6 }, { side: 'e', at: 0, w: 3.6 }] });   // H grub nest
   // up: climb the sapling inside its hollow trunk, ride a seed puff, take the root way; on from the crown, the vine or the pod
   P.climb('A-F', [-5.5, 4.5], [-1.5, 4.5], 0, 20, 0, 'vine');
   P.pad('puff', [4, 0, 9], [-2.5, 20, 2], { kind: 'leaf' });

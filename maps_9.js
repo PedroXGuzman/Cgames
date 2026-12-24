@@ -1,6 +1,7 @@
 // Story maps, packet 9: the Carnival After Midnight, the Thousand Wheels, the Marble Run, the Last
-// Lighthouse, the Ghost Railway and the Throne on the Volcano. Five of them are real land (hills, a river
-// gorge, a headland, a mountain pass, a volcano); the marble run is a toy on a giant bedroom floor.
+// Lighthouse, the Ghost Railway and the Throne on the Volcano. The wheels, the lighthouse and the volcano are
+// terrain.js land (map.land); the carnival and the railway are block land built here; the marble run is a toy
+// in a giant's bathtub. Gates sit where nothing gets round them: fences, cuttings, bridges and one-way cables.
 // Data for layers.js plus art(a). `walks`, `tour`, `walkSpots` and `walkFlags` are only for headless walk tests.
 import { surfacesAt } from './layers.js';
 
@@ -152,8 +153,8 @@ function painter(map, a) {
 const artOf = (map, P, draw) => a => { const K = painter(map, a); for (const f of P.props) f(a, K); draw(a, K); };
 
 
-/* =================================== land =================================== */
-// Real ground: a height map of 2 u cells, merged into solid blocks. Heights .4 apart can be walked up.
+/* =============================== block land ================================ */
+// (carnival and railway) Real ground: a height map of 2 u cells, merged into solid blocks. Heights .4 apart can be walked up.
 // Shapes are painted in order, [test, y, skin]; y = null cuts the ground away (water, a gorge, a ramp, a room).
 const CELL = 2, G0 = -44, GN = 44;
 const Rc = (x0, z0, x1, z1) => (x, z) => x > x0 && x < x1 && z > z0 && z < z1;
@@ -238,6 +239,11 @@ const carnival = (() => {
   ]);
   const dirtRamps = [[[16, 0, 34], [16, 6, 22], 4], [[-4, 0, 22], [8, 6, 22], 4], [[10, 0, -16], [-14, 12, -16], 4], [[30, 6, -2], [30, 12, -14], 4]];
   dirtRamps.forEach(([a, b, w], i) => P.ramp('ramp' + i, a, b, w, { skin: 'ramp' }));
+  // the coaster hill's forecourt: the ramp and the great wheel both set you down here, behind the fence
+  for (const [a, b] of [[[-17.5, 12, -12.8], [-17.5, 12, -18]], [[-17.5, 12, -22], [-17.5, 12, -28.2]], [[-17.5, 12, -12.8], [-13.4, 12, -12.8]], [[-17.5, 12, -28.2], [-13.4, 12, -28.2]]]) P.add({ k: 'wall', a, b, h: 4, skin: 'tent' });
+  // safety netting behind the great wheel: no leaping from a gondola (or the brink) onto the helter-skelter past its gate
+  const nets = [[[-13.4, 12, -27.4], [3, 12, -27.4], 15], [[-13.6, 12, -30.2], [-13.6, 12, -27.4], 7]];
+  for (const [a, b, h] of nets) P.add({ k: 'wall', a, b, h, t: .2, hide: true });
   // the big top: a room open to the sky, striped walls, four doors
   P.room(-4, 0, -2, 16, 16, { h: 4, skin: 'tent', doors: ['n', 's', 'e', 'w'].map(side => ({ side, at: 0, w: 4, h: 3.4 })) });
   // the ghost ride runs right through the knoll; its roof is the knoll's own turf
@@ -256,7 +262,6 @@ const carnival = (() => {
   P.sp('helter', { x: -6, z: -35, r: 5.5, y0: 12, y1: 24, a0: -PI / 2, sweep: PI * 5, skin: 'helter', look: 'stairs' });
   P.br('helter-T', [-.5, 24, -35], [4, 24, -35], { skin: 'coaster', style: 'planks' });
   P.deck(9, 24, -35, 10, 8, { skin: 'crest', hold: 'none' });
-  P.br('wheel-T', [-.4, 24, -25.6], [6, 24, -31], { skin: 'coaster', w: 3, style: 'planks', shortcut: true });
   P.zip('slide', [12, 24, -33], [28, 12, -24], { shortcut: true });
   P.zip('T-S', [5, 24, -33], [-2, 0, 28], { shortcut: true });
   P.zip('C-A', [-33, 12, -12], [-24, 0, 22], { shortcut: true });
@@ -309,7 +314,7 @@ const carnival = (() => {
     lm: site(-.4, 0, -19, 3, 3), hide: site(21, 0, 1, 6, 4), npc: site(-10.4, 0, 31, 2, 2), s0: site(10, 0, -10, 1, 1), s1: site(-4, 0, 9, 1, 1)
   };
   const map = {
-    id: 'carnival', name: 'The Carnival After Midnight', line: 'The rides are running. Nobody can get off.', cast: 'carnival', arriveName: 'The ticket arch', homeHint: 'Push through the turnstile',
+    id: 'carnival', name: 'The Carnival After Midnight', line: 'The rides are running. Nobody can get off.', cast: 'carnival', feel: 'wacky', style: 'walkways', arriveName: 'The ticket arch', homeHint: 'Push through the turnstile',
     theme: { sky: ['#0a0420', '#5a2a6a'], fog: [52, 165], sun: '#e8d0ff', light: [.82, .74, .98], air: ['#ffd27a', '#ff5ad8'], abyss: { type: 'dark', colors: ['#12082a', '#2a104a', '#ffd27a'] } },
     floorY: -8,
     palette: { top: '#8a5a54', side: '#5a2e40', under: '#34182c', trim: '#ffd23d', pattern: 'wood' },
@@ -326,7 +331,7 @@ const carnival = (() => {
     start: [-6, 0, 32], exit: [31, 12, -22],
     checkpoints: [[-6, 0, 32], [-24, 0, 18], [22, 6, 12], [-24, 12, -22], [9, 24, -35], [31, 12, -22], [-4, 0, -2], [21, 0, 1]],
     sites, graph: 'a|b > c > top',
-    gates: [{ id: 'g1', x: -2, y: 6, z: -16, w: 4, yaw: -PI / 2, needs: ['a', 'b'], any: true }, { id: 'g2', x: -12.7, y: 12, z: -33.5, w: 3, yaw: 2.28, needs: ['c'] }],
+    gates: [{ id: 'g1', x: -17.5, y: 12, z: -20, w: 4, yaw: PI / 2, needs: ['a', 'b'], any: true }, { id: 'g2', x: -12.7, y: 12, z: -33.5, w: 3, yaw: 2.28, needs: ['c'] }],
     zones: [{ x: -6, y: 0, z: 32, r: 5, yaw: -.12, pitch: .34, dist: 6 }, { x: -.4, y: 0, z: -19, r: 4, yaw: .12, pitch: .3, dist: 11 }, { x: 9, y: 24, z: -35, r: 5, yaw: -.6, pitch: .6, dist: 9 }],
     secrets: [[32, 0, 1], [12, 24, -37], [-9, 0, -8]],
     chests: [[32.6, 0, 2.4], [12.4, 24, -38], [-10, 0, -8.4], [36, 12, -23]],
@@ -427,6 +432,19 @@ const carnival = (() => {
       const q = [[-33, 0, 7], [33, 6, -1], [-35, 12, -20], [13, 0, 37], [-16, 0, 34], [37, 12, -20], [5, 0, 8]][i % 7], x = q[0] + R() - .5, z = q[2] + R() - .5, c = lamps[i % 5], h = 3.4 + R() * 2.4;
       K.beam([x, q[1], z], [x + (R() - .5), q[1] + h, z + (R() - .5)], .05, cream); K.ball(x + (R() - .5), q[1] + h + .4, z, .34 + R() * .12, c, 'cloth');
     }
+    // the two gates: a lit marquee over the forecourt fence and another over the way to the helter-skelter
+    for (const g of map.gates) {
+      const c = Math.cos(g.yaw), s = Math.sin(g.yaw), half = g.w / 2 + .9;
+      for (const e of [-1, 1]) { const x = g.x + c * e * half, z = g.z - s * e * half; for (let i = 0; i < 7; i++) art.box(x, g.y + .5 + i, z, .5, 1.02, .5, i % 2 ? red : cream, 'wood', 0, g.yaw, 0); art.glow(x, g.y + 7.3, z, .5, .5, .5, gold, 0, .7, .7); }
+      art.box(g.x, g.y + 6.2, g.z, half * 2 + .6, 1.1, .3, red, 'cloth', 0, g.yaw, 0);
+      for (let i = -4; i <= 4; i++) for (const f of [-.2, .2]) art.glow(g.x + c * i * half / 4.4 + s * f, g.y + 6.2 + (i % 2) * .16, g.z - s * i * half / 4.4 + c * f, .26, .26, .1, lamps[(i + 4) % 5], 0, g.yaw, 0);
+    }
+    // the netting itself: tarred ropes between striped poles
+    for (const [a, b, h] of nets) {
+      const L = Math.hypot(b[0] - a[0], b[2] - a[2]), yaw = Math.atan2(b[0] - a[0], b[2] - a[2]), n = Math.ceil(L / 1.8);
+      for (let y = 1.2; y < h; y += 1.5) art.box((a[0] + b[0]) / 2, a[1] + y, (a[2] + b[2]) / 2, .06, .06, L, '#8a7aa8', 'cloth', 0, yaw, 0);
+      for (let i = 0; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, z = a[2] + (b[2] - a[2]) * i / n; art.box(x, a[1] + h / 2, z, .1, h, .1, i % 4 ? '#8a7aa8' : cream, 'cloth'); if (i % 4 === 0) art.glow(x, a[1] + h + .25, z, .3, .3, .3, lamps[i % 5]); }
+    }
     // the ticket arch you came by, and the turnstile home
     const arch = (x, y, z, yaw) => K.archway(x, y, z, yaw, (px, py, pz, i) => { K.raw.box(px, py, pz, .8, 1, .8, i % 2 ? red : cream, 'wood'); K.raw.glow(px, py, pz + .46, .2, .2, .1, lamps[i % 5]); }, (px, py, pz, i) => { art.box(px, py, pz, 1.15, .7, .7, i % 2 ? gold : red, 'wood', 0, yaw, 0); art.glow(px, py + .55, pz, .3, .3, .3, lamps[(i + 3) % 5], 0, .7, .7); });
     arch(-6, 0, 36.8, PI); arch(31, 12, -28, 0);
@@ -454,72 +472,51 @@ const carnival = (() => {
 })();
 
 /* ================================================================================================
-   19  The Thousand Wheels: a mill valley split by a river gorge. Meadow and west hill on one bank,
-       terraces and the mill cliff on the other, a millstone island between, paddle wheels as lifts.
+   19  The Thousand Wheels: a mill valley stepping up in terraces, cut by a race you can swim. A loaf
+       the size of a hill, paddle wheels for lifts, flour-sack balloons, a millstone island, houses
+       adrift overhead and water that falls upwards.
    ================================================================================================ */
 const wheels = (() => {
-  const P = plan(), base = -8;
-  const river = [[-9, -46], [-8, -28], [3, -12], [-2, 6], [12, 22], [15, 46]];
-  const T = terrain(P, base, [
-    [() => true, 0, 'meadow'],
-    [(x, z) => x < -42 || x > 42 || z < -42, 14, 'cliff'], [(x, z) => (x < -40 && z < 2) || (x > 40 && z < -12), 20, 'cliff'],
-    [Rc(-40, -34, -14, -10), 8, 'bank'],                                // the west hill
-    [Rc(-40, -44, -22, -30), 26, 'turret'],                             // and the turret crag on it
-    [Rc(16, 2, 40, 24), 8, 'terrace'],                                  // the grinders' terrace
-    [Rc(8, -40, 40, -16), 18, 'mill'],                                  // the mill cliff
-    [Rc(28, -44, 42, -32), 26, 'turret'],                               // the bread shelf
-    [nearLine(river, 4.6), null], [Ci(0, -1, 8.5), null], [Ci(-8, -37, 7.8), null], [Rc(-14, -2, -6, 4), null], [Rc(6, -8, 14, 0), null],
-    [Rc(-38, -10, -34, 8), null], [Rc(36, 24, 40, 40), null], [Rc(26, -14, 30, 2), null], [Rc(12, -40, 28, -36), null],
-    [Rc(24, 8, 40, 16), null],                                          // the flour cellar
-    [Ci(-44, 44, 19), null], [Ci(46, 46, 14), null], ...mount(-10, 14, 4.6, 6, 'cliff'), ...mount(30.5, 36, 5, 8, 'cliff'), ...mount(-32, 36, 5, 6, 'cliff'), [Ci(-42, -4, 8), null],
-    [Ci(-28, 30, 5), null], ...mount(-10, 40, 6, 6, 'cliff'), ...mount(-38, 18, 5, 7, 'cliff'),
-    [Rc(-46, 0, -38, 46), null], [Ci(-15, 27, 5), null], [Rc(40, 18, 46, 46), null], [Ci(20, 44, 9), null]
-  ]);
-  const ramps = [[[-36, 0, 8], [-36, 8, -10], 4], [[38, 0, 40], [38, 8, 24], 4], [[28, 0, -14], [28, 8, 2], 4], [[12, 18, -38], [28, 26, -38], 4]];
-  ramps.forEach(([a, b, w], i) => P.ramp('ramp' + i, a, b, w, { skin: 'lane' }));
-  // the flour cellar runs back under the grinders' terrace, in by its east door
-  P.room(32, 0, 12, 16, 8, { h: 8, roof: 'flat', roofWalk: true, look: 'stone', skin: 'cellar', walls: 'nsew', doors: [{ side: 'e', at: 0, w: 4, h: 3.4 }] });
-  P.walks.cellar = { pts: [[42, 0, 12], [28, 0, 12]] };
-  // crossings: the plank bridge by the landing stage, the millstone island, and the two high bridges
-  P.br('S-E', [7, 0, 30], [23, 0, 30], { skin: 'sluice', w: 4, style: 'planks', sag: .2 });
-  P.disc(0, 4, -1, 6.4, { skin: 'millstone', hold: 'none', thick: 1 });
-  // the old millstone stands on edge in the middle of the island: you walk round it
-  P.prop(0, 4, -1, 1.4, 4.4, 4.4, (x, y, z, a) => { for (let k = 0; k < 3; k++) a.box(x, y + 2.2, z, 1.2 - k * .02, 4.4, 1.9, '#b8ae9c', 'stone', k * PI / 3, 0, 0); a.box(x, y + 2.2, z, 1.5, 1, 1, '#4a4440', 'stone', .4, 0, 0); });
-  P.br('W-M', [-14, 0, 2], [-6.15, 4, .2], { skin: 'sluice', w: 3, style: 'planks', sag: 0 });
-  P.br('M-E', [6.1, 4, -2.8], [14, 0, -5], { skin: 'sluice', w: 3, style: 'planks', sag: 0 });
-  P.br('H-C', [-15, 8, -20], [8.1, 18, -22], { skin: 'loft', w: 3, style: 'planks', sag: .3 });
-  P.br('C-T', [8.1, 18, -28.5], [-4, 22, -23], { skin: 'loft', w: 3, style: 'planks', sag: .2 });
-  P.deck(-5.6, 22, -23, 4, 4, { skin: 'loft', hold: 'none' });
-  P.br('C-T2', [-7.4, 22, -23.4], [-24, 26, -30.2], { skin: 'loft', w: 3, style: 'planks', sag: .2 });
-  // the flour screw: from the grinders' terrace up to the mill
-  P.pa('B-screw', [[18, 8, 3], [18, 8, -3]], { skin: 'lane' });
-  P.sp('screw', { x: 18, z: -8, r: 5, y0: 8, y1: 18, a0: 0, sweep: PI * 3, skin: 'screw', look: 'stairs' });
-  P.pa('screw-C', [[18, 18, -13], [18, 18, -18]], { skin: 'lane' });
-  // the tower in the mill pool: a spiral from the west hill to the turret
-  P.br('H-pool', [-15, 8, -31.8], [-8, 8, -31.8], { skin: 'sluice', w: 3, style: 'planks', sag: 0 });
-  P.sp('tower', { x: -8, z: -37, r: 5.2, y0: 8, y1: 26, a0: 0, sweep: PI * 5.5, skin: 'screw', look: 'stairs' });
-  P.br('tower-T', [-13.2, 26, -37], [-23, 26, -37], { skin: 'loft', w: 3, style: 'planks' });
-  // two great paddle wheels. The sluice sends the race to one or the other: only the fed wheel turns
+  const P = plan(), WATER = -1;
+  const trails = {
+    hill: [[-36, 0, 5], [-38, 4, -3], [-36, 8, -12]],
+    road: [[40, 0, 40], [40, 4, 31], [34, 8, 22]],
+    cutting: [[37, 8, -3], [39, 13, -14], [33, 18, -23]]
+  };
+  for (const [k, pts] of Object.entries(trails)) P.walks[k] = { pts };
+  P.walks.cellar = { pts: [[42, 0, 12], [31, 0, 12]] };
+
+  // crossings: the rolling pin over the race, the millstone island, the high planks by way of the race stack
+  P.br('S-E', [5.4, 0, 30], [18, 0, 30], { skin: 'pin', w: 4, style: 'planks', sag: 0 });
+  P.br('W-M', [-10.4, 0, 2.2], [-4.2, 3, 2.4], { skin: 'sluice', w: 3, style: 'planks', sag: 0 });
+  P.br('M-E', [4.2, 3, 1.8], [10.6, 0, -1], { skin: 'sluice', w: 3, style: 'planks', sag: 0 });
+  P.br('H-Y1', [-12.5, 8, -13], [-.5, 8, -11], { skin: 'sluice', w: 3, style: 'planks', sag: .2 });
+  P.br('H-Y2', [4.2, 8, -10], [16.6, 8, -3], { skin: 'sluice', w: 3, style: 'planks', sag: .2 });
+  // the high bridges to the clutch turret, by way of the needle
+  P.br('C-T', [10, 18, -18.6], [-3.8, 22, -22], { skin: 'loft', w: 3, style: 'planks', sag: .2 });
+  P.br('C-T2', [-7.6, 22, -23.8], [-21.6, 26, -37.4], { skin: 'loft', w: 3, style: 'planks', sag: .2 });
+  // the loaf that rose: a warm bridge of bread a quest can raise from the west hill to the terrace
+  P.add({ k: 'bridge', id: 'q_bonus', a: [-13, 8, -9], b: [16.5, 8, 5], w: 3, sag: 0, skin: 'bread', style: 'planks', on: false, shortcut: true });
+
+  // two great paddle wheels: the sluice sends the race to one or the other, and only the fed wheel turns
   const orbit = (cx, cy, r, period, k) => ({ plane: 'x', cx, cy, r, period, phase: k * period / 4 });
   const paddle = (cx, cy, z, r, period, gate, skin) => Array.from({ length: 4 }, (_, k) => {
     const t = k * PI / 2;
-    return P.deck(cx + Math.sin(t) * r, cy - Math.cos(t) * r, z, 3.2, 3.2, { skin, hold: 'none', thick: .4, orbit: orbit(cx, cy, r, period, k), ...gate });
+    return P.deck(cx + Math.sin(t) * r, cy - Math.cos(t) * r, z, 3, 3, { skin, hold: 'none', thick: .4, orbit: orbit(cx, cy, r, period, k), ...gate });
   });
-  const west = paddle(-22, 17, -7.6, 9, 30, { freeze: 'sluice' }, 'paddle');
-  const east = paddle(34.4, 17, -5, 9, 30, { run: 'sluice' }, 'paddle2');
-  P.deck(-22, 8, -10.2, 5, 2, { skin: 'wet', hold: 'none' });
-  P.deck(-22, 26, -11.2, 5, 4, { skin: 'loft', hold: 'none' });
-  P.br('wheel-T', [-22, 26, -13], [-30, 26, -31], { skin: 'loft', w: 3, style: 'planks', shortcut: true });
-  P.ride('west', west[0], [-22, 8, -12], [-22, 8, -7.6], [-22, 26, -7.6], [-22, 26, -11]);
-  P.deck(34.4, 8, -1.2, 5, 4.4, { skin: 'plank', hold: 'none' });
-  P.br('wheel-X', [34.4, 26, -6.6], [34, 26, -32.6], { skin: 'chute', w: 3, style: 'planks', shortcut: true });
-  P.deck(34.4, 26, -6, 5, 1.8, { skin: 'chute', hold: 'none' });
-  P.ride('east', east[0], [34.4, 8, -1], [34.4, 8, -5], [34.4, 26, -5], [34.4, 26, -8]); P.walks.east.flag = 'sluice';
-  P.zip('chute', [10, 18, -18], [3, 0, 24], { shortcut: true });
-  P.zip('T-A', [-37, 26, -31], [-30, 0, 4], { shortcut: true });
-  P.zip('X-B', [38, 26, -34], [36, 8, 4], { shortcut: true });
-  // the loaf that rose: a warm bridge of bread a quest can raise from the west hill to the terrace
-  P.add({ k: 'bridge', id: 'q_bonus', a: [-15, 8, -12], b: [17, 8, 5], w: 3, sag: 0, skin: 'bread', style: 'planks', on: false, shortcut: true });
+  const west = paddle(-21, 4, -6.6, 4, 16, { freeze: 'sluice' }, 'paddle');
+  const east = paddle(22, 4, 25.4, 4, 16, { run: 'sluice' }, 'paddle2');
+  P.ride('west', west[0], [-21, 0, -3.6], [-21, 0, -6.6], [-21, 8, -6.6], [-21, 8, -10]);
+  P.ride('east', east[0], [22, 0, 28.4], [22, 0, 25.4], [22, 8, 25.4], [22, 8, 22]); P.walks.east.flag = 'sluice';
+  // flour-sack balloons, a washing-net to climb, a puff of dough that throws you up the hill
+  P.lift('sacks', { x: 27.5, y: 0, z: 35, w: 3.2, d: 3.2, look: 'balloon', color: '#f4ecd8', speed: 5, mode: 'call', pts: [[27.5, 12, 33], [27, 12, 26], [27, 8, 22]] });
+  P.lift('rise', { x: 23, y: 18, z: -37.6, w: 3, d: 3, look: 'balloon', color: '#e8c890', speed: 4, mode: 'call', pts: [[23, 28, -37.6], [29.8, 26, -38]] });
+  P.add({ k: 'climb', a: [-31, -8], b: [-26, -8], y0: 0, y1: 8, yaw: 0, style: 'web' });
+  P.add({ k: 'climb', a: [32, -34], b: [37, -34], y0: 18, y1: 26, yaw: 0, style: 'cloth' });
+  P.add({ k: 'pad', kind: 'mushroom', x: -15.5, y: 0, z: -1.5, to: [-15, 8, -11.5], r: 1.3 });
+  P.zip('chute', [16, 18, -17.6], [4, 0, 24], { shortcut: true });
+  P.zip('T-A', [-37, 26, -33], [-33, 0, 4], { shortcut: true });
+  P.zip('X-B', [38, 26, -34.6], [37, 8, 4], { shortcut: true });
   // the bakers' pantry with its plate
   P.room(-37, 0, 24, 6, 8, { h: 4, roof: 'flat', skin: 'pantry', doors: [{ side: 'e', at: 0, w: 3, h: 3, when: { flag: 'pantry' } }] });
 
@@ -528,143 +525,215 @@ const wheels = (() => {
   });
   const basket = (x, y, z) => P.prop(x, y, z, 1.3, 1, 1.3, (px, py, pz, a) => { a.box(px, py + .3, pz, 1.1, .6, 1.1, '#b8864a', 'wood', 0, .5, 0); a.box(px, py + .66, pz, 1.3, .14, 1.3, '#8a5a2a', 'wood', 0, .5, 0); a.box(px, py + .84, pz, .9, .34, .9, '#f4e4bc', 'cloth', 0, .5, 0); });
   const paddles = (x, y, z) => P.prop(x, y, z, 1.2, 3, .6, (px, py, pz, a) => { for (const e of [-.34, .34]) { a.box(px + e, py + 1.4, pz, .12, 2.6, .12, '#c89a5a', 'wood', 0, 0, e * .25); a.box(px + e * 1.9, py + 2.8, pz, .66, .9, .1, '#d8b070', 'wood', 0, 0, e * .25); } a.box(px, py + .25, pz, 1.2, .5, .5, '#6a4a30', 'wood'); });
-  sack(-35, 0, 12); sack(-35, 0, 16); basket(-17, 0, 9); paddles(-18, 0, 22.6); sack(-20, 0, 24, 2); basket(-33, 0, 33);
-  sack(18, 8, 4.4, 2); basket(18.4, 8, 21.6); paddles(37, 8, 21); sack(37.6, 8, 17);
-  sack(10.6, 18, -26); basket(37, 18, -19); paddles(37.4, 18, -28); sack(-17, 8, -22); basket(-37, 8, -13);
+  sack(-35, 0, 11); sack(-35, 0, 15); basket(-17, 0, 9); paddles(-18, 0, 22.6); sack(-20, 0, 26, 2); basket(-33, 0, 33);
+  sack(18, 8, 4.4, 2); basket(18.4, 8, 21); paddles(38, 8, 17); sack(38, 8, 11);
+  sack(9.6, 18, -20); basket(37, 18, -27); paddles(37.4, 18, -23); sack(-17, 8, -30); basket(-37, 8, -24); sack(20, 0, -12); basket(27, 0, -10);
   // a mill cottage: stone walls, a red roof, a lit window
   const house = (x, y, z, w, d, roof = '#a8483a') => P.prop(x, y, z, w, 3.4, d, (px, py, pz, a) => {
     a.box(px, py + 1.2, pz, w, 2.4, d, '#d8c8a8', 'stone'); a.box(px, py + .2, pz, w + .2, .4, d + .2, '#7a6a5a', 'stone');
     for (let k = 0; k < 4; k++) a.box(px, py + 2.6 + k * .5, pz, w + .5 - k * w * .24, .52, d + .5, tone(roof, 1 - k * .07), 'roof');
     a.box(px + w * .26, py + 4, pz - d * .2, .6, 2, .6, '#8a4a3a', 'brick'); a.box(px - w * .22, py + .9, pz + d / 2 + .02, 1, 1.8, .1, '#6a3c24', 'wood'); a.glow(px + w * .22, py + 1.4, pz + d / 2 + .03, .9, .9, .08, '#ffd66a');
   });
-  house(-35, 0, -1.6, 4, 4); house(27, 18, -33.6, 6, 4, '#8a3a4a'); house(-6, 0, 39.4, 4.4, 4); house(-36, 8, -23, 4, 5, '#3a6a72'); house(36, 8, 8, 4, 3.6, '#3a6a72');
+  house(-35, 0, -1.6, 4, 3.4); house(11, 18, -37.6, 4, 3.4, '#8a3a4a'); house(-6, 0, 40.4, 4.4, 4); house(-35, 8, -29, 5, 4, '#3a6a72'); house(37, 8, 21.4, 4, 3.6, '#3a6a72');
   const tree = (x, y, z, s) => P.prop(x, y, z, 1.2, 4 * s, 1.2, (px, py, pz, a) => {
     a.box(px, py + s, pz, .55, 2 * s, .55, '#6a4830', 'bark');
     a.box(px, py + 2.6 * s, pz, 2.6 * s, 1.5 * s, 2.6 * s, '#4a8a3a', 'leaf', 0, .5, 0); a.box(px, py + 3.5 * s, pz, 1.7 * s, 1.1 * s, 1.7 * s, '#6aa848', 'leaf', 0, 1.1, 0);
     for (let k = 0; k < 4; k++) a.box(px + Math.sin(k * 1.7) * 1.2 * s, py + (2.4 + (k % 2) * .8) * s, pz + Math.cos(k * 1.7) * 1.2 * s, .3, .3, .3, '#e8a83a', 'plain', .5, .5, 0);
   });
-  [[-18, 0, 33], [-30, 0, 39], [-39, 0, 14], [-16, 0, -4], [24, 0, 39], [32, 0, 34], [28, 0, 33], [39, 0, -2], [-18, 8, -16], [-38, 8, -30], [13, 18, -18], [-6, 0, 16]].forEach(([x, y, z], i) => tree(x, y, z, .8 + hash(i, 3) * .5));
-  P.prop(-27, 26, -34, 2.4, 2.2, 2.4, (x, y, z, a) => { a.box(x, y + .3, z, 1.4, .6, 1.4, '#6a6478', 'stone'); a.box(x, y + 1.2, z, .22, 1.4, .22, '#8a5a32', 'wood', .3, 0, 0); for (const yaw of [0, PI / 4]) a.box(x, y + 1.9, z, 1.3, .2, .24, '#c85a3a', 'metal', 0, yaw, 0); });   // the clutch
-
-  // the turret crag and the bread shelf are walled: merlons with bright pennants
-  const merlon = (x, z, c) => P.prop(x, 26, z, 1.6, 1.8, 1.6, (px, py, pz, a) => { a.box(px, py + .7, pz, 1.5, 1.4, 1.5, '#87809a', 'brick'); a.box(px, py + 1.55, pz, 1.8, .3, 1.8, '#ffd66a', 'stone'); a.box(px, py + 2.7, pz, .12, 2, .12, '#5a3a24', 'wood'); a.box(px + .55, py + 3.3, pz, 1.1, .7, .08, c, 'cloth'); });
-  [[-39, -43], [-32, -43], [-39, -37], [-39, -31]].forEach(([x, z], i) => merlon(x, z, i % 2 ? '#c8483a' : '#3a8a92'));
-  [[29, -43], [41, -43], [41, -33]].forEach(([x, z], i) => merlon(x, z, i % 2 ? '#3a8a92' : '#e8a83a'));
-
-  // a stack of spare millstones where the ramp tops out on the terrace
-  P.prop(28, 8, 4.6, 4.2, 2.4, 2, (x, y, z, a) => { for (let i = 0; i < 4; i++) { const dx = [-1.2, .2, 1.3, -.4][i], h = i > 2 ? 1.6 : .55; for (const t of [0, PI / 4]) a.box(x + dx, y + h + t * .01, z, 1.5, 1.05, 1.5, i % 2 ? '#b8ae9c' : '#a89c8a', 'stone', 0, t + i, 0); a.box(x + dx, y + h + .56, z, .4, .08, .4, '#4a4440', 'stone'); } });
+  [[-24, 0, 37], [-40, 0, 37], [-40, 0, 14], [-18, 0, -1.5], [20, 0, 41], [34, 0, 41], [-4, 0, 17], [-18, 8, -16], [-38, 8, -18], [13, 18, -38], [-30, 0, 30]].forEach(([x, y, z], i) => tree(x, y, z, .8 + hash(i, 3) * .5));
+  P.prop(-27, 26, -34.4, 2.4, 2.2, 2.4, (x, y, z, a) => { a.box(x, y + .3, z, 1.4, .6, 1.4, '#6a6478', 'stone'); a.box(x, y + 1.2, z, .22, 1.4, .22, '#8a5a32', 'wood', .3, 0, 0); for (const yaw of [0, PI / 4]) a.box(x, y + 1.9, z, 1.3, .2, .24, '#c85a3a', 'metal', 0, yaw, 0); });   // the clutch
+  // the old millstone stands on edge in the middle of the island: you walk round it
+  P.prop(0, 3, -.6, 1.4, 4.4, 4, (x, y, z, a) => { for (let k = 0; k < 3; k++) a.box(x, y + 2.2, z, 1.2 - k * .02, 4.4, 1.9, '#b8ae9c', 'stone', k * PI / 3, 0, 0); a.box(x, y + 2.2, z, 1.5, 1, 1, '#4a4440', 'stone', .4, 0, 0); });
+  // a flour barge wedged across the race
+  P.prop(11, -4, 24.3, 11, 4.9, 5.6, (x, y, z, a) => {
+    a.box(x, y + 3.2, z, 11, 1.4, 5.4, '#8a5a34', 'wood'); a.box(x, y + 4, z, 11.4, .3, 5.8, '#c89a5a', 'wood');
+    for (let i = 0; i < 7; i++) a.box(x - 4.2 + i * 1.4, y + 4.55 + (i % 3 === 1 ? .2 : 0), z + (i % 3) * 1.5 - 1.5, 1.1, .8 + (i % 3 === 1 ? .4 : 0), 1.3, i % 2 ? '#e8d8b4' : '#f4ecd8', 'cloth', 0, i * .4, 0);
+    a.box(x - 3, y + 6.2, z, .2, 3, .2, '#5a3a24', 'wood'); a.box(x - 2.2, y + 7, z, 1.5, 1.1, .08, '#c83a3a', 'cloth');
+  });
+  // a stack of spare millstones on the grinders' terrace
+  P.prop(31, 8, 2.6, 4.2, 2.4, 2, (x, y, z, a) => { for (let i = 0; i < 4; i++) { const dx = [-1.2, .2, 1.3, -.4][i], h = i > 2 ? 1.6 : .55; for (const t of [0, PI / 4]) a.box(x + dx, y + h + t * .01, z, 1.5, 1.05, 1.5, i % 2 ? '#b8ae9c' : '#a89c8a', 'stone', 0, t + i, 0); a.box(x + dx, y + h + .56, z, .4, .08, .4, '#4a4440', 'stone'); } });
 
   const sites = {
-    a: site(-26, 0, 17, 14, 14), b: site(28, 8, 13, 14, 12), c: site(21, 18, -24, 16, 12), top: site(-30, 26, -37, 8, 8),
-    lm: site(0, 4, 3.4, 2, 2), hide: site(32, 0, 12, 8, 5), npc: site(-4, 0, 30, 2, 2), s0: site(-14, 0, 0, 1, 1), s1: site(15, 0, -6, 1, 1)
+    a: site(-26, 0, 17, 14, 14), b: site(31, 8, 13, 14, 12), c: site(21, 18, -26, 16, 12), top: site(-31, 26, -38, 8, 8),
+    lm: site(0, 3, 3.6, 2, 2), hide: site(32, 0, 12, 8, 5), npc: site(-4, 0, 30, 2, 2), s0: site(-14, 0, 0, 1, 1), s1: site(15, 0, -4, 1, 1)
   };
   const map = {
-    id: 'river_wheels', name: 'The Thousand Wheels', line: 'Half of them go forwards. Half go back.', cast: 'kitchen', arriveName: 'The turning waterwheel', homeHint: 'Step between the paddles',
-    theme: { sky: ['#4a7ac8', '#ffdca8'], fog: [52, 165], sun: '#fff0c0', light: [.76, .72, .62], air: ['#ffffff', '#f4ecd8'], abyss: { type: 'water', colors: ['#1c5668', '#2a8290', '#e0fff4'] } },
-    floorY: -12,
+    id: 'river_wheels', name: 'The Thousand Wheels', line: 'Half of them go forwards. Half go back.', cast: 'kitchen', feel: 'wacky', arriveName: 'The turning waterwheel', homeHint: 'Step between the paddles',
+    theme: { sky: ['#4a7ac8', '#ffdca8'], fog: [56, 172], sun: '#fff0c0', light: [.8, .76, .66], air: ['#ffffff', '#f4ecd8'], abyss: { type: 'water', colors: ['#1c5668', '#2a8290', '#e0fff4'] } },
+    floorY: -14,
     palette: { top: '#c4a27c', side: '#8a6a50', under: '#54402f', trim: '#f0dcae', pattern: 'wood' },
     skins: {
-      lane: { top: '#c8a070', side: '#8a6440', under: '#54402f', trim: '#f0dcae', pattern: 'sand' },
+      meadow: { top: '#80b04a', side: '#a87858', under: '#54402f', trim: '#b8e068', pattern: 'leaf' },
+      cliff: { top: '#a89078', side: '#8a7468', under: '#54402f', trim: '#d8c8a0', pattern: 'stone' },
+      bank: { top: '#6a9c48', side: '#8a6a78', under: '#4a3440', trim: '#a8d060', pattern: 'leaf' },
+      terrace: { top: '#c8a472', side: '#b86648', under: '#6a3428', trim: '#f0dcae', pattern: 'sand' },
+      mill: { top: '#d4b484', side: '#a85a42', under: '#5e3024', trim: '#fff0c0', pattern: 'sand' },
+      turret: { top: '#b4a890', side: '#77708a', under: '#443e56', trim: '#ffd66a', pattern: 'brick' },
+      crust: { top: '#d8943a', side: '#a86024', under: '#6a3a14', trim: '#ffe0a0', pattern: 'sand' },
+      path: { top: '#d0ac74', side: '#8a6440', under: '#54402f', trim: '#f0dcae', pattern: 'sand' },
+      bed: { top: '#2a5a60', side: '#4c5a62', under: '#2e424c', trim: '#7ac8c8', pattern: 'stone' },
+      cellar: { top: '#9a8468', side: '#6a5248', under: '#34282a', trim: '#f4ecd8', pattern: 'brick' },
       sluice: { top: '#a8845c', side: '#6a4c34', under: '#3e2c20', trim: '#e8d0a0', pattern: 'wood' },
-      wet: { top: '#6e9694', side: '#4c6a74', under: '#2e424c', trim: '#d8d8b8', pattern: 'stone' },
-      plank: { top: '#c8945c', side: '#8a4c34', under: '#502a20', trim: '#ffe0a0', pattern: 'wood' },
+      pin: { top: '#e0b070', side: '#b87a40', under: '#7a4a24', trim: '#fff0d0', pattern: 'wood' },
       loft: { top: '#e0bc84', side: '#a8543c', under: '#5e3024', trim: '#fff0c0', pattern: 'wood' },
-      chute: { top: '#e8cc88', side: '#b87a3a', under: '#6a4420', trim: '#fff6d0', pattern: 'wood' },
-      millstone: { top: '#cfc4ae', side: '#8a8078', under: '#56504c', trim: '#f4ecd8', pattern: 'stone' },
       paddle: { top: '#d8883a', side: '#8a4a24', under: '#502a14', trim: '#fff0c0', pattern: 'wood' },
       paddle2: { top: '#4aa0a8', side: '#2a6470', under: '#163a44', trim: '#e0fff4', pattern: 'wood' },
-      screw: { top: '#c8c0b0', side: '#7a5a4a', under: '#4a342a', trim: '#ffd66a', pattern: 'metal' },
-      cellar: { top: '#8a7a68', side: '#5a4a42', under: '#34282a', trim: '#f4ecd8', pattern: 'brick', wall: '#7a6458' },
       pantry: { top: '#d8b078', side: '#8a5a40', under: '#503424', trim: '#ffe0b0', pattern: 'wood', wall: '#a86a48' },
       bread: { top: '#e8b05a', side: '#b86a24', under: '#7a4014', trim: '#fff0c0', pattern: 'sand' }
     },
+    land: {
+      cell: 1, box: [-44, -44, 44, 44], base: -10, y: -4, seed: 19, skin: 'bed', rock: 'cliff',
+      ops: [
+        // the valley walls, ragged, at the west and north
+        { op: 'raise', shape: { line: [[-45, -2], [-45, -44]], w: 8, rough: .7 }, y: 32 },
+        { op: 'raise', shape: { line: [[-20, -45], [26, -45]], w: 5, rough: .6 }, y: 30 },
+        { op: 'raise', shape: { poly: [[-18, -46], [-9, -46], [-10, -34], [-18, -40]] }, y: 31 },
+        // the two banks of the race (the bed between them is deep water), and the millstone island in its moat
+        { op: 'paint', shape: { rect: [0, 0, 92, 92] }, walk: false },
+        { op: 'raise', shape: { poly: [[-45, -45], [-11, -45], [-11, -27], [-3, -13], [-6, -9], [-10.3, -2], [-10.3, 6], [-6, 11], [6, 23], [8, 45], [-45, 45]], rough: .25 }, y: 0 },
+        { op: 'raise', shape: { poly: [[-1, -45], [45, -45], [45, 45], [18, 45], [16, 22], [6, 11], [10.4, 4], [10.4, -2], [7, -8], [8, -13], [-1, -27]], rough: .25 }, y: 0 },
+        { op: 'raise', shape: { at: [0, 1.6], r: 5.2 }, y: 3 },
+        { op: 'paint', shape: { at: [0, 1.6], r: 5.5 }, skin: 'turret' },
+        { op: 'paint', shape: { poly: [[-45, -45], [-9, -45], [-9, -12], [-10.6, -2], [-10.6, 6], [-6, 12], [5, 24], [7, 45], [-45, 45]] }, skin: 'meadow' },
+        { op: 'paint', shape: { poly: [[-1, -45], [45, -45], [45, 45], [18, 45], [17, 22], [7, 11], [11, 4], [11, -2], [8, -8], [9, -13], [0, -27]] }, skin: 'meadow' },
+        // the loaf that would not stop rising
+        { op: 'raise', shape: { at: [-15, 37], r: 1.5 }, y: 4, edge: 'slope', run: 8 },
+        { op: 'paint', shape: { at: [-15, 37], r: 6.6 }, skin: 'crust' },
+        // the west hill, the grinders' terrace, the mill cliff, the turret crag and the bread shelf
+        { op: 'raise', shape: { rect: [-41, -5, 4, 7] }, y: 30 },
+        { op: 'raise', shape: { poly: [[-42, -8], [-13, -8], [-9.5, -14], [-8.5, -26], [-10, -34], [-42, -34]] }, y: 8 },
+        { op: 'paint', shape: { rect: [-27, -21, 32, 28] }, skin: 'bank' },
+        { op: 'raise', shape: { poly: [[16, -6], [44, -6], [44, 2], [40, 2], [40, 24], [16, 24]] }, y: 8 },
+        { op: 'paint', shape: { rect: [30, 9, 30, 32] }, skin: 'terrace' },
+        { op: 'raise', shape: { poly: [[8, -17], [45, -17], [45, -40], [8, -40]] }, y: 18 },
+        { op: 'paint', shape: { rect: [26, -29, 36, 24] }, skin: 'mill' },
+        { op: 'raise', shape: { rect: [-31, -39, 20, 12] }, y: 26 },
+        { op: 'raise', shape: { rect: [-41.5, -36, 2, 5] }, y: 26 },                 // closes the slot between the turret and the west wall
+        { op: 'raise', shape: { rect: [37.5, -39, 15, 10] }, y: 26 },
+        { op: 'paint', shape: { rect: [-31, -39, 20, 12] }, skin: 'turret' }, { op: 'paint', shape: { rect: [37.5, -39, 15, 10] }, skin: 'turret' },
+        { op: 'raise', shape: { at: [1.8, -10.6], r: 3.2 }, y: 8 },                    // the stack in the race
+        { op: 'raise', shape: { at: [-6, -22], r: 2.9 }, y: 22 },                    // the needle
+        { op: 'paint', shape: { at: [1.8, -10.6], r: 3.6 }, skin: 'turret' }, { op: 'paint', shape: { at: [-6, -22], r: 3.3 }, skin: 'turret' },
+        // the gate cutting: the only way up to the mill, a slot through a buttress of brick
+        { op: 'raise', shape: { poly: [[-22, -46], [-7, -46], [-8, -31], [-18, -32.5], [-22, -34]] }, y: 13 },
+        { op: 'raise', shape: { rect: [38.75, -11.5, 12.5, 11] }, y: 23 },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.cutting },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.hill },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.road },
+        // the flour cellar, tunnelled under the grinders' terrace from the east alley
+        { op: 'cave', shape: { rect: [31.5, 12, 11, 8] }, y: 0, h: 5, skin: 'cellar' },
+        { op: 'cave', pts: [[44, 0, 12], [36, 0, 12]], w: 4.5, h: 4.4, skin: 'cellar' }
+      ]
+    },
     flags: ['sluice', 'pantry'],
-    switches: [{ flag: 'sluice', k: 'lever', at: [37, 8, 3.4], mode: 'toggle' }, { flag: 'pantry', k: 'plate', at: [-31, 0, 29], mode: 'hold' }],
+    volumes: [{ k: 'water', id: 'race', x: 1, z: 0, w: 34, d: 92, bed: -6, levels: [WATER], deep: 'swim' }],
+    switches: [{ flag: 'sluice', k: 'lever', at: [36, 8, 6.5], mode: 'toggle' }, { flag: 'sluice', k: 'lever', at: [-24, 0, -1], mode: 'toggle' }, { flag: 'pantry', k: 'plate', at: [-31, 0, 29], mode: 'hold' }],
+    lights: [{ at: [31, 3.6, 12], r: 9 }],
     start: [0, 0, 32], exit: [35, 26, -38],
-    checkpoints: [[0, 0, 32], [-26, 0, 17], [28, 8, 13], [21, 18, -24], [-30, 26, -37], [35, 26, -38], [0, 4, 3.4], [32, 0, 12]],
+    checkpoints: [[0, 0, 32], [-26, 0, 17], [31, 8, 13], [21, 18, -26], [-31, 26, -38], [35, 26, -38], [0, 3, 3.6], [32, 0, 12]],
     sites, graph: 'a+b > c > top',
-    gates: [{ id: 'g1', x: 18, y: 8, z: -.6, w: 3, yaw: PI, needs: ['a', 'b'], any: true }, { id: 'g2', x: -19.6, y: 24.8, z: -28.6, w: 3, yaw: -1.96, needs: ['c'] }],
-    zones: [{ x: 0, y: 0, z: 32, r: 5, yaw: .28, pitch: .34, dist: 6 }, { x: 0, y: 4, z: -1, r: 6, yaw: 0, pitch: .42, dist: 10 }, { x: -22, y: 8, z: -11, r: 4, yaw: .35, pitch: .4, dist: 10 }, { x: 33, y: 8, z: -1, r: 4, yaw: -.35, pitch: .4, dist: 10 }],
-    secrets: [[-38.6, 0, 24], [38, 0, 14], [-25, 26, -42]],
-    chests: [[-38.6, 0, 22], [38.4, 0, 10], [-24, 26, -42], [40, 26, -42]],
+    gates: [{ id: 'g1', x: 37.7, y: 9.7, z: -6.8, w: 5, yaw: 2.96, needs: ['a', 'b'], any: true }, { id: 'g2', x: 2.4, y: 20.2, z: -20.5, w: 3, yaw: -1.81, needs: ['c'] }],
+    zones: [{ x: 0, y: 0, z: 32, r: 5, yaw: .28, pitch: .36, dist: 8 }, { x: 0, y: 3, z: 2, r: 6, yaw: 0, pitch: .46, dist: 10 }, { x: -21, y: 0, z: -4, r: 5, yaw: .3, pitch: .4, dist: 11 }, { x: 22, y: 0, z: 27, r: 5, yaw: -.3, pitch: .4, dist: 11 }],
+    secrets: [[-38.6, 0, 24], [28, 0, 14.5], [-25, 26, -42], [-15, 4, 37]],
+    chests: [[-38.6, 0, 22], [28.4, 0, 9.6], [-24, 26, -42], [40.5, 26, -42]],
+    nooks: [[-38.6, 0, 24], [28, 0, 14.5], [-25, 26, -42], [-15, 4, 37], [22, 0, -11], [-6, 22, -21.8], [1.8, 8, -10.6]],
     props: ['flour sack', 'rolling millstone', 'bread paddle', 'mill cottage', 'proving basket', 'grain silo'],
     mechanic: { id: 'wheel_ride', family: 'turning ride' },
-    find: { id: 'loafprints', name: 'The Floury Ghost', at: [-6, 0, 28], r: 2, v: 'TRACK', p: { trail: [{ x: -12, y: 0, z: 28 }, { x: -20, y: 0, z: 30 }, { x: -28, y: 0, z: 30 }, { x: -30, y: 0, z: 35 }] } },
+    find: { id: 'loafprints', name: 'The Floury Ghost', at: [-6, 0, 28], r: 2, v: 'TRACK', p: { trail: [{ x: -12, y: 0, z: 27 }, { x: -20, y: 0, z: 30 }, { x: -27, y: 0, z: 30 }, { x: -30, y: 0, z: 35 }] } },
     walkFlags: ['pantry'], walkSpots: {},
-    tour: [[-12, 0, 20], '@a', [-13, 0, 2], 'W-M', [0, 4, 3.6], 'M-E', [16, 0, -5.4], [28, 0, -14], 'ramp2', [24.6, 8, 5], '@b', 'B-screw', 'screw', 'screw-C', '@c', 'C-T', 'C-T2', '@top', 'tower-T:back', 'tower:back', 'H-pool:back']
+    tour: [[-12, 0, 20], '@a', [-13, 0, 2], 'W-M', [0, 3, 3.6], 'M-E', [28, 0, 30], 'road', '@b', [28, 8, 0], 'cutting', '@c', 'C-T', 'C-T2', '@top']
   };
   finish(map, P, [0, 0, 38.4], [35, 26, -41.6]);
 
   map.art = artOf(map, P, (art, K) => {
-    const R = art.R, wood = '#8a5a34', dark = '#5a3a24', iron = '#4a4658', foam = '#e8fff8';
-    drawLand(art, T, {
-      ground: { top: ['#7aaa48', '#86b450'], side: ['#a87858', '#946650', '#b88a62'], lip: '#a8d060' },
-      meadow: { top: ['#7aaa48', '#86b450'], side: ['#a87858', '#946650', '#b88a62'], lip: '#a8d060', kind: 'leaf', fleck: [.2, '#fff6c8', '#ffd23d', '#ffffff'] },
-      bank: { top: ['#6a9c48', '#72a650'], side: ['#8a6a78', '#765a6a', '#9a7a84'], lip: '#a8d060', kind: 'leaf', fleck: [.14, '#fff6c8', '#ff9a7a'] },
-      terrace: { top: ['#c4a070', '#b89466'], side: ['#b86648', '#a85a42', '#c87a52'], lip: '#f0dcae', kind: 'sand', rock: 'brick', fleck: [.12, '#fff6e0', '#a87850'] },
-      mill: { top: ['#d0b080', '#c4a274'], side: ['#a85a42', '#94503c', '#b86648'], lip: '#fff0c0', kind: 'sand', rock: 'brick', fleck: [.14, '#fffaf0', '#fffaf0'] },
-      turret: { top: ['#b4a890', '#a09480'], side: ['#77708a', '#67607a', '#87809a'], lip: '#ffd66a', fleck: [.25, '#8a8070', '#cfc4ae'] },
-      cliff: { top: ['#5a9a46', '#64a24c'], side: ['#8a7468', '#7a645c', '#968074'], lip: '#8ac060', kind: 'leaf' }
-    });
-    // the race in the gorge: every cut cell has water at the bottom, streaked with foam
-    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) if (T.H[j * GN + i] === null) {
-      const x = G0 + i * CELL + 1, z = G0 + j * CELL + 1;
-      art.box(x, -5.4, z, CELL, .4, CELL, hash(i, j) < .3 ? '#2a8290' : '#22707e');
-      if (hash(i, j, 4) > .6) art.glow(x + hash(j, i) - .5, -5.16, z, .18, .06, .7 + hash(i, j, 7), hash(i, j, 8) > .5 ? foam : '#8ad8e8');
+    const R = art.R, wood = '#8a5a34', dark = '#5a3a24', iron = '#4a4658', foam = '#e8fff8', flour = '#f4ecd8';
+    const ground = (x, z) => { const y = art.ground(x, z); return Number.isFinite(y) ? y : -40; };
+    // foam where the race meets its banks, and lily-white streaks down the middle
+    for (let x = -16.5; x <= 18.5; x += 1) for (let z = -43.5; z <= 43.5; z += 1) {
+      if (ground(x, z) > WATER - 1) continue;
+      if (hash(x, z, 4) > .93) art.glow(x, WATER + .02, z, .14, .04, .8 + hash(x, z, 5), hash(z, x) > .5 ? foam : '#8ad8e8');
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (hash(x, z, 3) > .4 && ground(x + dx, z + dz) > WATER) { art.box(x + dx * .3, WATER + .03, z + dz * .3, dx ? .3 : .7, .07, dz ? .3 : .7, foam, 'snow'); break; }
     }
-    for (const [a, b, w] of ramps) { packRamp(art, a, b, w, base, ['#a87858', '#946650']); K.edge([a, b], w / 2 + .1, 3, (x, y, z) => { K.box(x, y + .4, z, .18, 1, .18, dark, 'wood'); }); }
-    // the two working wheels: a still inner ring, spokes to the hub, a flume feeding each
+    // the two working wheels: rim, spokes, hub and a flume feeding each
     const ringAt = (cx, cy, z, r, col) => {
-      for (let i = 0; i < 40; i++) { const t = i / 40 * TAU; art.box(cx + Math.sin(t) * r, cy - Math.cos(t) * r, z, TAU * r / 40 + .1, .5, .5, col, 'wood', 0, 0, t); art.box(cx + Math.sin(t) * (r - 1), cy - Math.cos(t) * (r - 1), z, TAU * r / 40, .2, .26, iron, 'metal', 0, 0, t); }
-      for (let i = 0; i < 8; i++) { const t = i * PI / 8; art.box(cx, cy, z - .02 * (i % 2), .32, r * 2, .26, dark, 'wood', 0, 0, t); }
-      art.box(cx, cy, z + .1, 1.7, 1.7, .8, iron, 'metal', 0, 0, PI / 4); art.box(cx, cy, z - .8, .7, .7, 1.8, '#8a8a98', 'metal');
+      for (let i = 0; i < 28; i++) { const t = i / 28 * TAU; art.box(cx + Math.sin(t) * r, cy - Math.cos(t) * r, z, TAU * r / 28 + .1, .4, .4, col, 'wood', 0, 0, t); }
+      for (let i = 0; i < 8; i++) { const t = i * PI / 8; art.box(cx, cy, z - .02 * (i % 2), .26, r * 2, .22, dark, 'wood', 0, 0, t); }
+      art.box(cx, cy, z + .1, 1.2, 1.2, .6, iron, 'metal', 0, 0, PI / 4);
     };
-    ringAt(-22, 17, -10.2 + .5, 7.4, wood); ringAt(34.4, 17, -7.4, 7.4, '#3a6a72');
-    const flume = (from, to) => { K.beam(from, to, 1.1, wood, 'wood'); K.beam([from[0], from[1] + .6, from[2]], [to[0], to[1] + .6, to[2]], .6, '#8ad8e8', 'plain'); };
-    flume([-40, 28, -10], [-27, 25, -10]); flume([43, 30, -8], [38, 25, -7]);
-    // THE LANDMARK: the wheel wall. Five wheels turning on a white fall at the head of the gorge
-    for (let x = -44; x <= 44; x += 3.4) { const h = 30 + Math.sin(x * .17) * 6 + hash(x) * 4; art.far(x, h / 2 - 9, -54 - hash(x, 2) * 2, 3.6, h, 4, x % 6.8 ? '#8a7268' : '#7a645c', 'stone'); art.far(x, h - 8.4, -54, 3.8, 1.2, 5, '#6a9a4a', 'leaf'); }
-    for (let x = -24; x <= 10; x += 1.3) {
-      const w = .5 + hash(x, 1) * .8, z = -51.6 + hash(x, 2) * .9;
-      for (let y = -6 + hash(x, 3) * 2, i = 0; y < 20 + hash(x, 4) * 4; i++) { const h = 1.6 + hash(x, i) * 5; art.far(x + Math.sin(i * 1.9 + x) * .18, y + h / 2, z + (i % 2) * .1, w * (.6 + hash(i, x) * .5), h, .2, ['#f4fffc', '#d4f4f4', '#a8e0ec'][(i + Math.round(x + 40)) % 3], 'snow'); y += h + (hash(i, x, 2) > .8 ? .8 : -.2); }
+    ringAt(-21, 4, -7.75, 5, wood); ringAt(22, 4, 24.2, 5, '#3a6a72');
+    const flume = (from, to) => { K.beam(from, to, .9, wood, 'wood'); K.beam([from[0], from[1] + .5, from[2]], [to[0], to[1] + .5, to[2]], .5, '#8ad8e8', 'plain'); };
+    flume([-14.5, 11, -7.8], [-19, 9.6, -7.8]); flume([15, 11, 24.4], [20, 9.6, 24.4]);
+    // THE LANDMARK: the wheel wall, five wheels turning on a white fall at the head of the valley
+    for (let x = -44; x <= 44; x += 3.4) { const h = 34 + Math.sin(x * .17) * 6 + hash(x) * 4; art.far(x, h / 2 - 9, -52 - hash(x, 2) * 2, 3.6, h, 4, x % 6.8 ? '#8a7268' : '#7a645c', 'stone'); art.far(x, h - 8.4, -52, 3.8, 1.2, 5, '#6a9a4a', 'leaf'); }
+    for (let x = -22; x <= 10; x += 1.3) {
+      const w = .5 + hash(x, 1) * .8, z = -49.6 + hash(x, 2) * .9;
+      for (let y = -6 + hash(x, 3) * 2, i = 0; y < 26 + hash(x, 4) * 4; i++) { const h = 1.6 + hash(x, i) * 5; art.far(x + Math.sin(i * 1.9 + x) * .18, y + h / 2, z + (i % 2) * .1, w * (.6 + hash(i, x) * .5), h, .2, ['#f4fffc', '#d4f4f4', '#a8e0ec'][(i + Math.round(x + 40)) % 3], 'snow'); y += h + (hash(i, x, 2) > .8 ? .8 : -.2); }
     }
-    const wall = [[-30, 22, 5.6, .34], [-17, 33, 5, -.46], [-4, 22, 7.6, .28], [9, 32, 5.6, -.4], [22, 25, 5, .52]];
-    const turning = wall.map(([x, y, r, v], k) => ({ v, g: art.group(x, y, -49 + (k % 2) * .5, b => {
+    const wall = [[-28, 30, 5.6, .34], [-15, 40, 5, -.46], [-2, 30, 7.4, .28], [11, 40, 5.6, -.4], [24, 33, 5, .52]];
+    const turning = wall.map(([x, y, r, v], k) => ({ v, g: art.group(x, y, -46.6 + (k % 2) * .5, b => {
       const c = ['#a86a3a', '#8a4a2a', '#c08448'][k % 3];
       for (let i = 0; i < 24; i++) { const t = i / 24 * TAU; b.box(Math.sin(t) * r, Math.cos(t) * r, 0, TAU * r / 24 + .1, .8, .8, c, 'wood', 0, 0, -t); if (i % 2 === 0) b.box(Math.sin(t) * (r + .9), Math.cos(t) * (r + .9), 0, .4, 1.4, 1.3, dark, 'wood', 0, 0, -t); }
       for (let i = 0; i < 4; i++) b.box(0, 0, .02 * i, .5, r * 2, .4, c, 'wood', 0, 0, i * PI / 4);
       b.box(0, 0, .3, 1.6, 1.6, .5, iron, 'metal', 0, 0, PI / 4);
     }) }));
     art.anim((dt, t) => { for (const w of turning) w.g.rotation.z = t * w.v; });
-    // small wheels dipping in the gorge
-    const dips = [[-8, 4], [8, 18], [1, -18]].map(([x, z], k) => art.group(x, -4.4, z, b => { for (let i = 0; i < 16; i++) { const t = i / 16 * TAU; b.box(0, Math.cos(t) * 2.6, Math.sin(t) * 2.6, 1.6, .3, 1.1, dark, 'wood', t, 0, 0); } for (let i = 0; i < 4; i++) b.box(0, 0, 0, .3, 5.2, .3, wood, 'wood', i * PI / 4, 0, 0); b.box(0, 0, 0, 2.6, .5, .5, iron, 'metal'); }));
-    art.anim((dt, t) => dips.forEach((g, k) => { g.rotation.x = t * (k % 2 ? -.7 : .9); }));
-    // the mill pool tower and the piers under the island
-    K.drum(-8, base, -37, 25.4, 2.4, ['#d8c8a8', '#c4b090'], 'stone', 2.4); K.drum(-8, 25.4, -37, 26, 3, '#a8483a', 'roof');
-    for (const [y, r] of [[26, 2.4], [27.6, 1.7], [29.2, 1], [30.4, .4]]) K.drum(-8, y + 3.6, -37, y + 5.2, r, '#a8483a', 'roof');
-    K.crag(0, -1, 9, 9, 2.9, base, ['#8a7e74', '#7a6e68', '#968a7c'], 'brick', { round: true, taper: -.1, step: 2.6 });
+    // water that has made up its mind to go the other way
+    for (const [x, z] of [[-5.5, -40], [13, 40], [-1.5, -5]]) art.sparkle(x, 4, z, 2.4, [foam, '#8ad8e8'], 22, -3);
+    // the giant rolling pin under the crossing, and its two handles
+    for (let i = 0; i < 24; i++) { const t = i / 24 * TAU; art.box(12.5, -1.5 + Math.sin(t) * 1.3, 30 + Math.cos(t) * 2.2, 13, .5, .6, i % 2 ? '#e0b070' : '#d09c5c', 'wood', t, 0, 0); }
+    for (const x of [3.6, 21.4]) { art.box(x, -1.5, 30, 1.2, 1.6, 2.4, '#c8883a', 'wood'); art.box(x + (x < 10 ? -1.2 : 1.2), -1.5, 30, 1.6, .8, 1, '#8a4a24', 'wood'); }
+    // the loaf: slashed crust, a pat of butter big enough to sit on the summit, steam
+    for (let k = -1; k <= 1; k++) for (let u = -3.4; u <= 3.4; u += .7) { const x = -15 + u * .55 + k * 2.6, z = 37 + u * .75 - k * .6; K.glow(x, ground(x, z) + .06, z, .7, .1, .34, '#ffe0a0', .9); }
+    art.box(-17.5, ground(-17.5, 35) + .5, 35, 1.8, .9, 1.4, '#ffe86a', 'plain', 0, .4, .14); art.smoke(-15, 4.6, 37, ['#fff6e0', '#f4ecd8'], 3);
+    // houses adrift on flour-sack balloons, turning slowly overhead
+    const adrift = [[-26, 34, 20, '#a8483a'], [24, 38, -2, '#3a6a72'], [-8, 44, -16, '#e8a83a'], [36, 30, 34, '#8a3a4a']].map(([x, y, z, c], k) => art.group(x, y, z, (b, l) => {
+      b.box(0, 0, 0, 3, 2.2, 2.6, '#d8c8a8', 'stone'); b.box(0, -1.3, 0, 3.4, .5, 3, '#7a6a5a', 'stone');
+      for (let i = 0; i < 4; i++) b.box(0, 1.3 + i * .45, 0, 3.4 - i * .8, .46, 3, c, 'roof');
+      l.box(.7, 0, 1.33, .7, .8, .05, '#ffd66a'); l.box(-.8, 0, 1.33, .6, .7, .05, '#ffd66a');
+      b.box(0, 4.6, 0, .08, 3, .08, dark, 'wood');
+      for (const [dx, dy, dz, s] of [[0, 8, 0, 3.2], [-1.6, 7, .6, 2.2], [1.7, 6.8, -.5, 2.4], [.2, 9.8, .3, 2]]) { b.box(dx, dy, dz, s, s * .9, s, flour, 'cloth', 0, dx, 0); b.box(dx, dy + s * .55, dz, s * .3, s * .3, s * .3, '#c8a878', 'cloth'); }
+      for (let i = 0; i < 3; i++) b.box(.2 * i - .2, -2.4 - i * .8, 0, .5, .5, .5, dark, 'wood', 0, i, 0);
+    }));
+    art.anim((dt, t) => adrift.forEach((g, i) => { g.position.y = [34, 38, 44, 30][i] + Math.sin(t * .5 + i * 2) * 1.6; g.rotation.y = t * (i % 2 ? -.12 : .1) + i; }));
+    // a whisk, a spoon and two eggs that somebody's giant left on the valley rim
+    for (let i = 0; i < 6; i++) { const t = i / 6 * PI; for (let k = 0; k <= 10; k++) { const u = k / 10 * PI; art.far(-54 + Math.sin(u) * Math.cos(t) * 5, 30 - Math.cos(u) * 8, -6 + Math.sin(u) * Math.sin(t) * 5, .5, 2.4, .5, '#c8ccd8', 'metal'); } }
+    art.far(-54, 45, -6, 1.6, 16, 1.6, '#c89a5a', 'wood');
+    art.far(54, 24, 18, 1.8, 30, 1.8, '#c89a5a', 'wood', .2, 0, .2); art.far(51, 9, 15, 6, 8, 3, '#d8b070', 'wood', .2, 0, .2);
+    for (const [x, z] of [[-52, 30], [-50, 40]]) for (const [y, w] of [[1, 6], [5, 7], [9, 5.4], [12, 3]]) art.far(x, y, z, w, 4.2, w, '#fff6e0', 'plain', 0, x, 0);
     // grain silos along the mill cliff
-    for (const [x, z, h] of [[38.4, -23, 7], [38.4, -18, 5], [10.4, -30, 6]]) { K.box(x, 18 + h / 2, z, 2.6, h, 2.6, '#e8d8b0', 'wood'); K.box(x, 18 + h + .4, z, 3, .8, 3, '#a8543c', 'roof'); K.box(x, 18 + h + 1.2, z, 1.8, .8, 1.8, '#a8543c', 'roof'); }
-    // floors: the millstone's grooves, the sunburst at the mill, furrows in the meadow, floury footprints
-        K.paintRing(0, 4, -1, 5.6, '#8a8078', 36, .3, .03); K.paintRing(0, 4, -1, 3.8, '#9a9084', 28, .22, .034);
-    K.paintRing(21, 18, -24, 5.4, '#a86a44', 30, .3, .02); for (let i = 0; i < 8; i++) K.decal(21 + Math.sin(i * PI / 4) * 2.7, 18, -24 + Math.cos(i * PI / 4) * 2.7, .24, 5.4, '#a86a44', i * PI / 4, .022 + i * .001);
-    K.paintRing(-26, 0, 17, 5.6, '#f0dcae', 32, .26, .02); K.paintRing(28, 8, 13, 4.8, '#8a5a34', 28, .24, .02);
-    for (const [x, z] of [[-10, 28], [-14, 28.6], [-18, 29.6], [-23, 30.4], [-27, 30]]) for (const e of [-.18, .18]) K.decal(x + e, 0, z + e * 2, .2, .34, '#fffaf0', .5, .045);
-    K.paintRing(-30, 26, -37, 3.2, '#ffd66a', 22, .26, .03); for (let i = 0; i < 8; i++) K.decal(-30 + Math.sin(i * PI / 4) * 1.7, 26, -37 + Math.cos(i * PI / 4) * 1.7, .3, 3, i % 2 ? '#c8483a' : '#3a8a92', i * PI / 4, .034 + i * .001);
-    K.paintRing(35, 26, -38, 3, '#e8a83a', 20, .26, .03);
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 4; j++) K.decal(25 + i * 2, 8, 9 + j * 2, 2, 2, tone(hash(i, j) < .5 ? '#c4a070' : '#b89466', .96 + hash(j, i) * .08), 0, .012, 'sand');
-    K.paintRing(32, 8, 12, 2.6, '#8a5a34', 18, .22, .02);
-    // the road from the landing stage
-    for (let i = 0; i < 30; i++) K.decal(-.5 - i * .8 + hash(i) * .5, 0, 31 - i * .5, 1.4, 1.1, '#c8a070', .5, .016 + (i % 3) * .002);
+    for (const [x, z, h] of [[40.5, -30, 7], [40.5, -25, 5], [16, -38.6, 5]]) { K.box(x, 18 + h / 2, z, 2.4, h, 2.4, '#e8d8b0', 'wood'); K.box(x, 18 + h + .4, z, 2.8, .8, 2.8, '#a8543c', 'roof'); K.box(x, 18 + h + 1.2, z, 1.6, .8, 1.6, '#a8543c', 'roof'); }
+    // floors: the millstone's grooves, the sunburst at the mill, furrows, floury footprints
+    K.paintRing(0, 3, 1.6, 4.4, '#9a9084', 30, .24, .03);
+    K.paintRing(21, 18, -26, 5.4, '#a86a44', 30, .3, .02); for (let i = 0; i < 8; i++) K.decal(21 + Math.sin(i * PI / 4) * 2.7, 18, -26 + Math.cos(i * PI / 4) * 2.7, .24, 5.4, '#a86a44', i * PI / 4, .022 + i * .001);
+    K.paintRing(-26, 0, 17, 5.6, '#fff6d8', 32, .26, .02); K.paintRing(31, 8, 13, 4.8, '#8a5a34', 28, .24, .02);
+    for (let i = -5; i <= 5; i += 2) K.decal(-26 + i, 0, 17, .4, 10, '#8a6a40', 0, .012);
+    for (let i = 0; i < 60; i++) { const x = -33 + hash(i, 1) * 14, z = 10 + hash(i, 2) * 14; art.box(x, .2, z, .1, .4, .1, '#d8c050', 'leaf'); art.box(x, .46, z, .18, .2, .18, '#f0d860', 'leaf', 0, i, 0); }
+    for (let i = 0; i < 50; i++) { const q = map.sites[i % 2 ? 'b' : 'c'], x = q.x + (hash(i, 11) - .5) * (q.w + 4), z = q.z + (hash(i, 12) - .5) * (q.d + 4); if (Math.abs(ground(x, z) - q.y) < .1) K.decal(x, q.y, z, .3 + hash(i, 13) * .9, .3 + hash(i, 14) * .5, flour, hash(i, 15) * 3, .014 + (i % 3) * .002); }
+    for (const [x, y, z, r_] of [[35, 8, 19, 2.2], [21.5, 8, 6, 1.6], [14, 18, -36, 2], [30, 18, -22, 1.5]]) { K.paintRing(x, y, z, r_, '#6a4a30', 16, .4, .02); for (let i = 0; i < 10; i++) { const t = i / 10 * TAU; K.decal(x + Math.sin(t) * (r_ + .34), y, z + Math.cos(t) * (r_ + .34), .34, .4, '#6a4a30', t, .022); } K.decal(x, y, z, .7, .7, '#4a4658', PI / 4, .03); }
+    for (let i = 0; i < 90; i++) { const q = map.sites[i % 2 ? 'b' : 'c'], x = q.x + (hash(i, 21) - .5) * (q.w + 6), z = q.z + (hash(i, 22) - .5) * (q.d + 6); if (Math.abs(ground(x, z) - q.y) < .1) art.box(x, q.y + .05, z, .12 + hash(i, 23) * .14, .1, .12, i % 3 ? '#e8c860' : '#c89a40', 'plain', 0, i, 0); }
+    for (const [x, z] of [[-10, 28], [-14, 28.4], [-18, 29.6], [-23, 30.4], [-27, 30]]) for (const e of [-.18, .18]) K.decal(x + e, 0, z + e * 2, .2, .34, '#fffaf0', .5, .045);
+    K.paintRing(-31, 26, -38, 3.2, '#ffd66a', 22, .26, .03); K.paintRing(35, 26, -38, 3, '#e8a83a', 20, .26, .03);
     // chimney smoke and lanterns
-    for (const [x, y, z] of [[-34, 3.8, -2.4], [28.6, 21.8, -34.4], [-4.8, 3.8, 38.6]]) art.smoke(x, y + 1.6, z, ['#f4ecd8', '#d8d0c8'], 3);
-    for (const [x, y, z] of [[-6.6, 0, 33], [6.2, 0, 27], [-12, 0, 6], [15, 0, 2], [9.4, 18, -18], [-16, 8, -18], [23, 0, 27]]) { art.box(x, y + 1.3, z, .18, 2.8, .18, dark, 'wood'); art.glow(x, y + 2.9, z, .44, .54, .44, '#ffd27a'); art.box(x, y + 3.3, z, .66, .2, .66, dark, 'wood'); }
-    // the cellar: lanterns and hanging hams along the dark way through
-    for (let i = 0; i < 5; i++) { const x = 26 + i * 3; art.glow(x, 3.6, 8.7, .3, .4, .2, '#ffd27a'); art.box(x + 1.4, 5.4, 15, .5, 1, .4, '#a85a42', 'cloth'); }
-    // the gates: a ring of paddles you step through
+    for (const [x, y, z] of [[-33.9, 5.6, -2.3], [12, 23.6, -38], [-4.8, 5.6, 39.6]]) art.smoke(x, y, z, ['#f4ecd8', '#d8d0c8'], 3);
+    for (const [x, z] of [[-6.6, 33], [6, 24], [-12, 7], [17, -9.5], [23, 34], [-14, -12], [31, -5], [30, -22]]) { const y = ground(x, z); art.box(x, y + 1.3, z, .18, 2.8, .18, dark, 'wood'); art.glow(x, y + 2.9, z, .44, .54, .44, '#ffd27a'); art.box(x, y + 3.3, z, .66, .2, .66, dark, 'wood'); }
+    // the cellar: lanterns and hanging hams in the dark, sacks to the roof
+    for (let i = 0; i < 5; i++) { const x = 27.5 + i * 2.2; art.glow(x, 3.6, 8.3, .3, .4, .2, '#ffd27a'); art.box(x + 1, 4.1, 15.6, .5, 1, .4, '#a85a42', 'cloth'); art.box(x, 4.8, 15.6, .08, .5, .08, dark, 'wood'); }
+    for (let i = 0; i < 7; i++) art.box(26.6 + (i % 2) * .5, .4 + (i > 3 ? .7 : 0), 9.4 + (i % 4) * 1.5, .9, .8, 1.1, i % 2 ? '#e8d8b4' : flour, 'cloth', 0, i, 0);
+    // the gates stand in mill frames: great cogs on posts
+    for (const g of map.gates) {
+      const cs = Math.cos(g.yaw), sn = Math.sin(g.yaw);
+      for (const e of [-1, 1]) {
+        const x = g.x + cs * e * (g.w / 2 + 1.1), z = g.z - sn * e * (g.w / 2 + 1.1);
+        art.box(x, g.y + 2.6, z, .6, 6.4, .6, wood, 'wood', 0, g.yaw, 0);
+        for (let i = 0; i < 8; i++) { const t = i / 8 * TAU + e * .2; art.box(x + cs * Math.sin(t) * .95, g.y + 6.4 + Math.cos(t) * .95, z - sn * Math.sin(t) * .95, .4, .4, .34, '#c8a060', 'wood', 0, g.yaw, -t); }
+        art.box(x, g.y + 6.4, z, 1.4, 1.4, .3, '#a87840', 'wood', 0, g.yaw, PI / 4); art.box(x, g.y + 6.4, z, .4, .4, .5, iron, 'metal', 0, g.yaw, 0);
+      }
+      art.box(g.x, g.y + 5.3, g.z, g.w + 2.6, .5, .5, wood, 'wood', 0, g.yaw, 0);
+    }
+    // the gates home: a ring of paddles you step through
     const ring = (x, y, z, yaw) => K.archway(x, y, z, yaw, (px, py, pz, i, e) => { K.raw.box(px, py, pz, .6, 1.06, .7, wood, 'wood', yaw); K.raw.box(px + Math.cos(yaw) * e * .6, py, pz - Math.sin(yaw) * e * .6, .7, .24, 1.2, '#d8883a', 'wood', yaw); }, (px, py, pz, i) => { art.box(px, py, pz, 1.2, .55, .7, wood, 'wood', 0, yaw, i * -.09); art.box(px, py + .65, pz, .26, .8, 1.2, '#d8883a', 'wood', 0, yaw, i * -.3); });
     ring(0, 0, 38.4, PI); ring(35, 26, -41.6, 0);
-    art.sparkle(-6, -4, 8, 6, [foam, '#bfeef4'], 7, 1); art.sparkle(9, -4, 24, 5, [foam], 4, 1); art.sparkle(-8, -2, -48, 16, [foam], 6, 1.5);
+    art.sparkle(-4, WATER, -24, 5, [foam, '#bfeef4'], 7, 1); art.sparkle(12, WATER, 36, 4, [foam], 4, 1); art.sparkle(-6, -2, -46, 16, [foam], 6, 1.5);
   });
   return map;
 })();
@@ -678,42 +747,41 @@ const marbles = (() => {
   P.deck(34, 16, 32, 10, 10, { skin: 'gate', hold: 'none' });
   P.deck(10, 10, 22, 16, 14, { skin: 'funnel1', hold: 'none' });
   P.deck(-26, 4, 8, 16, 16, { skin: 'seesaw', hold: 'none' });
-  P.deck(4, -2, -14, 18, 14, { skin: 'basin', hold: 'none' });
+  P.deck(4, -2, -17, 18, 14, { skin: 'basin', hold: 'none' });
   P.deck(-18, 20, -32, 10, 10, { skin: 'velvet', hold: 'none' });
   P.deck(28, 6, 4, 12, 12, { skin: 'gatehouse', hold: 'none' });
   P.deck(-18, 10, -4, 10, 10, { skin: 'velvet', hold: 'none' });
   P.room(34, 2, -18, 9, 9, { h: 4, skin: 'drawer', doors: [{ side: 'w', at: 0, w: 3, h: 3 }, { side: 's', at: -.4, w: 3, h: 3 }] });
   // the gutters
-  const G1 = [[29.4, 16, 34.4], [23, 14, 40], [13, 12, 41], [9, 10, 35], [9, 10, 28.8]], G2 = [[-20, 4, .5], [-14, 1, -12], [-4.6, -2, -14]], G3 = [[-28, 4, .6], [-36, 9, -12], [-36, 14, -24], [-22.6, 20, -33]];
+  const G1 = [[29.4, 16, 34.4], [23, 14, 40], [13, 12, 41], [9, 10, 35], [9, 10, 28.8]], G2 = [[-20, 4, .5], [-14, 1, -7], [-2, -2, -3], [3.4, -2, -3]], G3 = [[-28, 4, .6], [-36, 9, -12], [-36, 14, -24], [-29, 18, -34]];
   P.st('S-A', G1, { skin: 'gutter', under: 'open' });
   P.br('B-isle', [-18.2, 4, 12], [-9.4, 7, 22], { skin: 'glass', w: 2.8, style: 'planks' });
   P.deck(-7.6, 7, 22.8, 4.4, 4.4, { skin: 'velvet', hold: 'none' });
   P.br('isle-A', [-5.6, 7, 22.6], [2.2, 10, 19], { skin: 'glass', w: 2.8, style: 'planks' });
   P.st('B-C', G2, { skin: 'gutter2', under: 'open' });
-  P.st('C-G', [[12.8, -2, -8.6], [22, 2, -8], [26, 6, -1.6]], { skin: 'gutter', under: 'open' });
-  P.st('G-A', [[22.2, 6, 7], [18, 8, 10], [14, 10, 15.4]], { skin: 'gutter2', under: 'open' });
+  P.deck(6, -2, -3, 6, 4, { skin: 'basin', hold: 'none' });            // the landing under the basin's gate
+  P.st('C-G', [[14.8, -2, -3], [24, 2, -11], [26, 6, -2]], { skin: 'gutter', under: 'open' });
+  P.st('G-A', [[25, 6, 9.7], [23, 8, 16.5], [17.8, 10, 18]], { skin: 'gutter2', under: 'open' });
   P.br('G-H', [31, 6, -1.6], [33.6, 2, -13.8], { skin: 'glass', style: 'planks' });
-  P.pa('H-walk', [[30, 2, -18], [16.2, 2, -18]], { skin: 'glass' });
-  P.lift('H-C', { x: 14.6, y: -2, z: -18, w: 3, d: 3, to: [0, 4, 0], skin: 'flipper' });
-  P.deck(17.2, -2, -18, 2.4, 3, { skin: 'basin', hold: 'none' });
+  P.zip('H-C', [32, 2, -14.8], [13.6, -2, -2.6]);                    // out of the drawer, down to the landing
   // the double corkscrew between the first funnel and the basin
-  P.pa('C-cork', [[6, -2, -7.4], [6, -2, -1.5]], { skin: 'basin' });
+  P.pa('C-cork', [[6, -2, -10.4], [6, -2, -3]], { skin: 'basin' });
   P.sp('cork', { x: 6, z: 4, r: 5.5, y0: -2, y1: 10, a0: PI, sweep: PI * 3, skin: 'glass', look: 'stairs' });
   P.pa('cork-A', [[6, 10, 9.5], [6, 10, 15.4]], { skin: 'gutter' });
   // the long climb to the velvet summit
   P.pa('C-big', [[-4.4, -2, -18.5], [-6, -2, -20.7]], { skin: 'basin' });
   P.sp('big', { x: -11, z: -24, r: 6, y0: -2, y1: 20, a0: .98, sweep: TAU * 2.25, skin: 'gutter2', look: 'stairs' });
   P.br('big-T', [-7.7, 20, -29], [-13.2, 20, -29.2], { skin: 'glass' });
+  // the outside gutter climbs to a lonely ledge short of the summit; from the summit a cable drops to the velvet
   P.st('B-T', G3, { skin: 'gutter', under: 'open' });
-  P.st('T-X', [[-21, 20, -27.4], [-26, 16, -19], [-26, 13, -10], [-26, 10, -2], [-23.1, 10, -2]], { skin: 'gutter2', under: 'open' });
+  P.deck(-28.6, 18, -35.2, 4, 3.4, { skin: 'velvet', hold: 'none' });
+  P.zip('T-X', [-21.6, 20, -27.6], [-19.5, 10, -5.5]);
   P.lad('ladder', { x: -22.2, z: 1.2, y0: 4, y1: 10, yaw: 0, style: 'ladder' });
   // ledges beside the gutters to stand in while a marble goes by
   for (const [x, y, z] of [[-39.4, 9, -12], [-39.4, 14, -24]]) P.deck(x, y, z, 3.6, 3, { skin: 'velvet', hold: 'none' });
   P.deck(23, 14, 43, 3, 2.8, { skin: 'velvet', hold: 'none' });
   // the flipper lift from the drop gate to the summit, the chute down to the gate house
-  P.lift('T-S', { x: -11.4, y: 20, z: -37, w: 3, d: 3, to: [45.4, -4, 62.8], speed: 10, skin: 'flipper', shortcut: true });
-  P.deck(36.2, 16, 26.2, 1.8, 2, { skin: 'gate', hold: 'none' });
-  P.deck(-9, 20, -37, 1.8, 2, { skin: 'velvet', hold: 'none' });
+  P.zip('T-S', [-13.6, 20, -36.4], [30.4, 16, 33], { shortcut: true });
   // the marble tube: pull the lever in the basin and it sucks you back up to the drop gate
   P.add({ k: 'door', a: [10.5, -2, -20], ayaw: 0, b: [37.6, 16, 30], byaw: -PI / 2, color: '#3affea', oneWay: true, when: { flag: 'tube' }, shortcut: true });
   P.zip('S-G', [30.4, 16, 28.4], [28, 6, 8.6]);
@@ -723,12 +791,12 @@ const marbles = (() => {
   P.deck(-8, 7, 7.3, 3, 3, { skin: 'velvet', hold: 'none' });
   // the gate house's back room, held by a plate
   P.room(37, 6, 4, 6, 8, { h: 4, roof: 'flat', skin: 'drawer', doors: [{ side: 'w', at: 0, w: 3, h: 3, when: { flag: 'gatehouse' } }] });
-  P.pa('cork-ledge', [[6, -2, -3], [12.4, -2, -3]], { skin: 'basin' });
+  P.pa('cork-ledge', [[8.6, -2, -3], [12.4, -2, -3]], { skin: 'basin' });
   P.deck(13.4, -2, -3, 3, 3, { skin: 'velvet', hold: 'none' });
 
   const bollard = (x, y, z, c) => P.prop(x, y, z, .9, 1.2, .9, (px, py, pz, a, K) => { for (const yaw of [0, PI / 4]) { a.box(px, py + .35 + yaw * .01, pz, .8, .7, .8, '#3a3466', 'metal', 0, yaw, 0); a.box(px, py + .85 + yaw * .01, pz, .9, .34, .9, c, 'metal', 0, yaw, 0); } a.glow(px, py + 1.12, pz, .4, .18, .4, '#fff6c8'); });
   const cup = (x, y, z, c) => P.prop(x, y, z, 1.6, 1.3, 1.6, (px, py, pz, a) => { a.box(px, py + .2, pz, 1, .4, 1, '#c8a048', 'metal'); a.box(px, py + .55, pz, 1.4, .3, 1.4, '#7a2a5a', 'fur'); for (const e of [-.7, .7]) { a.box(px + e, py + .85, pz, .2, .55, 1.6, '#9a3a6a', 'fur'); a.box(px, py + .85, pz + e, 1.2, .55, .2, '#9a3a6a', 'fur'); } a.box(px, py + 1.05, pz, .9, .9, .9, c, 'metal', .6, .7, 0); });
-  bollard(-2.9, -2, -8.6, '#ff6ae0'); bollard(11.4, -2, -19.6, '#3affea'); bollard(11.4, -2, -13.6, '#ffe83a');
+  bollard(-2.9, -2, -11.6, '#ff6ae0'); bollard(11.4, -2, -22.6, '#3affea'); bollard(11.4, -2, -16.6, '#ffe83a');
   bollard(37.6, 16, 36, '#3affea'); bollard(3.4, 10, 27.8, '#ffe83a'); bollard(-33, 4, 14.6, '#3affea');
   cup(-32.8, 4, 1.6, '#e8485a'); cup(-21.6, 20, -36, '#f4f0ff'); cup(16.8, 10, 27.6, '#48a8e8');
   P.prop(-33.2, 4, 8, 1.2, 2.4, 3, (x, y, z, a) => {        // the see-saw
@@ -737,12 +805,12 @@ const marbles = (() => {
   P.prop(23.2, 6, 9, 1.4, 2.6, 1, (x, y, z, a) => { a.box(x, y + 1.2, z, 1.2, 2.4, .7, '#4a3a8a', 'metal'); for (let i = 0; i < 3; i++) a.glow(x, y + .7 + i * .6, z - .4, .36, .36, .1, ['#ff3a5a', '#ffe83a', '#3aff8a'][2 - i]); a.box(x, y + 2.55, z, 1.4, .2, .9, '#ffe83a', 'metal'); });
 
   const sites = {
-    a: site(10, 10, 22, 14, 12), b: site(-26, 4, 8, 14, 14), c: site(4, -2, -14, 16, 12), top: site(-18, 20, -32, 8, 8),
+    a: site(10, 10, 22, 14, 12), b: site(-26, 4, 8, 14, 14), c: site(4, -2, -17, 16, 12), top: site(-18, 20, -32, 8, 8),
     lm: site(6, -2, -3, 3, 3), hide: site(34, 2, -18, 7, 7), npc: site(31, 16, 35, 2, 2), s0: site(29.4, 16, 34.4, 1, 1), s1: site(9, 10, 28.8, 1, 1)
   };
   const roll = (pts, speed, every, phase) => ({ k: 'roller', pts, r: .55, speed, every, phase });
   const map = {
-    id: 'game_marbles', name: 'The Marble Run', line: 'Down the gutters. The marbles have right of way.', cast: 'clock', arriveName: 'The looping glass gutter', homeHint: 'Drop into the bell cup',
+    id: 'game_marbles', name: 'The Marble Run', line: 'Down the gutters. The marbles have right of way.', cast: 'clock', feel: 'wacky', style: 'walkways', arriveName: 'The looping glass gutter', homeHint: 'Drop into the bell cup',
     theme: { sky: ['#6aa8c8', '#f4d0d8'], fog: [60, 190], sun: '#fff4e0', light: [.9, .88, .94], air: ['#ffffff', '#bff0ff'], abyss: { type: 'water', colors: ['#3a8ca8', '#62b8c8', '#f4ffff'] } },
     floorY: -16,
     palette: { top: '#4a46a0', side: '#2c2870', under: '#181446', trim: '#3affea', pattern: 'metal' },
@@ -764,9 +832,9 @@ const marbles = (() => {
     switches: [{ flag: 'gatehouse', k: 'plate', at: [24, 6, -.4], mode: 'hold' }, { flag: 'tube', k: 'lever', at: [12.2, -2, -19.6], mode: 'once' }],
     volumes: [roll(G1, 4, 4.6, 0), roll([...G3].reverse(), 5.5, 5, 1.7), roll(G2, 4, 6, 3)],
     start: [34, 16, 33], exit: [-18, 10, -4],
-    checkpoints: [[34, 16, 33], [10, 10, 22], [-26, 4, 8], [4, -2, -14], [28, 6, 4], [-18, 20, -32], [-18, 10, -4], [34, 2, -18]],
+    checkpoints: [[34, 16, 33], [10, 10, 22], [-26, 4, 8], [4, -2, -17], [28, 6, 4], [-18, 20, -32], [-18, 10, -4], [34, 2, -18]],
     sites, graph: 'b|a > c > top',
-    gates: [{ id: 'g1', x: 6, y: 10, z: 12.6, w: 3, yaw: PI, needs: ['a', 'b'], any: true }, { id: 'g2', x: -10.4, y: 20, z: -29.1, w: 3, yaw: -1.61, needs: ['c'] }],
+    gates: [{ id: 'g1', x: 6, y: -2, z: -7.6, w: 3, yaw: PI, needs: ['a', 'b'], any: true }, { id: 'g2', x: -10.4, y: 20, z: -29.1, w: 3, yaw: -1.61, needs: ['c'] }],
     zones: [{ x: 34, y: 16, z: 33, r: 6, yaw: .72, pitch: .34, dist: 6 }, { x: 4, y: -2, z: -10, r: 5, yaw: -.1, pitch: .5, dist: 9.5 }, { x: -18, y: 20, z: -32, r: 6, yaw: -.75, pitch: .66, dist: 9 }],
     secrets: [[-8, 7, 6.6], [37.4, 6, 4], [13.4, -2, -3]],
     chests: [[-8.6, 7, 6.4], [38.2, 6, 2], [36.6, 2, -20.4], [14.2, -2, -2.4]],
@@ -774,7 +842,7 @@ const marbles = (() => {
     mechanic: { id: 'marble_lanes', family: 'fixed lanes' },
     find: { id: 'blackmarble', name: 'The One Black Marble', at: [-23, 4, 14], r: 2, v: 'PUSH', p: { path: [{ x: -23, y: 4, z: 14 }, { x: -31, y: 4, z: 14 }, { x: -31, y: 4, z: 3 }] } },
     walkFlags: ['gatehouse'], walkSpots: {},
-    tour: ['S-A', '@a', '~isle-A', '~B-isle', '@b', 'B-C', '@c', [-3, -2, -17], 'C-big', 'big', 'big-T', '@top', 'T-X', '@X', 'ladder:back', [-22, 4, 6], '@b', 'B-isle', 'isle-A', '@a', 'S-A:back']
+    tour: ['S-A', '@a', '~isle-A', '~B-isle', '@b', 'B-C', 'C-cork:back', '@c', [-3, -2, -17], 'C-big', 'big', 'big-T', '@top', 'T-X', '@X', 'ladder:back', [-22, 4, 6], '@b', 'B-isle', 'isle-A', '@a', 'S-A:back']
   };
   finish(map, P, [34, 16, 36.4], [-18, 10, -8.4]);
 
@@ -791,16 +859,16 @@ const marbles = (() => {
       K.drum(x, y - depth - 4, z, y - depth - 1, 1.1, [brass, glass], 'metal', .6);
       for (let i = 0; i < 7; i++) { const t = i * 2.4, d = r * .24 * (i % 3); K.ball(x + Math.sin(t) * d, y - depth + 1.2 + (i % 2) * .9, z + Math.cos(t) * d, .7, cols[i], 'metal'); }
     };
-    funnel(34, 16, 32, 6.4, '#ffe83a', 9); funnel(10, 10, 22, 9, '#ff6ae0'); funnel(-26, 4, 8, 9.6, '#3affea'); funnel(4, -2, -14, 9.4, '#8a6aff', 8.5);
+    funnel(34, 16, 32, 6.4, '#ffe83a', 9); funnel(10, 10, 22, 9, '#ff6ae0'); funnel(-26, 4, 8, 9.6, '#3affea'); funnel(4, -2, -17, 9.4, '#8a6aff', 8.5);
     funnel(-18, 20, -32, 6, '#ffb02e', 14); funnel(28, 6, 4, 7.2, '#3aff8a', 10); funnel(-18, 10, -4, 6, '#ffe83a', 9);
     // every gutter: raised glass lips, brass ribs under them and beads of light
-    for (const name of ['S-A', 'B-C', 'C-G', 'G-A', 'B-T', 'T-X', 'B-isle', 'isle-A', 'G-H', 'H-walk']) {
+    for (const name of ['S-A', 'B-C', 'C-G', 'G-A', 'B-T', 'B-isle', 'isle-A', 'G-H']) {
       const pts = P.walks[name].pts, off = name.includes('isle') ? 1.62 : 1.74;
       K.edge(pts, off, 2.5, (x, y, z, s, i) => { K.box(x, y + .2, z, .24, .5, .24, glass, 'plain'); K.glow(x, y + .55, z, .13, .13, .13, cols[((Math.round(x * .7 + z * .7) % 7) + 7) % 7]); });
       K.edge(pts, off - .2, 4.6, (x, y, z) => K.box(x, y - 1, z, .28, 1.1, .28, brass, 'metal'));
     }
     // supports: brass stilts with marbles for knuckles
-    for (const [x, y, z] of [[23, 14, 40], [13, 12, 41], [9, 10, 35], [-8, 7, 16], [-14, 1, -12], [22, 2, -12], [18, 8, 10], [-36, 9, -12], [-36, 14, -24], [-26, 16, -19], [-26, 13, -10], [23, 2, -18], [-8, 7, 6.4]]) { K.box(x, (y - 16) / 2 - .6, z, .5, y + 15, .5, brass, 'metal'); K.ball(x, y - 2.2, z, .6, cols[(Math.round(x + z) % 7 + 7) % 7], 'metal'); }
+    for (const [x, y, z] of [[23, 14, 40], [13, 12, 41], [9, 10, 35], [-8, 7, 16], [-14, 1, -12], [24, 2, -11], [23, 8, 16.5], [-36, 9, -12], [-36, 14, -24], [-8, 7, 6.4]]) { K.box(x, (y - 16) / 2 - .6, z, .5, y + 15, .5, brass, 'metal'); K.ball(x, y - 2.2, z, .6, cols[(Math.round(x + z) % 7 + 7) % 7], 'metal'); }
     // THE LANDMARK: two glass helices twisting far up out of the basin, rainbow marbles racing in them
     for (let i = 0; i < 100; i++) for (const e of [0, 1]) {
       const y = -14 + i * .51, t = i * .255 + e * PI, x = 6 + Math.sin(t) * 2.5, z = 4 + Math.cos(t) * 2.5;
@@ -839,7 +907,7 @@ const marbles = (() => {
     art.anim((dt, t) => runners.forEach((g, i) => { const u = (t * .45 + i * 2) % (track.length - 1), k = u | 0, f = u - k, a = track[k], b = track[k + 1]; g.position.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f + .9, a[2] + (b[2] - a[2]) * f); g.rotation.x = t * 5; }));
     // floor paint: a bullseye in each funnel, lane numbers on the gate, chalk arrows
     const target = (x, y, z, r, a, b) => { for (let i = 0; i < 4; i++) K.paintRing(x, y, z, r - i * r / 4.4, i % 2 ? a : b, Math.round(34 - i * 7), .3, .02 + i * .002); K.decal(x, y, z, .8, .8, a, PI / 4, .04); };
-    target(10, 10, 22, 5.6, '#ff6ae0', '#8a6aff'); target(-26, 4, 8, 5.8, '#3affea', '#48a8e8'); target(4, -2, -14, 5.4, '#ffe83a', '#ff6ae0'); target(-18, 20, -32, 3.6, '#ffe8a0', brass); target(28, 6, 4, 4.4, '#3aff8a', '#ffe83a'); target(-18, 10, -4, 3.6, '#ffe8a0', '#ffffff');
+    target(10, 10, 22, 5.6, '#ff6ae0', '#8a6aff'); target(-26, 4, 8, 5.8, '#3affea', '#48a8e8'); target(4, -2, -17, 5.4, '#ffe83a', '#ff6ae0'); target(-18, 20, -32, 3.6, '#ffe8a0', brass); target(28, 6, 4, 4.4, '#3aff8a', '#ffe83a'); target(-18, 10, -4, 3.6, '#ffe8a0', '#ffffff');
     for (let i = 0; i < 4; i++) { K.lit(31.4 + i * 1.7, 16, 29.4, .5, 1.8, cols[i * 2], 0, .03); K.decal(31.4 + i * 1.7, 16, 28.2, .9, .2, white, 0, .034); }
     // the release gate and the two gateways: rings of glass
     const hoop = (x, y, z, yaw) => K.archway(x, y, z, yaw, (px, py, pz, i) => { K.raw.box(px, py, pz, .6, 1.04, .6, glass, 'plain', yaw); K.raw.glow(px, py, pz, .66, .22, .66, cols[i % 7], yaw); }, (px, py, pz, i) => { art.box(px, py, pz, 1.2, .5, .6, glass, 'plain', 0, yaw, i * -.09); art.glow(px, py + .42, pz, .34, .34, .34, cols[(i + 7) % 7], 0, .7, .7); });
@@ -855,46 +923,42 @@ const marbles = (() => {
 })();
 
 /* ================================================================================================
-   39  The Last Lighthouse: a broken headland in the sea. A beach, a wreck cove with a sea cave, the
-      high moor, the bell rock, and the tower standing in its own chasm, with bridges of its light.
+   39  The Last Lighthouse: a broken headland in a sea you can swim. The landing beach, the west cove,
+       the sea cave with its blowhole, the gate cutting up to the high moor, the bell rock, and the tower
+       standing alone in its own chasm, with bridges of its light.
    ================================================================================================ */
 const lighthouse = (() => {
-  const P = plan(), base = -12, tower = { x: -24, z: -33 };
-  const T = terrain(P, base, [
-    [Po([[0, 12], [20, 10], [30, 14], [44, 12], [44, 40], [34, 44], [16, 42], [2, 44], [0, 34]]), 0, 'beach'],
-    [Po([[-14, -4], [-14, 36], [-24, 40], [-34, 36], [-44, 38], [-42, 20], [-44, 6], [-40, -4]]), 6, 'cove'],
-    [Po([[-36, 0], [6, 0], [6, -14], [4, -30], [-2, -44], [-20, -44], [-40, -40], [-36, -22]]), 14, 'moor'],
-    [Rc(14, -6, 30, 6), 7.2, 'ledge'],                                   // the ledge on the cliff path
-    [Po([[18, -14], [40, -14], [44, -24], [40, -38], [28, -42], [18, -34]]), 8, 'bell'],
-    [Rc(-44, -18, -34, -8), 6, 'bell'],                                  // the skerry
-    [Ci(tower.x, tower.z, 10.4), null],                                  // the chasm round the tower
-    [Rc(24, 6, 28, 22), null], [Rc(4, -4, 18, 0), null], [Rc(-22, -4, -18, 14), null],   // cliff ramps
-    [Rc(-34, -18, -26, 0), null],                                       // the sea cave
-    // bites out of the coast and two stacks of rock on the land
-    [Ci(22, 46, 11), null], [Ci(46, 46, 9), null], [Ci(-46, 24, 11), null], [Ci(-28, 40, 9), null], [Ci(10, 6, 7), null], ...mount(-34, 33, 4, 6, 'cove', 6), ...mount(2, -38, 5, 6, 'moor', 14), ...mount(36, -38, 4, 5, 'bell', 8),
-    [Ci(2, 44, 5), null]
-  ]);
-  const ramps = [[[26, 0, 22], [26, 7.2, 6], 4], [[18, 7.2, -2], [4, 14, -2], 4], [[-20, 6, 14], [-20, 14, -4], 4]];
-  ramps.forEach(([a, b, w], i) => P.ramp('ramp' + i, a, b, w, { skin: 'rock' }));
-  // over the inlet, from the beach up to the cove
-  P.br('A-B', [0, 0, 32], [-6, 3, 37.4], { skin: 'plank', w: 3, style: 'planks', sag: 0 });
+  const P = plan(), tower = { x: -24, z: -33 }, SEA = -.6;
+  // the cliff paths are land (below); these are the lines a goblin walks
+  const trails = {
+    cliffpath: [[30, 0, 19], [36, 2.5, 13], [34, 5.5, 7], [27, 8, 2]],
+    causeway: [[-16, 6, 11], [-7, 7, 4], [5, 8, 1]],
+    cutting: [[16, 8, -4], [16, 11, -12], [12, 13, -17], [5, 14, -18]],
+    shelf: [[-30, 6, 9], [-30, 8, 1]]
+  };
+  for (const [k, pts] of Object.entries(trails)) P.walks[k] = { pts };
+  P.walks.cave = { pts: [[-40, 0, -12], [-25, 0, -12]] };
+
+  // over the inlet, from the landing beach to the west cove
+  P.br('A-B', [.7, 0, 32.2], [-6, 3, 37.4], { skin: 'plank', w: 3, style: 'planks', sag: 0 });
   P.deck(-8, 3, 38, 4, 4, { skin: 'plank', hold: 'none' });
-  P.br('islet-B', [-9, 3, 36.4], [-14, 6, 30], { skin: 'plank', w: 3, style: 'planks', sag: 0 });
-  // the sea cave runs back under the moor, its roof the turf above
-  P.room(-30, 6, -9, 8, 18, { h: 8, roof: 'flat', roofWalk: true, look: 'stone', skin: 'cave', walls: 'nsew', doors: [{ side: 's', at: 0, w: 4, h: 3.4 }] });
-  P.walks.cave = { pts: [[-30, 6, 2], [-30, 6, -15]] };
-  P.br('ledge-bell', [19, 7.2, -6], [30, 8, -14], { skin: 'plank', w: 3, style: 'planks', sag: 0 });
+  P.br('islet-B', [-9, 3, 36.4], [-15, 6, 31], { skin: 'plank', w: 3, style: 'planks', sag: 0 });
+  // ways up that are not stairs: rock climbs, the keeper's basket crane, the blowhole, a rope swing
+  P.add({ k: 'climb', a: [-31, 40], b: [-25, 40], y0: 0, y1: 6, yaw: 0, style: 'rock' });
+  P.add({ k: 'climb', a: [16.5, 8], b: [22, 8], y0: 0, y1: 8, yaw: 0, style: 'vine' });
+  P.lift('boat', { x: 40.5, y: 0, z: 15, w: 3, d: 3, look: 'basket', speed: 6, mode: 'call', pts: [[40.5, 10, 12], [30, 10.5, 3], [25.5, 8, 2]] });
+  P.add({ k: 'pad', kind: 'geyser', x: -29, y: 0, z: -10, to: [-30, 8, -1], every: 4, r: 1.3 });
+  P.add({ k: 'vineswing', id: 'stack-swing', pivot: [32.75, 27, -4.25], a: [29, 8, -2], b: [37, 8, -6.5], dur: 1.7, style: 'rope' });
   // the tower: a bridge over the chasm, two turns of iron stair and the lamp floor
-  P.pa('tower-T', [[-17, 30, -33], [-20.5, 30, -33]], { skin: 'lamp', hold: 'none' });
-  P.br('C-tower', [-12, 14, -33], [-17, 14, -33], { skin: 'iron', w: 3, sag: 0 });
+  P.br('C-tower', [-11.5, 14, -33], [-17, 14, -33], { skin: 'iron', w: 3, sag: 0 });
   P.sp('tower', { x: tower.x, z: tower.z, r: 7, y0: 14, y1: 30, a0: PI / 2, sweep: PI * 4, skin: 'iron', look: 'stairs' });
+  P.pa('tower-T', [[-17, 30, -33], [-20.5, 30, -33]], { skin: 'lamp', hold: 'none' });
   P.disc(tower.x, 30, tower.z, 5.4, { skin: 'lamp', hold: 'none' });
-  // the crane-hoisted boat from the beach to the bell rock
-  const boat = P.deck(40, 0, 10, 4, 4, { skin: 'boat', hold: 'none', move: { to: [-2, 8, -22], period: 22, hold: 3 } });
-  P.ride('boat', boat, [40, 0, 13.4], [40, 0, 10], [38, 8, -12], [38, 8, -16]);
-  P.zip('T-E', [-23, 30, -37.6], [22, 8, -26], { shortcut: true });
+  // the bell rock: the keeper's own basket across from the moor
+  P.lift('bellrun', { x: 6, y: 14, z: -38, w: 3, d: 3, look: 'basket', speed: 5, mode: 'call', pts: [[12, 14.5, -38], [25, 8, -38]] });
+  P.zip('T-E', [-23, 30, -37.6], [27, 8, -36], { shortcut: true });
   P.zip('T-S', [-23, 30, -28.6], [16, 0, 36], { shortcut: true });
-  P.zip('C-A', [-32, 14, -14], [-34, 6, 16], { shortcut: true });
+  P.zip('C-A', [-28, 14, -11], [-34, 6, 16], { shortcut: true });
   // bridges of light: solid while the beam lies on them, or while the great lens is aimed to hold one
   const beam = 12, lit = (ax, az, bx, bz) => { const a = Math.atan2((ax + bx) / 2 - tower.x, (az + bz) / 2 - tower.z); return { on: 6, off: 6, phase: ((3 - a * beam / TAU) % beam + beam) % beam }; };
   const ray = (name, a, b, held) => {
@@ -903,8 +967,8 @@ const lighthouse = (() => {
     P.add({ k: 'bridge', a, b, w: 3, sag: 0, skin: 'light', style: 'planks', when: { flag: 'lens', on: held, secs: .6 } });
     P.walks[name].blink = blink;
   };
-  ray('E-C', [18, 8, -22], [6, 14, -20], true);
-  ray('skerry', [-38, 6, 4], [-38, 6, -8], false);
+  ray('E-C', [22.3, 8, -28], [7, 14, -28], true);
+  ray('skerry', [-40, 8, -3], [-40, 8, -20], false);
   // the bell keeper's locked hut
   P.room(36, 8, -30, 6, 7, { h: 4, roof: 'flat', skin: 'hut', doors: [{ side: 'w', at: 0, w: 3, h: 3, when: { flag: 'bellroom' } }] });
 
@@ -912,74 +976,121 @@ const lighthouse = (() => {
   const post = (x, y, z) => P.prop(x, y, z, .7, 2.6, .7, (px, py, pz, a) => { for (let i = 0; i < 5; i++) a.box(px, py + .25 + i * .5, pz, .5, .5, .5, i % 2 ? '#f4ecd8' : '#c83a3a', 'wood'); a.glow(px, py + 2.85, pz, .42, .42, .42, '#ffd27a', 0, .6, .6); });
   const coil = (x, y, z) => P.prop(x, y, z, 1.2, .8, 1.2, (px, py, pz, a) => { for (let i = 0; i < 4; i++) for (const yaw of [0, PI / 4]) a.box(px, py + .12 + i * .18 + yaw * .01, pz, 1.1 - i * .14, .16, 1.1 - i * .14, i % 2 ? '#c8a878' : '#a8885a', 'cloth', 0, yaw + i * .2, 0); });
   const boulder = (x, y, z, s) => P.prop(x, y, z, 2 * s, 2.2 * s, 2 * s, (px, py, pz, a) => { a.box(px, py + .8 * s, pz, 2 * s, 1.6 * s, 1.8 * s, '#5a6072', 'stone', .1, hash(x, z) * 3, .12); a.box(px + .3 * s, py + 1.8 * s, pz - .2 * s, 1.2 * s, 1 * s, 1.2 * s, '#6a7084', 'stone', .2, hash(z, x) * 3, 0); a.box(px - .7 * s, py + .2 * s, pz + .7 * s, .8 * s, .4 * s, .8 * s, '#3a5a4a', 'leaf', 0, .7, 0); });
-  pot(3, 0, 40); pot(41, 0, 30); coil(28, 0, 40); post(5, 0, 15); post(22, 0, 15); post(26, 0, 42); boulder(5, 0, 34, 1.1); boulder(38, 0, 18, 1.4); boulder(22, 0, 40, .8);
-  post(-17, 6, 34); coil(-17, 6, 20); post(-40, 6, 14); boulder(-38, 6, 30, 1.6); boulder(-19, 6, 17, 1.6); boulder(-18.5, 6, 27, 1.6); boulder(-17, 6, 2, 1); boulder(-40, 6, -1, .9);
-  boulder(-6, 14, -36, 2); boulder(1, 14, -27, 1.2); boulder(-26, 14, -8, 1); boulder(0, 14, -40, 1); post(-9, 14, -29.6); post(-9, 14, -36.4);
-  boulder(16, 7.2, 4, 1.1); post(29, 7.2, 4); post(20, 8, -37); post(41, 8, -23); boulder(29, 8, -39, 1.3);
-  P.prop(24, 8, -18, 1.8, 2.4, 1.8, (x, y, z, a) => {        // the foghorn
+  pot(3, 0, 40); pot(39, 0, 34); coil(28, 0, 39); post(5, 0, 18); post(23, 0, 15); post(27, 0, 40); boulder(6, 0, 37, 1.1); boulder(38, 0, 24, 1.3); boulder(22, 0, 38, .8);
+  post(-17, 6, 36); coil(-17, 6, 20); post(-39, 6, 12); boulder(-38, 6, 31, 1.6); boulder(-19, 6, 17, 1.4); boulder(-19, 6, 27, 1.5); boulder(-38, 6, 20, .9);
+  boulder(-4, 14, -40, 1.6); boulder(3, 14, -22, 1.1); boulder(-24, 14, -20, 1.2); boulder(0, 14, -9, 1); post(-9, 14, -29.4); post(-9, 14, -36.6); boulder(-20, 14, -18, .8); boulder(-32, 14, -17, 1.3);
+  boulder(8, 8, 5, 1.1); post(23, 8, 5); post(41, 8, -18); boulder(30, 8, -39, 1.3); post(25, 8, -16);
+  P.prop(31, 8, -18, 1.8, 2.4, 1.8, (x, y, z, a) => {        // the foghorn
     a.box(x, y + .5, z, 1, 1, 1, '#4a5060', 'metal'); for (let i = 0; i < 4; i++) a.box(x, y + 1.4 + i * .06, z + .3 - i * .42, .6 + i * .3, .6 + i * .3, .46, i % 2 ? '#c8984a' : '#e8b85a', 'metal'); a.box(x, y + 1.6, z - 1.4, 1, 1, .1, '#2a2018', 'metal');
   });
-  P.prop(40.6, 0, 18, 1, 3, 1, (x, y, z, a) => {                  // the boat crane
-    a.box(x, y + 1.6, z, .4, 3.2, .4, '#6a4a30', 'wood'); a.box(x, y + 3.3, z - 1, .3, .3, 2.6, '#6a4a30', 'wood'); a.box(x, y + 2.6, z - 2.1, .08, 1.2, .08, '#c8a878', 'cloth');
-  });
-  // ribs of a wrecked ship on the cove
-  for (let i = 0; i < 4; i++) P.prop(-41, 6, 10 + i * 4, 1, 3, 1, (x, y, z, a) => { a.box(x + .2, y + 1.5, z, .5, 3.2, .5, '#3a2a22', 'wood', 0, 0, -.3); a.box(x + 1, y + 3, z, 1.2, .4, .5, '#3a2a22', 'wood', 0, 0, -.5); });
+  // ribs of a wrecked ship on the cove strand
+  for (let i = 0; i < 4; i++) P.prop(-20 + i * .2, 0, 40.4 + i * 1.1, .6, 2.4, .6, (x, y, z, a) => { a.box(x + .2, y + 1.2, z, .4, 2.6, .4, '#3a2a22', 'wood', 0, 0, -.3); a.box(x + .8, y + 2.3, z, 1, .3, .4, '#3a2a22', 'wood', 0, 0, -.5); });
 
   const sites = {
     a: site(14, 0, 27, 14, 12), b: site(-28, 6, 20, 14, 12), c: site(-8, 14, -18, 14, 12), top: site(tower.x, 30, tower.z, 7, 7),
-    lm: site(-8, 14, -34, 3, 3), hide: site(-30, 6, -12, 6, 8), npc: site(36, 0, 28, 2, 2), s0: site(4, 0, 32, 1, 1), s1: site(-16, 6, 32, 1, 1)
+    lm: site(-6, 14, -35, 3, 3), hide: site(-30, 0, -12, 6, 6), npc: site(36, 0, 28, 2, 2), s0: site(4, 0, 32, 1, 1), s1: site(-17, 6, 32, 1, 1)
   };
   const map = {
-    id: 'lighthouse', name: 'The Last Lighthouse', line: 'Somebody has to stand at an edge and say stop.', cast: 'lighthouse', arriveName: 'The ship’s lantern', homeHint: 'Walk into the lantern',
-    theme: { sky: ['#060a20', '#40649a'], fog: [52, 160], sun: '#c8d8ff', light: [.66, .74, .96], air: ['#bfe8ff'], abyss: { type: 'water', colors: ['#081a38', '#123258', '#9ad0ff'] } },
-    floorY: -8,
+    id: 'lighthouse', name: 'The Last Lighthouse', line: 'Somebody has to stand at an edge and say stop.', cast: 'lighthouse', feel: 'open', arriveName: 'The ship’s lantern', homeHint: 'Walk into the lantern',
+    theme: { sky: ['#0a1030', '#5a7ab0'], fog: [58, 170], sun: '#d8e4ff', light: [.74, .82, 1], air: ['#bfe8ff'], abyss: { type: 'water', colors: ['#081a38', '#123258', '#9ad0ff'] } },
+    floorY: -14,
     palette: { top: '#8a8a78', side: '#4a5060', under: '#2a3040', trim: '#d8d0b0', pattern: 'stone' },
     skins: {
-      rock: { top: '#a09478', side: '#4a5060', under: '#2a3040', trim: '#f0ece0', pattern: 'stone' },
+      moor: { top: '#66905e', side: '#6a5e58', under: '#2a3040', trim: '#b8e098', pattern: 'leaf' },
+      cliff: { top: '#8a8a94', side: '#687084', under: '#2a3040', trim: '#c8d0e0', pattern: 'stone' },
+      sand: { top: '#d8bc84', side: '#8a7460', under: '#4a3e34', trim: '#fff0c0', pattern: 'sand' },
+      cove: { top: '#7a9a62', side: '#7a6458', under: '#3a2e28', trim: '#c8e8a0', pattern: 'leaf' },
+      ledge: { top: '#b0a488', side: '#6a6470', under: '#2a3040', trim: '#f0ece0', pattern: 'stone' },
+      bell: { top: '#8aa278', side: '#5a6272', under: '#2a3040', trim: '#d8e8c0', pattern: 'leaf' },
+      path: { top: '#c4ac82', side: '#6a5e58', under: '#2a3040', trim: '#f0dcae', pattern: 'sand' },
+      bed: { top: '#1c3a58', side: '#24324a', under: '#101828', trim: '#4a6a8a', pattern: 'stone' },
+      cave: { top: '#4a7068', side: '#2e3a48', under: '#18202a', trim: '#8affd8', pattern: 'stone' },
       lamp: { top: '#c8a85a', side: '#2a3040', under: '#1a1e2c', trim: '#fff2a8', pattern: 'metal' },
-      plank: { top: '#8a6a48', side: '#5a4030', under: '#30221a', trim: '#d8c8a0', pattern: 'wood' },
-      boat: { top: '#c8783a', side: '#2a5a7a', under: '#163448', trim: '#f4ecd8', pattern: 'wood' },
-      cave: { top: '#4a6a62', side: '#2e3a48', under: '#18202a', trim: '#8affd8', pattern: 'stone', wall: '#3a4858' },
+      plank: { top: '#9a7650', side: '#5a4030', under: '#30221a', trim: '#d8c8a0', pattern: 'wood' },
       iron: { top: '#7a8494', side: '#3a4050', under: '#20242e', trim: '#f0c860', pattern: 'metal' },
       light: { top: '#fff2a8', side: '#e8c860', under: '#b89838', trim: '#ffffff', pattern: 'soft' },
       hut: { top: '#a88860', side: '#6a4838', under: '#382820', trim: '#f4ecd8', pattern: 'wood', wall: '#c8bca0' }
     },
+    land: {
+      cell: 1, box: [-44, -44, 44, 44], base: -10, y: -6, seed: 39, skin: 'bed', rock: 'cliff',
+      ops: [
+        { op: 'paint', shape: { rect: [0, 0, 90, 90] }, walk: false },
+        // the landing beach (and where goblins camp), the west cove headland and its strand
+        { op: 'raise', shape: { poly: [[0, 34], [3, 17], [14, 13], [30, 14], [44, 11], [43, 40], [33, 44], [17, 40], [7, 44]], rough: .3 }, y: 0 },
+        { op: 'raise', shape: { poly: [[-41, 7], [-30, 3], [-14, 8], [-13, 24], [-16, 36], [-28, 40], [-41, 36]], rough: .35 }, y: 6 },
+        { op: 'level', shape: { rect: [-28, 36.5, 12, 7] }, y: 6 },
+        { op: 'raise', shape: { poly: [[-38, 40], [-17, 40], [-13, 44], [-40, 44]] }, y: 0 },
+        { op: 'level', site: 'b', margin: 2 },
+        { op: 'raise', shape: { rect: [19, 10.5, 9, 5] }, y: 0 },                     // the strand under the ledge
+        // the gatehouse ledge and the high moor
+        { op: 'raise', shape: { poly: [[3, -8], [24, -8], [30, -2], [30, 4], [24, 8], [9, 8], [4, 4]] }, y: 8 },
+        { op: 'raise', shape: { poly: [[-34, -8], [-6, -6], [8, -10], [8, -40], [-2, -44], [-14, -43], [-13, -33], [-16, -26], [-23, -21], [-34, -18]], rough: .2 }, y: 14 },
+        { op: 'level', site: 'c', margin: 1 },
+        { op: 'dig', shape: { at: [-24, -33], r: 10.2 }, y: -6 },                      // the chasm round the tower
+        // the bell rock, the lonely stack and the western skerry
+        { op: 'raise', shape: { poly: [[23, -14], [34, -18], [42, -16], [44, -30], [39, -42], [26, -42], [22, -30]], rough: .25 }, y: 8 },
+        { op: 'raise', shape: { at: [39, -7], r: 3.4 }, y: 8 },
+        { op: 'raise', shape: { rect: [-40, -23, 7, 8] }, y: 8 },
+        { op: 'raise', shape: { rect: [-33.5, -1, 17, 8] }, y: 8 },                   // the blowhole shelf
+        // the gate cutting: a fang of rock between the ledge and the moor, the path cut through it
+        { op: 'raise', shape: { rect: [16, -15, 12, 14] }, y: 19 },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.cutting },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.cliffpath },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.causeway },
+        { op: 'trail', w: 4, skin: 'path', pts: trails.shelf },
+        { op: 'cave', shape: { at: [-6, 3.5], r: 3.2 }, y: -6, h: 9.5 },                // swim under the causeway arch
+        { op: 'paint', shape: { at: [-6, 3.5], r: 3.2 }, walk: false, y: -6 },
+        // the sea cave under the moor, and the blowhole broken up through its roof
+        { op: 'cave', pts: [[-40, 0, -12], [-32, 0, -12], [-24, 0, -13]], w: 7, h: 6, skin: 'cave', under: 'stalactite' },
+        { op: 'dig', shape: { at: [-29, -8.4], r: 3 }, y: 0 },
+        { op: 'paint', shape: { at: [-29, -10], r: 3 }, skin: 'cave' },
+        { op: 'paint', shape: { poly: [[2, -8], [31, -8], [31, 9], [2, 9]] }, skin: 'ledge' },
+        { op: 'paint', shape: { rect: [33, -28, 24, 32] }, skin: 'bell' },
+        { op: 'paint', shape: { at: [39, -7], r: 4 }, skin: 'bell' },
+        { op: 'paint', shape: { rect: [-40, -23, 9, 10] }, skin: 'ledge' },
+        { op: 'paint', shape: { rect: [-33.5, -1, 19, 9] }, skin: 'cove' },
+        { op: 'paint', shape: { poly: [[-41, 3], [-14, 3], [-12, 40], [-41, 40]] }, skin: 'cove' },
+        { op: 'paint', shape: { rect: [22, 28, 46, 34] }, skin: 'sand' }, { op: 'paint', shape: { rect: [-27, 42, 28, 5] }, skin: 'sand' },
+        { op: 'paint', shape: { rect: [-13, -25, 43, 38] }, skin: 'moor' },
+        // the foot of the cliff path stays walkable floor: a steep cell here let a goblin swim into the bank
+        { op: 'level', shape: { rect: [34, 12.5, 2, 1] }, y: 2.4 }
+      ]
+    },
     flags: ['lens', 'bellroom'],
-    switches: [{ flag: 'lens', k: 'crank', at: [-24, 30, -36.4], mode: 'toggle' }, { flag: 'lens', k: 'crank', at: [-1, 14, -12], mode: 'toggle' }, { flag: 'bellroom', k: 'plate', at: [22, 8, -30], mode: 'hold' }],
+    volumes: [
+      { k: 'water', id: 'sea', x: 0, z: 0, w: 112, d: 112, bed: -10, levels: [SEA], deep: 'swim' },
+      // past the buoys the current takes you and sets you back ashore, short of the bitten edge
+      ...[[0, -83, 220, 54], [0, 83, 220, 54], [-83, 0, 54, 112], [83, 0, 54, 112]].map(([x, z, w, d], i) => ({ k: 'water', id: 'race' + i, x, z, w, d, bed: -10, levels: [SEA], deep: 'reset' }))
+    ],
+    switches: [{ flag: 'lens', k: 'crank', at: [-24, 30, -36.4], mode: 'toggle' }, { flag: 'lens', k: 'crank', at: [-1, 14, -12], mode: 'toggle' }, { flag: 'bellroom', k: 'plate', at: [27, 8, -21], mode: 'hold' }],
+    lights: [{ at: [-36, 3, -12], r: 7 }, { at: [-26, 3, -13], r: 7 }],
     start: [33, 0, 33], exit: [30, 8, -30],
-    checkpoints: [[33, 0, 33], [14, 0, 27], [-28, 6, 20], [-8, 14, -18], [30, 8, -26], [tower.x, 30, tower.z], [-30, 6, -12], [22, 7.2, 2]],
+    checkpoints: [[33, 0, 33], [14, 0, 27], [-28, 6, 20], [-8, 14, -18], [30, 8, -26], [tower.x, 30, tower.z], [-30, 0, -12], [20, 8, 0]],
     sites, graph: 'a|b > c > top',
-    gates: [{ id: 'g1', x: 11, y: 10.6, z: -2, w: 4, yaw: -PI / 2, needs: ['a', 'b'], any: true }, { id: 'g2', x: -14, y: 14, z: -33, w: 3, yaw: -PI / 2, needs: ['c'] }],
-    zones: [{ x: 33, y: 0, z: 33, r: 5, yaw: .72, pitch: .34, dist: 6 }, { x: tower.x, y: 30, z: tower.z, r: 6, yaw: .3, pitch: .72, dist: 9 }, { x: 30, y: 8, z: -26, r: 5, yaw: .9, pitch: .42, dist: 9 }],
-    secrets: [[-30, 6, -16], [-41, 6, -15], [37, 8, -30]],
-    chests: [[-32, 6, -16.4], [-41, 6, -11], [37.4, 8, -32], [-4, 14, -41]],
+    gates: [{ id: 'g1', x: 16, y: 9.3, z: -7, w: 5, yaw: PI, needs: ['a', 'b'], any: true }, { id: 'g2', x: -29.1, y: 16.85, z: -37.7, w: 3, yaw: -.742, needs: ['c'] }],
+    zones: [{ x: 33, y: 0, z: 33, r: 5, yaw: .72, pitch: .36, dist: 8.5 }, { x: tower.x, y: 30, z: tower.z, r: 6, yaw: .3, pitch: .72, dist: 9 }, { x: 30, y: 8, z: -26, r: 5, yaw: .9, pitch: .46, dist: 9 }],
+    secrets: [[-25, 0, -14.5], [-40, 8, -24], [37, 8, -30], [39, 8, -7]],
+    chests: [[-25, 0, -10.6], [-41, 8, -25], [37.4, 8, -32], [-3, 14, -42]],
+    nooks: [[-25, 0, -14.5], [-40, 8, -24], [37, 8, -30], [39, 8, -7], [-35, 0, 42], [-3, 14, -42], [-36, 8, -2]],
     props: ['wrecked ribs', 'lobster pot', 'foghorn', 'warning post', 'boat crane', 'rope coil'],
     mechanic: { id: 'light_bridges', family: 'light solid' },
-    find: { id: 'gullkey', name: 'The Gull With A Key', at: [32, 0, 24], r: 2, v: 'TRACK', p: { trail: [{ x: 24, y: 0, z: 36 }, { x: 16, y: 0, z: 38 }, { x: 8, y: 0, z: 38 }] } },
+    find: { id: 'gullkey', name: 'The Gull With A Key', at: [32, 0, 24], r: 2, v: 'TRACK', p: { trail: [{ x: 24, y: 0, z: 36 }, { x: 16, y: 0, z: 38 }, { x: 9, y: 0, z: 36 }] } },
     walkFlags: ['bellroom', 'lens'], walkSpots: {},
-    tour: [[24, 0, 30], '@a', [4, 0, 32], 'A-B', 'islet-B', '@b', [-20, 6, 15], 'ramp2', '@c', [-8, 14, -33], 'C-tower', 'tower', 'tower-T', '@top']
+    tour: [[24, 0, 30], '@a', [3, 0, 32], 'A-B', 'islet-B', '@b', 'causeway', 'cutting', '@c', [-9, 14, -33], 'C-tower', 'tower', 'tower-T', '@top']
   };
   finish(map, P, [33, 0, 39.4], [30, 8, -36.4]);
 
   map.art = artOf(map, P, (art, K) => {
-    const R = art.R, white = '#f0ece0', red = '#c83a3a', iron = '#2a3040', wood = '#5a4030', rock = ['#4a5060', '#3c4250', '#565c6c'];
-    drawLand(art, T, {
-      ground: { top: ['#8a8a78', '#94927e'], side: rock, lip: '#d8d0b0' },
-      beach: { top: ['#c0a878', '#b49c6e'], side: ['#5a5460', '#4a4652', '#66606c'], lip: '#f0e0b0', kind: 'sand', fleck: [.2, '#f4ecd8', '#e89a8a', '#8a7a5a'] },
-      cove: { top: ['#7a6a5a', '#706254'], side: rock, lip: '#8ac8a8', fleck: [.16, '#d8c8b0', '#4a7a5a'] },
-      moor: { top: ['#5a7a58', '#64845e'], side: ['#565c6c', '#474d5e', '#626878'], lip: '#a8c890', kind: 'leaf', fleck: [.22, '#8a6aa8', '#f0ece0', '#c8a8e8'] },
-      ledge: { top: ['#9a9078', '#8e846e'], side: rock, lip: '#f0ece0' },
-      bell: { top: ['#788a70', '#6e8268'], side: ['#4a5460', '#3c4652', '#56626c'], lip: '#c8d8b0', fleck: [.14, '#c8d8b0', '#4a5a4a'] }
-    });
-    for (const [a, b, w] of ramps) { packRamp(art, a, b, w, base, rock); K.edge([a, b], w / 2 + .1, 3, (x, y, z) => { K.box(x, y + .35, z, .24, .9, .24, wood, 'wood'); }); }
-    // surf all round the coast
-    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) if (T.H[j * GN + i] === null) {
-      const x = G0 + i * CELL + 1, z = G0 + j * CELL + 1;
-      if ([[2, 0], [-2, 0], [0, 2], [0, -2]].some(([a, b]) => T.at(x + a, z + b) !== null) && hash(i, j, 3) > .25) art.box(x + hash(i, j) - .5, -7.9, z + hash(j, i) - .5, .5 + hash(i, j, 5) * 1.2, .14, .34, '#d8f0ff', 'snow', 0, hash(i, j, 6) * 3, 0);
+    const R = art.R, white = '#f0ece0', red = '#c83a3a', iron = '#2a3040', wood = '#5a4030', rock = ['#4a5060', '#3c4250', '#565c6c'], foam = '#e8f8ff';
+    const ground = (x, z) => { const y = art.ground(x, z); return Number.isFinite(y) ? y : -40; };
+    // surf where the sea meets rock
+    for (let x = -43.5; x <= 43.5; x += 1) for (let z = -43.5; z <= 43.5; z += 1) {
+      if (ground(x, z) > SEA - 2 || hash(x, z, 3) < .35) continue;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ground(x + dx, z + dz) > SEA) { art.box(x + dx * .28, SEA + .03, z + dz * .28, dx ? .34 : .5 + hash(x, z) * .5, .08, dz ? .34 : .5 + hash(z, x) * .5, foam, 'snow'); break; }
     }
     // THE LANDMARK: the striped tower standing in its chasm, the lamp room and the great beam
-    for (let y = base, i = 0; y < 29.3; y += 3.4, i++) { const top = Math.min(29.3, y + 3.4), r = 5.5 - (y - base) * .012; K.drum(tower.x, y, tower.z, top, r, i % 2 ? red : white, 'brick'); }
-    for (const [y, a] of [[18, 1.3], [21.5, 2.3], [25.5, .4], [2, .9], [9, -.7]]) { const r = 5.15; art.glow(tower.x + Math.sin(a) * r, y, tower.z + Math.cos(a) * r, .9, 1.5, .2, '#ffd27a', 0, a, 0); art.box(tower.x + Math.sin(a) * r, y + .95, tower.z + Math.cos(a) * r, 1.3, .3, .5, iron, 'metal', 0, a, 0); }
+    for (let y = -10, i = 0; y < 29.3; y += 3.4, i++) { const top = Math.min(29.3, y + 3.4), r = 5.5 - (y + 10) * .012; K.drum(tower.x, y, tower.z, top, r, i % 2 ? red : white, 'brick'); }
+    for (const [y, a] of [[18, 1.3], [21.5, 2.3], [25.5, .4], [3, .9], [9, -.7], [9, 2.4]]) { const r = 5.2; art.glow(tower.x + Math.sin(a) * r, y, tower.z + Math.cos(a) * r, .9, 1.5, .2, '#ffd27a', 0, a, 0); art.box(tower.x + Math.sin(a) * r, y + .95, tower.z + Math.cos(a) * r, 1.3, .3, .5, iron, 'metal', 0, a, 0); }
     for (let i = 0; i < 8; i++) { const t = i / 8 * TAU + .39, x = tower.x + Math.sin(t) * 5.9, z = tower.z + Math.cos(t) * 5.9; art.box(x, 35.6, z, .24, 11, .24, iron, 'metal'); }
     for (let i = 0; i < 24; i++) { const t = i / 24 * TAU; art.box(tower.x + Math.sin(t) * 6, 41, tower.z + Math.cos(t) * 6, 1.65, .6, .6, iron, 'metal', 0, t, 0); }
     for (const [y, r, c] of [[41.3, 5.6, red], [42.3, 4.4, red], [43.3, 3, red], [44.3, 1.7, red], [45.3, .5, '#fff2a8']]) K.drum(tower.x, y, tower.z, y + 1.02, r, c, 'roof');
@@ -987,45 +1098,60 @@ const lighthouse = (() => {
     const ray_ = art.group(tower.x, 38, tower.z, (b, l) => { for (let i = 1; i < 19; i++) l.box(0, -i * .42, i * 2.5, .3 + i * .19, .16, 1.5, i % 2 ? '#fff6c8' : '#ffe88a'); });
     art.anim((dt, t) => { const a = t % beam / beam * TAU; ray_.rotation.y = a; lamp.rotation.y = a; });
     // where each bridge of light will be: lantern posts at both ends, and motes along the way
-    for (const [a, b] of [[[18, 8, -22], [6, 14, -20]], [[-38, 6, 4], [-38, 6, -8]]]) {
-      for (const q of [a, b]) for (const s of [-2, 2]) { const L = Math.hypot(b[0] - a[0], b[2] - a[2]), x = q[0] - (b[2] - a[2]) / L * s, z = q[2] + (b[0] - a[0]) / L * s; art.box(x, q[1] + .5, z, .3, 1.6, .3, iron, 'metal'); art.glow(x, q[1] + 1.55, z, .5, .5, .5, '#fff2a8', 0, .7, .7); }
-      for (let u = .1; u < 1; u += .14) art.glow(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - .7, a[2] + (b[2] - a[2]) * u, .16, .16, .16, '#fff2a8', .7, .7, .7);
+    for (const [a, b] of [[[22.3, 8, -28], [7, 14, -28]], [[-40, 8, -3], [-40, 8, -20]]]) {
+      for (const q of [a, b]) for (const s of [-2.1, 2.1]) { const L = Math.hypot(b[0] - a[0], b[2] - a[2]), x = q[0] - (b[2] - a[2]) / L * s, z = q[2] + (b[0] - a[0]) / L * s; art.box(x, q[1] + .5, z, .3, 1.6, .3, iron, 'metal'); art.glow(x, q[1] + 1.55, z, .5, .5, .5, '#fff2a8', 0, .7, .7); }
+      for (let u = .08; u < 1; u += .1) art.glow(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - .7, a[2] + (b[2] - a[2]) * u, .16, .16, .16, '#fff2a8', .7, .7, .7);
     }
-    // the sea cave: glowing shards, drips and old crates in the dark
-    for (let i = 0; i < 18; i++) { const s = i % 2 ? 1 : -1, x = -30 + s * 3.4, z = -16 + i * .86, h = .5 + hash(i, 1) * 1.6; K.glow(x, 6.3 + hash(i, 2) * 3.4, z, .22, h * .5, .22, i % 3 ? '#5affc8' : '#8ab8ff', i, .5); if (i % 3 === 0) art.box(x + s * .1, 13 - h / 2, z, .5, h, .5, '#4a5868', 'stone'); }
-    for (let i = 0; i < 26; i++) K.decal(-33 + R() * 6, 6, -17 + R() * 16, .22 + R() * .3, .2, i % 3 ? '#d8c8b0' : '#5affc8', R() * 3, .02 + (i % 4) * .002);
-    // the bitten edge: the sea stops at a tooth-marked brink, and past it there is nothing
-    for (let i = 0; i < 40; i++) {
-      const u = i / 39, x = 52 + Math.sin(u * PI * 7) * 4 - u * 4, z = -60 + u * 120, bite = Math.abs(Math.sin(u * PI * 7));
-      art.far(x + 8, -7.6, z, 10, .4, 3.4, '#05060c'); art.far(x + 3 - bite * 2, -7.2, z, 1.4 + bite, 1.2, 3.1, '#e8f4ff', 'snow'); art.far(x + 15, -8, z, 12, .2, 3.3, '#000004');
-      if (i % 3 === 0) art.far(x + 4, -6.4 + bite * 2, z, 1.1, 2.6, 1.4, '#c8d8f0', 'snow');
-    }
-    // boats on the water and sea stacks far out
-    const hull = (x, z, yaw, c) => {
-      const c_ = Math.cos(yaw), s = Math.sin(yaw), put = (lx, y, lz, w, h, d, col, kind, rz = 0) => art.box(x + lx * c_ + lz * s, y, z - lx * s + lz * c_, w, h, d, col, kind, 0, yaw, rz);
-      put(0, -7.5, 0, 2.4, 1.2, 5.6, c, 'wood'); put(0, -7.5, 3.1, 1.4, 1.1, 1.4, c, 'wood'); put(0, -6.8, 0, 2.8, .3, 5.8, '#f4ecd8', 'wood');
-      put(0, -3.6, .4, .24, 6.4, .24, wood, 'wood'); put(.9, -3.2, .4, 1.6, 3.4, .08, '#e8e0c8', 'cloth'); art.glow(x, -.2, z, .4, .4, .4, '#ffd27a');
-    };
-    for (const [x, z, yaw, c] of [[-7, 40, .3, '#c83a3a'], [-6, 8, 1.5, '#2a7aa8'], [10, -24, -.9, '#e8a83a'], [40, 0, -.2, '#8a5ac8']]) hull(x, z, yaw, c);
-    for (const [x, z, h] of [[-54, -20, 18], [-50, 30, 9], [14, -56, 22], [34, -52, 12], [-10, 54, 8], [52, -44, 14]]) for (let k = 0; k < 4; k++) art.far(x + hash(x, k) * 2, -8 + h * (k + .5) / 4, z + hash(z, k) * 2, 7 - k * 1.3, h / 4 + .1, 7 - k * 1.3, rock[k % 3], 'stone', 0, k, 0);
-    // turf over the cave roof, tide pools and drift planks on the cove, ripple lines on the sand
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 9; j++) K.decal(-33 + i * 2, 14, -17 + j * 2, 2, 2, tone(hash(i, j) < .5 ? '#5a7a58' : '#64845e', .96 + hash(j, i) * .08), 0, .012, 'leaf');
-    for (const [x, z, r] of [[-37, 26, 1.8], [-21, 33, 1.4], [-37, 2, 1.5], [-17, 9, 1.1]]) { K.decal(x, 6, z, r * 2, r * 1.3, '#245a72', .4, .02); K.decal(x + .3, 6, z + .2, r * 1.3, r * 2, '#2a6a82', .4, .024); K.lit(x - .3, 6, z, r * .7, .1, '#bfe8ff', .4, .034); K.paintRing(x, 6, z, r * 1.2, '#b8a888', 14, .34, .016); }
-    for (let i = 0; i < 16; i++) K.decal(-38 + hash(i, 1) * 22, 6, 0 + hash(i, 2) * 34, 1.6 + hash(i, 3) * 1.4, .28, i % 2 ? '#4a3628' : '#a89070', hash(i, 4) * 3, .03 + i * .0005);
-    for (let i = 0; i < 44; i++) K.decal(2 + hash(i, 5) * 40, 0, 13 + hash(i, 6) * 29, 1.4 + hash(i, 7) * 2, .16, '#d8c090', .15, .014 + (i % 4) * .001);
-    // floor marks
+    // the sea cave: glowing shards, drips, old crates and a smugglers' lamp in the dark
+    for (let i = 0; i < 20; i++) { const s = i % 2 ? 1 : -1, x = -39 + i * .8, z = -12.4 + s * 3.2, h = .5 + hash(i, 1) * 1.6; art.glow(x, .3 + h * .3 + hash(i, 2) * 1.8, z, .22, h * .5, .22, i % 3 ? '#5affc8' : '#8ab8ff', 0, i, .4 * s); }
+    for (let i = 0; i < 30; i++) K.decal(-39 + R() * 15, 0, -15 + R() * 5.6, .22 + R() * .4, .2, i % 3 ? '#8aa8a0' : '#5affc8', R() * 3, .02 + (i % 4) * .002);
+    art.box(-27, .5, -15.4, 1, 1, 1, '#7a5a38', 'wood', 0, .4, 0); art.glow(-27, 1.3, -15.4, .4, .5, .4, '#ffd27a'); art.box(-23.4, .35, -13.8, .9, .7, .7, '#8a6a48', 'wood');
+    // the blowhole: a ring of wet stones and spray
+    K.paintRing(-29, 0, -10, 1.7, '#e8f8ff', 14, .3, .05); art.smoke(-29, .4, -10, ['#e8f8ff', '#bfe8ff'], 2.2); art.sparkle(-29, 4, -10, 1.6, [foam, '#bfe8ff'], 14, 5);
+    // moor: stone walls along the brink, heather, a cairn and sheep-bitten tufts
+    for (let i = 0; i < 26; i++) { const x = -32 + i * 1.5; if (ground(x, -7.6) > 13) art.box(x, 14.3, -7.4 + hash(i) * .2, 1.1, .6 + hash(i, 2) * .3, .5, '#8a8a94', 'stone', 0, hash(i, 3) * .3, 0); }
+    for (let i = 0; i < 150; i++) { const x = -32 + hash(i, 5) * 39, z = -42 + hash(i, 6) * 33, y = ground(x, z); if (y < 13.9 || y > 14.1 || (x > -15 && x < -1 && z > -24 && z < -12)) continue; K.box(x, y + .16, z, .3, .3, .3, ['#8a6aa8', '#a88ac8', '#6a8a50'][i % 3], 'leaf', hash(i, 7) * 3); }
+    for (let k = 0; k < 6; k++) art.box(-3 + (k % 2) * .1, 14.2 + k * .34, -43, 1.3 - k * .19, .34, 1.2 - k * .17, k % 2 ? '#8a8a94' : '#aaaab4', 'stone', 0, k, 0);
+    // shells and tide lines on the sand
+    for (let i = 0; i < 90; i++) { const x = 2 + hash(i, 5) * 40, z = 15 + hash(i, 6) * 27, y = ground(x, z); if (y !== 0) continue; if (i % 3) K.decal(x, 0, z, 1.2 + hash(i, 7) * 2, .16, '#c8a870', .15, .014 + (i % 4) * .001); else art.box(x, .06, z, .24, .12, .2, i % 2 ? '#f4ecd8' : '#e89a8a', 'bone', 0, i, 0); }
+    for (let i = 0; i < 70; i++) { const q = map.sites[['a', 'b', 'c'][i % 3]], x = q.x + (hash(i, 11) - .5) * (q.w + 5), z = q.z + (hash(i, 12) - .5) * (q.d + 5); if (Math.abs(ground(x, z) - q.y) > .1) continue; if (i % 3 === 0) K.decal(x, q.y, z, .5 + hash(i, 13), .3, '#8a7058', hash(i, 14) * 3, .012); else { art.box(x, q.y + .09, z, .14, .18, .14, i % 3 === 1 ? '#8ac86a' : '#b89ad8', 'leaf', 0, i, 0); art.box(x + .2, q.y + .06, z + .12, .1, .12, .1, '#f4ecd8', 'leaf', 0, i, 0); } }
+    for (const [x, z] of [[8.5, 33.5], [-34.5, 26.5]]) { const y = ground(x, z); for (let i = 0; i < 6; i++) art.box(x + Math.sin(i) * .7, y + .12, z + Math.cos(i) * .7, .4, .24, .3, '#6a6a74', 'stone', 0, i, 0); art.fire(x, y + .2, z, ['#ff8a2a', '#ffd27a'], .9); art.box(x + 1.4, y + .3, z, .4, .6, 1.6, '#6a4a30', 'wood', 0, .3, 0); }
     K.paintRing(-8, 14, -18, 5.6, white, 36, .24, .02);
     for (let i = 0; i < 8; i++) { const t = i / 8 * TAU, L = i % 2 ? 3 : 4.8; K.decal(-8 + Math.sin(t) * L / 2, 14, -18 + Math.cos(t) * L / 2, i % 2 ? .24 : .4, L, i === 4 ? red : white, t, .022 + i * .001); }
-    K.paintRing(14, 0, 27, 4.8, '#f0e0b0', 30, .22, .02); K.paintRing(-28, 6, 20, 4.6, '#c8a878', 28, .22, .02); K.paintRing(30, 8, -28, 3.4, '#c8d8b0', 24, .24, .02);
-    for (let i = 0; i < 26; i++) K.decal(30 - i * .65 + hash(i) * .4, 0, 33 - Math.sin(i * .2) * 4, 1.3, 1, '#9a8a68', .3, .016 + (i % 3) * .002);
+    K.paintRing(14, 0, 27, 4.8, '#f0e0b0', 30, .22, .02); K.paintRing(-28, 6, 20, 4.6, '#d8c890', 28, .22, .02); K.paintRing(30, 8, -28, 3.4, '#e8f0c8', 24, .24, .02);
+    // the storm gate: ship's timbers over the cutting and an iron arch high on the tower stair
+    for (const [g, c, top] of [[map.gates[0], wood, 6.2], [map.gates[1], iron, 5.6]]) {
+      const cs = Math.cos(g.yaw), sn = Math.sin(g.yaw);
+      for (const e of [-1, 1]) { const x = g.x + cs * e * (g.w / 2 + 1), z = g.z - sn * e * (g.w / 2 + 1); art.box(x, g.y + top / 2 - 1, z, .7, top + 2, .7, c, 'wood', 0, g.yaw, e * .06); art.glow(x, g.y + top + .5, z, .6, .7, .6, '#fff2a8', 0, .7, 0); }
+      art.box(g.x, g.y + top - .2, g.z, g.w + 3, .5, .6, c, 'wood', 0, g.yaw, 0);
+      for (let i = -2; i <= 2; i++) { art.box(g.x + cs * i * .9, g.y + top - 1 + (i % 2) * .2, g.z - sn * i * .9, .1, 1, .1, iron, 'metal'); art.glow(g.x + cs * i * .9, g.y + top - 1.7 + (i % 2) * .2, g.z - sn * i * .9, .3, .36, .3, i % 2 ? '#ff8a5a' : '#ffd27a'); }
+    }
+    // the bitten edge: far out the sea stops at a tooth-marked brink, and past it there is nothing
+    for (let i = 0; i < 40; i++) {
+      const u = i / 39, x = 66 + Math.sin(u * PI * 7) * 4 - u * 4, z = -70 + u * 140, bite = Math.abs(Math.sin(u * PI * 7));
+      art.far(x + 8, SEA + .1, z, 10, .2, 3.8, '#05060c'); art.far(x + 3 - bite * 2, SEA + .2, z, 1.4 + bite, 1.2, 3.6, '#e8f4ff', 'snow'); art.far(x + 17, SEA, z, 14, .1, 3.8, '#000004');
+      if (i % 3 === 0) art.far(x + 4, SEA + 1 + bite * 2, z, 1.1, 2.6, 1.4, '#c8d8f0', 'snow');
+    }
+    // a ring of buoys where the tide race begins: swim past them and you are swept back
+    for (let u = -52; u <= 52; u += 8) for (const [x, z] of [[u, -55.5], [u, 55.5], [-55.5, u], [55.5, u]]) { art.far(x, SEA + .2, z, .8, .7, .8, '#c83a3a', 'wood'); art.far(x, SEA + .75, z, .5, .4, .5, '#f0ece0', 'wood'); art.far(x, SEA + 1.12, z, .24, .3, .24, '#ffd27a'); }
+    // boats on the water and sea stacks far out
+    const hull = (x, z, yaw, c) => {
+      const c_ = Math.cos(yaw), s = Math.sin(yaw), put = (lx, y, lz, w, h, d, col, kind) => art.box(x + lx * c_ + lz * s, y, z - lx * s + lz * c_, w, h, d, col, kind, 0, yaw, 0);
+      put(0, SEA, 0, 2.2, 1, 5, c, 'wood'); put(0, SEA, 2.8, 1.3, .9, 1.3, c, 'wood'); put(0, SEA + .6, 0, 2.5, .24, 5.2, '#f4ecd8', 'wood');
+      put(0, SEA + 3, .4, .22, 5, .22, wood, 'wood'); put(.8, SEA + 3.4, .4, 1.4, 2.8, .08, '#e8e0c8', 'cloth'); art.glow(x, SEA + 5.8, z, .4, .4, .4, '#ffd27a');
+    };
+    for (const [x, z, yaw, c] of [[-6, 22, .3, '#c83a3a'], [52, 20, 1.5, '#2a7aa8'], [-52, 2, -.9, '#e8a83a'], [14, -52, -.2, '#8a5ac8']]) hull(x, z, yaw, c);
+    for (const [x, z, h] of [[-58, -20, 20], [-52, 32, 11], [14, -60, 24], [36, -56, 14], [-10, 58, 9], [54, -44, 16]]) for (let k = 0; k < 4; k++) art.far(x + hash(x, k) * 2, -8 + h * (k + .5) / 4, z + hash(z, k) * 2, 7 - k * 1.3, h / 4 + .1, 7 - k * 1.3, rock[k % 3], 'stone', 0, k, 0);
+    // the road from the landing
+    for (let i = 0; i < 26; i++) K.decal(31 - i * .65 + hash(i) * .4, 0, 31 - Math.sin(i * .2) * 3, 1.3, 1, '#a89470', .3, .016 + (i % 3) * .002);
     // the arrival lantern and the home one: iron frames as tall as a house
     const lantern = (x, y, z, yaw) => K.archway(x, y, z, yaw, (px, py, pz, i) => { K.raw.box(px, py, pz, .5, 1.04, .5, iron, 'metal', yaw); if (i === 6) K.raw.glow(px, py + .7, pz, .7, .7, .7, '#ffd27a', yaw); }, (px, py, pz, i) => { art.box(px, py, pz, 1.16, .5, .6, iron, 'metal', 0, yaw, i * -.09); if (i === 0) { art.glow(px, py + 1, pz, 1, 1.2, 1, '#fff2a8', 0, yaw + .7, 0); art.box(px, py + 1.8, pz, 1.6, .3, 1.6, red, 'roof', 0, yaw, 0); } });
     lantern(33, 0, 39.4, PI); lantern(30, 8, -36.4, 0);
     // gulls, and stars far out
-    const gulls = Array.from({ length: 5 }, (_, i) => art.group(0, 0, 0, b => { b.box(0, 0, 0, .3, .24, .8, white, 'fur'); for (const s of [-1, 1]) b.box(s * .65, .1, 0, 1, .08, .4, white, 'fur', 0, 0, s * .3); b.box(0, 0, .5, .14, .1, .26, '#e8a83a'); }));
+    const gulls = Array.from({ length: 3 }, (_, i) => art.group(0, 0, 0, b => { b.box(0, 0, 0, .3, .24, .8, white, 'fur'); for (const s of [-1, 1]) b.box(s * .65, .1, 0, 1, .08, .4, white, 'fur', 0, 0, s * .3); b.box(0, 0, .5, .14, .1, .26, '#e8a83a'); }));
     art.anim((dt, t) => gulls.forEach((g, i) => { const a = t * (.2 + i * .03) + i * 1.4, r = 14 + i * 4; g.position.set(tower.x + Math.sin(a) * r, 30 + i * 2.2 + Math.sin(t + i) * .8, tower.z + 10 + Math.cos(a) * r); g.rotation.y = a + PI / 2; }));
-    for (let i = 0; i < 40; i++) art.far(Math.sin(i * 2.39) * 75, 14 + hash(i) * 45, Math.cos(i * 2.39) * 75, .45, .45, .45, '#e8f4ff');
-    art.sparkle(tower.x, 39, tower.z, 3, ['#fff2a8', '#ffffff'], 4, .2); art.sparkle(50, -6, 0, 30, ['#d8f0ff'], 5, .6); art.sparkle(-30, 8, -14, 3, ['#8affd8'], 3, .4);
+    for (let i = 0; i < 40; i++) art.far(Math.sin(i * 2.39) * 85, 14 + hash(i) * 45, Math.cos(i * 2.39) * 85, .45, .45, .45, '#e8f4ff');
+    art.sparkle(tower.x, 39, tower.z, 3, ['#fff2a8', '#ffffff'], 4, .2); art.sparkle(62, 1, 0, 30, ['#d8f0ff'], 5, .6); art.sparkle(-32, 2, -12, 5, ['#8affd8'], 3, .4);
   });
   return map;
 })();
@@ -1072,6 +1198,9 @@ const railway = (() => {
   P.pa('P-coil', [[30, 6, -36], [25.6, 6, -36]], { skin: 'viaduct', hold: 'none' });
   P.sp('coil', { x: 20.6, z: -36, r: 5, y0: 6, y1: 22, a0: PI / 2, sweep: -PI * 5, skin: 'iron', look: 'stairs' });
   P.br('coil-T', [15.6, 22, -36], [13, 22, -36], { skin: 'iron', w: 3, sag: 0 });
+  // an iron fence rings the coil's well, so the only way onto the stair is through its gate
+  const coilFence = Array.from({ length: 15 }, (_, i) => { const a = PI / 2 + .25 + i * (TAU - .5) / 14; return [20.6 + Math.sin(a) * 7.25, 6, -36 + Math.cos(a) * 7.25]; });
+  for (let i = 0; i + 1 < coilFence.length; i++) P.add({ k: 'wall', a: coilFence[i], b: coilFence[i + 1], h: 2.4, t: .3, hide: true });
   // over the hill: a long rope walk from the signal rock, and the crest right above the tunnel
   P.deck(-20, 18, -4, 8, 16, { skin: 'crest', hold: 'none' });
   P.br('T-hill', [-2, 22, -31], [-8, 18, -10], { skin: 'sleepers', w: 3, style: 'planks', sag: .3 });
@@ -1113,7 +1242,7 @@ const railway = (() => {
     lm: site(34, 6, -31, 3, 3), hide: site(-20, 0, -4, 6, 8), npc: site(-31, 6, 34, 2, 2), s0: site(-6, 6, 17, 1, 1), s1: site(16, 12, 7, 1, 1)
   };
   const map = {
-    id: 'railway', name: 'The Ghost Railway', line: 'Every lost guest wants to get somewhere.', cast: 'railway', arriveName: 'The signal arch', homeHint: 'Walk into the tunnel mouth',
+    id: 'railway', name: 'The Ghost Railway', line: 'Every lost guest wants to get somewhere.', cast: 'railway', feel: 'open', style: 'walkways', arriveName: 'The signal arch', homeHint: 'Walk into the tunnel mouth',
     theme: { sky: ['#02040a', '#1f4450'], fog: [44, 140], sun: '#b8e8e0', light: [.72, .94, .98], air: ['#8affd8'], abyss: { type: 'stars', colors: ['#02060c', '#0c2430', '#8affd8'] } },
     floorY: -18,
     palette: { top: '#6a6a78', side: '#465468', under: '#242c38', trim: '#8affd8', pattern: 'stone' },
@@ -1206,6 +1335,13 @@ const railway = (() => {
     });
     const warn = art.group(0, 0, 0, (b, l) => { for (const q of [[16, 6, -22.6], [10.6, 3, -15.6], [7.4, 3, -15], [-7, 0, -20.2]]) for (const e of [-2.1, 2.1]) l.box(q[0] + e * .5, q[1] + 2.9, q[2] + e * .86, .5, .56, .5, '#ffb03a'); });
     art.anim((dt, t) => { const q = t % (goods.on + goods.off), here = q < goods.on; for (const g of spanned) g.visible = here && (q < goods.on - .9 || Math.floor(t * 8) % 2 === 0); warn.visible = q > goods.on + goods.off - 1.6 || (here && Math.floor(t * 4) % 2 === 0); });
+    // the coil's fence: iron posts and two rails, green lamps on every third one
+    for (let i = 0; i + 1 < coilFence.length; i++) {
+      const a = coilFence[i], b = coilFence[i + 1];
+      for (const h of [1.1, 2.2]) art.box((a[0] + b[0]) / 2, 6 + h, (a[2] + b[2]) / 2, .12, .12, Math.hypot(b[0] - a[0], b[2] - a[2]), iron, 'metal', 0, Math.atan2(b[0] - a[0], b[2] - a[2]), 0);
+      for (let u = 0; u < 1; u += .34) art.box(a[0] + (b[0] - a[0]) * u, 7.2, a[2] + (b[2] - a[2]) * u, .14, 2.5, .14, iron, 'metal');
+      art.box(a[0], 4.6, a[2], .3, 2.8, .3, dark, 'brick'); if (i % 3 === 0) art.glow(a[0], 8.65, a[2], .26, .3, .26, ghost);
+    }
     // two far viaducts, one high and one low, each with a lit train going round
     const loop = (r, y, v, cars, col) => {
       for (let i = 0; i < 56; i++) { const t = i / 56 * TAU, x = Math.sin(t) * r, z = Math.cos(t) * r; art.far(x, y - .6, z, TAU * r / 56 + .2, 1, 3, stone, 'brick', 0, t, 0); if (i % 4 === 0) { art.far(x, (y - 20) / 2, z, 2, y + 20, 2, dark, 'brick'); art.far(x, y - 2, z, 4.4, 1.2, 2.4, dark, 'brick', 0, t, 0); } }
@@ -1235,186 +1371,214 @@ const railway = (() => {
 })();
 
 /* ================================================================================================
-   59  The Throne on the Volcano: one mountain. Ash apron, farm shelf, vent shelf with the lava tube
-      running under it, the crater rim, the walled lava lake, and the king's spire above it all.
+   59  The Throne on the Volcano: one true cone. Ash plain and lava pools at its foot, the farm and the
+       vent shelf on its flank, a lava tube through its side, the crater lake, the rim cut into its
+       shoulder and the king's needle above it all.
    ================================================================================================ */
 const volcano = (() => {
-  const P = plan(), base = -10;
-  const lake = Po([[-34, -30], [-24, -32], [-10, -28], [-6, -18], [-8, 2], [-20, 4], [-34, 2]]);
-  const T = terrain(P, base, [
-    [Po([[-44, 22], [-20, 24], [10, 26], [44, 24], [44, 44], [-30, 44], [-44, 38]]), 0, 'apron'],
-    [Rc(-24, -2, 6, 26), 4, 'farm'],
-    [Rc(14, -4, 40, 22), 12, 'vents'],
-    [Po([[-6, -28], [40, -28], [40, -10], [-6, -10]]), 20, 'rim'],
-    [Rc(-6, -10, 14, -4), 16, 'crag'],                                  // a shoulder of rock between farm and rim
-    [Rc(40, -34, 44, -6), 26, 'crag'], [Rc(40, 6, 44, 24), 18, 'crag'], [Rc(-44, -44, -42, 10), 24, 'crag'], [Rc(8, -36, 24, -28), 27, 'crag'],
-    [lake, null],
-    [Rc(-44, -20, -36, 10), 12, 'flue'],                                // the flue ledge over the lake
-    [Rc(26, -28, 38, -18), 24, 'chimney'],                              // the chimney step
-    [Rc(-28, -44, -16, -32), 32, 'throne'],                             // the spire
-    [Ci(-36, -27, 8.6), null],                                          // the well the screw stands in
-    [Rc(-12, 26, -8, 34), null], [Rc(36, 20, 40, 44), null], [Rc(-2, 6, 14, 10), null], [Rc(34, -12, 38, 4), null], [Rc(-40, 6, -24, 10), null],
-    [Rc(18, -26, 26, -22), null],
-    [Rc(6, -4, 34, 4), null],                                            // the lava tube
-    // lava bites into the apron and the shelves, and two black crags
-    [Ci(14, 46, 13), null], [Ci(-18, 46, 7), null], [Ci(46, 46, 6), null], [Ci(44, 16, 6), null], ...mount(18, 34.5, 3.6, 7, 'crag'), ...mount(28, 34, 4.6, 6, 'crag')
-  ]);
-  const ramps = [[[-10, 0, 34], [-10, 4, 26], 4], [[38, 0, 44], [38, 12, 20], 4], [[-2, 4, 8], [14, 12, 8], 4], [[36, 12, 4], [36, 20, -12], 4], [[-24, 4, 8], [-40, 12, 8], 4], [[18, 20, -24], [26, 24, -24], 4]];
-  ramps.forEach(([a, b, w], i) => P.ramp('ramp' + i, a, b, w, { skin: 'ash' }));
-  // the lava tube: in under the vent shelf from the farm, out at a hoist on the far side
-  P.room(18, 4, 0, 24, 8, { h: 8, roof: 'flat', roofWalk: true, look: 'stone', skin: 'tube', walls: 'nsew', doors: [{ side: 'w', at: 0, w: 4, h: 3.4 }, { side: 'e', at: 0, w: 4, h: 3.4 }] });
-  P.walks.tube = { pts: [[4, 4, 0], [31, 4, 0]] };
-  P.deck(32, 4, -2, 4, 6, { skin: 'ash', hold: 'none' });
-  P.lift('H-C', { x: 32, y: 4, z: -6.6, w: 3.8, d: 3.2, to: [0, 16, -1.8], skin: 'lift', speed: 6, mode: 'rider' });
-  // the spire: a screw of black glass from the flue ledge, or the long way round the back of the crater
-  P.pa('F-screw', [[-38, 12, -15], [-36, 12, -21]], { skin: 'flue', hold: 'none' });
-  P.sp('screw', { x: -36, z: -27, r: 6, y0: 12, y1: 32, a0: 0, sweep: PI * 4.5, skin: 'glassy', look: 'stairs' });
-  P.br('screw-T', [-30, 32, -27], [-25, 32, -33], { skin: 'glassy', w: 3, sag: 0 });
-  P.pa('C-T', [[0, 20, -28], [0, 25.6, -42], [-16, 32, -42]], { skin: 'glassy' });
-  // the slab bridge: it floats up out of the lake only when the lava is raised
-  P.br('F-C', [-36, 12, -12], [-6, 20, -18], { skin: 'slab', w: 3, style: 'planks', when: { flag: 'vent', on: true, secs: 2 } });
-  P.zip('T-A', [-20, 32, -34], [-22, 4, 14], { shortcut: true });
-  P.zip('C-S', [-3, 20, -12], [-16, 4, 22], { shortcut: true });
-  // a slab of crust that rises on the heat from the apron to the vent shelf
-  const riser = P.deck(10, 0, 32, 4, 4, { skin: 'slab', hold: 'none', move: { to: [6, 12, -8], period: 18, hold: 3 } });
-  P.ride('riser', riser, [10, 0, 28.5], [10, 0, 32], [16, 12, 24], [16, 12, 20]);
-  // the lake: a beach at the foot of the chain, and crust rafts that drift on it when it is low
-  P.deck(-31, 3, -4, 6, 6, { skin: 'beach', hold: 'none' });
-  P.lad('chain', { x: -34.2, z: -4, y0: 3, y1: 12, yaw: PI / 2, style: 'chain' });
-  P.deck(-34.9, 12, -4, 2.2, 4, { skin: 'flue', hold: 'none' });
-  const raft = (pts, period, phase) => P.deck(pts[0][0], 3, pts[0][2], 3.6, 3.6, { skin: 'crust', hold: 'none', float: { water: 'lava', off: 1 }, route: { pts, period, phase, stops: 2.5 } });
-  raft([[-26.2, 3, -3], [-18, 3, -4], [-12, 3, -22], [-27.3, 3, -17.4]], 32, 0);
-  raft([[-13, 3, -2], [-13, 3, -12], [-20, 3, -26], [-28, 3, -20]], 36, 2);
-  P.deck(-12, 3, -25.4, 3.6, 4, { skin: 'beach', hold: 'none' });         // the goat's rock
-  // high lava floats two slabs up beside the flue ledge, the way to a rock standing in the lake
-  for (const x of [-34.25, -30.75]) P.deck(x, 3.2, -17.4, 3.5, 3.4, { skin: 'crust', hold: 'none', float: { water: 'lava', off: 1.2 } });
-  P.deck(-27.25, 11.65, -17.4, 3.5, 3.6, { skin: 'glassy', hold: 'none' });
-  P.room(36, 12, 13.6, 6, 7, { h: 4, roof: 'flat', skin: 'kiln', doors: [{ side: 'w', at: 0, w: 3, h: 3, when: { flag: 'kiln' } }] });
+  const P = plan();
+  // the switchbacks and passes are land (below); these are the lines a goblin walks
+  const trails = {
+    road: [[1, 0, 29], [3, 1, 25], [1, 4, 19], [-4, 4, 18]],
+    farm: [[-1.5, 4, 11], [7, 7, 8], [12, 9.5, 14], [17, 12, 12], [20, 12, 11]],
+    shoulder: [[29, 12, 5], [35, 13.5, 1], [37, 15.5, -4], [34, 16, -9]],
+    pass: [[31, 16, -11], [26, 17.5, -17], [20, 20, -19], [15, 20, -19]],
+    exit: [[14, 20, -23], [20, 21, -27], [26, 23, -27], [31, 24, -24]],
+    spire: [[4, 20, -25], [3, 22, -32], [-1, 24.5, -36.5], [-8, 28, -38.5], [-14, 31, -39], [-20, 32, -38]]
+  };
+  for (const [k, pts] of Object.entries(trails)) P.walks[k] = { pts };
+  P.walks.tube = { pts: [[-2, 4, 8], [6, 4, 1], [12, 4, 0], [31, 4, 0], [36, 4, 3]] };
 
-  const hats = (x, y, z, turn = 0) => P.prop(x, y, z, 1.2, 1.3, 3.4, (px, py, pz, a) => { a.box(px, py + .2, pz, 1.1, .4, 3.4, '#2a1a1e', 'crack'); for (let i = -1; i <= 1; i++) { a.box(px, py + .46, pz + i * 1.1, .9, .12, .9, '#d8b858', 'cloth', 0, turn + i * .3, 0); a.box(px, py + .72, pz + i * 1.1, .5, .44, .5, '#e8c868', 'cloth', 0, turn + i * .3, 0); a.box(px, py + .62, pz + i * 1.1, .54, .12, .54, '#c83a2a', 'cloth', 0, turn + i * .3, 0); } });
-  const peppers = (x, y, z) => P.prop(x, y, z, 2.8, 1.3, 1.2, (px, py, pz, a) => { a.box(px, py + .18, pz, 2.8, .36, 1.2, '#4a2a1a', 'sand'); for (let i = -1; i <= 1; i++) { a.box(px + i * .9, py + .6, pz, .16, .6, .16, '#3a7a2a', 'leaf'); a.box(px + i * .9, py + 1, pz, .7, .34, .7, '#4a9a3a', 'leaf', 0, i, 0); for (const e of [-.26, .26]) a.box(px + i * .9 + e, py + .78, pz + e, .16, .42, .16, i % 2 ? '#e8301a' : '#ff8a1a', 'plain', 0, 0, e); } });
-  const chairs = (x, y, z, n) => P.prop(x, y, z, 1.4, .5 + n * .66, 1.4, (px, py, pz, a) => {
-    for (let k = 0; k < n; k++) { const yy = py + k * .66, t = k * 1.3 + x, c = ['#a86a3a', '#8a4a2a', '#c8905a', '#6a8a9a', '#a8404a'][k % 5], c_ = Math.cos(t), s = Math.sin(t); a.box(px, yy + .42, pz, .95, .13, .95, c, 'wood', 0, t, 0); a.box(px - s * .42, yy + .85, pz - c_ * .42, .95, .75, .12, c, 'wood', 0, t, 0); for (const e of [-.36, .36]) for (const f of [-.36, .36]) a.box(px + e * c_ + f * s, yy + .2, pz - e * s + f * c_, .12, .4, .12, c, 'wood'); }
-  });
-  // a great fang of black rock
-  const fang = (x, y, z, h) => P.prop(x, y, z, 2, h, 2, (px, py, pz, a) => { for (let k = 0; k < 4; k++) a.box(px + k * .12, py + h * (k + .5) / 4, pz, 2 - k * .46, h / 4 + .1, 2 - k * .46, k % 2 ? '#241830' : '#30202c', 'crack', 0, k * .6 + x, k * .05); a.glow(px + .5, py + h * .3, pz + .9, .2, h * .3, .2, '#ff6a1f'); });
-  hats(-21, 4, 12); hats(-21, 4, 19); hats(1, 4, 19); peppers(-17, 4, 4.4); peppers(-8, 4, 4.4); peppers(-1, 4, 23.6);
-  chairs(-39, 0, 41, 4); chairs(29, 12, 20.6, 3); chairs(-41, 12, -13, 5); chairs(36.4, 24, -26, 4); chairs(-3.4, 20, -24, 3); chairs(-26, 32, -34, 3);
-  fang(-25, 0, 40, 6); fang(4, 0, 39, 4); fang(24, 0, 30, 7); fang(-2, 0, 28, 3); fang(16, 12, -2 + 8, 4); fang(21, 20, -26, 5); fang(-4, 20, -14.5, 3.4); fang(-41, 12, 2, 4.4);
-  P.prop(20.4, 12, 20.4, 1.3, 1.6, 1.3, (x, y, z, a) => { for (const yaw of [0, PI / 4]) { a.box(x, y + .4, z, 1.2, .8 + yaw * .02, 1.2, '#5a5a62', 'metal', 0, yaw, 0); a.box(x, y + 1.05 + yaw * .02, z, 1.4, .3, 1.4, '#c85a2a', 'metal', 0, yaw, 0); } a.glow(x, y + 1.32, z, .5, .1, .5, '#ffd23a'); });
+  // ways up that are not stairs: vent geysers, an updraft, rock and bone to climb, an ore cart
+  P.add({ k: 'pad', kind: 'geyser', x: -3, y: 4, z: 20.5, to: [19, 12, 16], every: 4.5, r: 1.2 });
+  P.add({ k: 'pad', kind: 'geyser', x: 28, y: 12, z: 5.5, to: [32, 16, -8], every: 5.5, phase: 2, r: 1.2 });
+  P.add({ k: 'climb', a: [-29, -8.5], b: [-29, -3.5], y0: 11, y1: 20, yaw: PI / 2, style: 'bone' });
+  P.add({ k: 'climb', a: [-18, 15], b: [-18, 9], y0: 4, y1: 12, yaw: PI / 2, style: 'chain' });
+  P.lift('H-C', { x: 37.5, y: 4, z: 4.6, w: 3, d: 3, look: 'cart', speed: 6, mode: 'call', color: '#8a6a58', pts: [[41, 8.5, -1], [41, 13, -8], [36.5, 16, -10]] });
+  // floating crust on the crater lake: from the chain beach out to the goat's rock
+  P.add({ k: 'deck', x: -23, y: 11, z: -6, w: 3.6, d: 3.6, skin: 'crust', hold: 'none', float: { water: 'lava', off: 1 }, route: { pts: [[-23, 11, -6], [-18, 11, -11], [-14, 11, -16.6]], period: 24, stops: 3, loop: false } });
+  P.walks.raft = { kind: 'mov' };
+  P.br('rib', [-29.3, 20, -13], [-24.6, 20, -13], { skin: 'bone', style: 'planks', sag: .3 });
+  P.zip('T-A', [-22.2, 32, -32.6], [-31, 20, -3], { shortcut: true });
+  // a god's rib bridges the farm to a lookout stack
+  P.br('farm-rib', [-18.5, 12, 14], [-9.5, 12, 25], { skin: 'bone', style: 'planks', sag: 0 });
+  P.zip('C-S', [33.5, 24, -19], [31, 12, 17], { shortcut: true });
+  P.zip('W-S', [-33, 12, 15.2], [-34, 0, 30], { shortcut: true });
+  P.room(36.5, 12, 13.6, 6, 7, { h: 4, roof: 'flat', skin: 'kiln', doors: [{ side: 'w', at: 0, w: 3, h: 3, when: { flag: 'kiln' } }] });
 
   const sites = {
     a: site(-10, 4, 15, 14, 12), b: site(24, 12, 12, 14, 12), c: site(8, 20, -19, 14, 12), top: site(-22, 32, -38, 8, 8),
     lm: site(-2, 20, -20, 3, 3), hide: site(18, 4, 0, 10, 5), npc: site(-31, 0, 31, 2, 2), s0: site(2, 0, 30, 1, 1), s1: site(-2, 4, 14, 1, 1)
   };
   const map = {
-    id: 'volcano', name: 'The Throne on the Volcano', line: 'He has your chairs, and he is sitting on the tallest.', cast: 'volcano', arriveName: 'The black glass gate', homeHint: 'Walk into the chimney gate',
-    theme: { sky: ['#1c0400', '#c84018'], fog: [52, 165], sun: '#ffd0a0', light: [1, .88, .82], air: ['#ff5a1f', '#ffb02e'], abyss: { type: 'lava', colors: ['#2a0804', '#8a1a08', '#ff8a1a'] } },
+    id: 'volcano', name: 'The Throne on the Volcano', line: 'He has your chairs, and he is sitting on the tallest.', cast: 'volcano', feel: 'open', arriveName: 'The black glass gate', homeHint: 'Walk into the chimney gate',
+    theme: { sky: ['#1c0400', '#c84018'], fog: [60, 175], sun: '#ffd0a0', light: [1, .88, .82], air: ['#ff5a1f', '#ffb02e'], abyss: { type: 'lava', colors: ['#2a0804', '#8a1a08', '#ff8a1a'] } },
     floorY: -14,
     palette: { top: '#5a3a40', side: '#3a2428', under: '#1c1014', trim: '#ff8a3a', pattern: 'stone' },
     skins: {
-      ash: { top: '#9a8478', side: '#4a3a38', under: '#2a2020', trim: '#ffb02e', pattern: 'sand' },
-      flue: { top: '#76585a', side: '#4a2e30', under: '#2a181a', trim: '#ff8a3a', pattern: 'brick' },
-      glassy: { top: '#5a4a6a', side: '#241830', under: '#100a18', trim: '#c86aff', pattern: 'metal' },
-      slab: { top: '#8a4a3a', side: '#c8481a', under: '#8a2a08', trim: '#ffd23a', pattern: 'stone' },
+      ash: { top: '#94807a', side: '#4a3a38', under: '#2a2020', trim: '#ffb02e', pattern: 'sand' },
+      basalt: { top: '#80606a', side: '#6c464c', under: '#1c1014', trim: '#c85a3a', pattern: 'stone' },
+      cliff: { top: '#6a484c', side: '#64383a', under: '#241418', trim: '#b45a3a', pattern: 'stone' },
+      farm: { top: '#b07c52', side: '#5a3a30', under: '#2a181a', trim: '#e8c868', pattern: 'sand' },
+      path: { top: '#bc9a7c', side: '#4a3a38', under: '#2a2020', trim: '#ffd27a', pattern: 'sand' },
+      vents: { top: '#8e7a88', side: '#4a3440', under: '#2a1c24', trim: '#ffb02e', pattern: 'stone' },
+      ember: { top: '#a0645a', side: '#7a3430', under: '#1c1014', trim: '#ff5a1f', pattern: 'stone' },
+      glassy: { top: '#6a547e', side: '#2a1c38', under: '#100a18', trim: '#c86aff', pattern: 'metal' },
+      tube: { top: '#54343c', side: '#3a2024', under: '#1c0e10', trim: '#ff5a1f', pattern: 'stone', wall: '#4a2a34' },
+      bone: { top: '#c8b498', side: '#8a7460', under: '#4a3c30', trim: '#f0e0c0', pattern: 'bone' },
       crust: { top: '#4a2a28', side: '#ff6a1f', under: '#c83a08', trim: '#ffb02e', pattern: 'stone' },
-      beach: { top: '#6a4a44', side: '#3a2428', under: '#1c1014', trim: '#ff8a3a', pattern: 'sand' },
-      tube: { top: '#4a3038', side: '#3a2024', under: '#1c0e10', trim: '#ff5a1f', pattern: 'stone', wall: '#4a2a34' },
-      kiln: { top: '#8a5a48', side: '#6a3428', under: '#381a12', trim: '#ffd27a', pattern: 'brick', wall: '#8a4a38' },
-      lift: { top: '#8a8a96', side: '#4a4a58', under: '#2a2a36', trim: '#ffd23a', pattern: 'metal' }
+      kiln: { top: '#8a5a48', side: '#6a3428', under: '#381a12', trim: '#ffd27a', pattern: 'brick', wall: '#8a4a38' }
+    },
+    land: {
+      cell: 1, box: [-44, -44, 44, 44], base: -10, y: -6, seed: 59, skin: 'basalt', rock: 'cliff', bands: [{ above: 25, skin: 'ember' }],
+      ops: [
+        { op: 'raise', shape: { poly: [[-44, 30], [-40, 40], [-28, 44], [-20, 38], [-8, 43], [4, 40], [18, 44], [24, 36], [36, 40], [44, 30], [39, 18], [39, 9], [37, 0], [37, -14], [38, -34], [44, -42], [28, -44], [6, -40], [-10, -44], [-30, -43], [-44, -40], [-38, -22], [-44, -6], [-40, 10]], rough: .5 }, y: 0 },
+        { op: 'paint', shape: { rect: [0, 34, 88, 20] }, skin: 'ash' },
+        { op: 'mount', at: [-2, -18], r: 45, y: 31, r1: 9, crag: .45, rough: .4 },
+        { op: 'raise', shape: { at: [-22, -38], r: 6.2 }, y: 32 },
+        { op: 'raise', shape: { at: [33, -25], r: 8, rough: .5 }, y: 21 },          // a little cone budding on the flank
+        { op: 'paint', shape: { at: [-6, -16], r: 25, rough: .4 }, walk: false },    // the summit is bare crag
+        { op: 'paint', shape: { rect: [-3, -42.5, 30, 5] }, walk: false },
+        { op: 'raise', shape: { at: [-19, -12], r: 16, rough: .5 }, y: 20 },
+        { op: 'level', shape: { at: [-22, -38], r: 5.8 }, y: 32 },
+        { op: 'level', shape: { rect: [31.5, -23, 9, 9] }, y: 24 },
+        { op: 'level', site: 'c', margin: 1 }, { op: 'level', site: 'b', margin: 1 }, { op: 'level', site: 'a', margin: 1.5 },
+        { op: 'level', shape: { rect: [-2, -20, 6, 6] }, y: 20 },
+        { op: 'paint', shape: { rect: [-10, 15, 17, 15] }, skin: 'farm' }, { op: 'paint', shape: { rect: [24, 12, 16, 14] }, skin: 'vents' },
+        { op: 'level', shape: { rect: [36.5, 13.5, 9, 9] }, y: 12 },
+        { op: 'level', shape: { rect: [33, -10, 10, 10] }, y: 16 },                  // the shoulder under the pass
+        { op: 'level', shape: { rect: [-26.75, 10, 17.5, 12] }, y: 12 },                   // the hanging garden, west
+        { op: 'raise', shape: { rect: [23, -19, 8, 17] }, y: 26 },                   // the rock the pass is cut through
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.road },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.farm },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.shoulder },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.pass },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.exit },
+        { op: 'trail', w: 4.5, skin: 'path', pts: trails.spire },
+        // the crater lake, its chain beach and the goat's rock
+        { op: 'level', shape: { poly: [[-29, -19], [-23, -24], [-13, -23], [-8, -17], [-9, -5], [-14, -1], [-29, -1]] }, y: 8 },
+        { op: 'level', shape: { rect: [-27, -6, 4, 6] }, y: 11 },
+        { op: 'level', shape: { rect: [-12, -20.5, 5, 5] }, y: 11 },
+        { op: 'trail', w: 4, skin: 'path', pts: [[-30, 12, 10], [-35, 16, 1], [-31, 20, -8]] },   // garden to the lake's shoulder
+        { op: 'level', shape: { rect: [-8, 26, 4.6, 4.6] }, y: 12 },
+        // the lava tube: in from the farm, out on the east flank
+        { op: 'cave', pts: [[-2, 4, 8], [6, 4, 1], [12, 4, 0], [31, 4, 0], [36, 4, 3]], w: 6, h: 5.5, skin: 'tube', under: 'stalactite' },
+        { op: 'level', shape: { rect: [38, 6.5, 6, 7] }, y: 4 },
+        { op: 'cave', pts: [[-22, 20, -25], [-22, 20, -33]], w: 4, h: 3.6 },        // the niche under the needle
+        { op: 'level', shape: { rect: [-23, -13, 4, 4] }, y: 20 },                 // the lonely stack in the lake
+        // lava eating into the plain
+        { op: 'dig', shape: { at: [-39, -6], r: 7, rough: .5 }, y: -7 }, { op: 'dig', shape: { at: [31, 37], r: 8, rough: .5 }, y: -7 }, { op: 'dig', shape: { at: [-15, 41], r: 5, rough: .4 }, y: -7 },
+        // one-cell slots a goblin could drop into and never leave
+        { op: 'raise', shape: { rect: [-18.5, -43.5, 1, 1] }, y: 32 },
+        { op: 'raise', shape: { rect: [24, -43.5, 2, 1] }, y: 6 }
+      ]
     },
     flags: ['vent', 'kiln'],
-    volumes: [{ k: 'water', id: 'lava', kind: 'lava', x: -21, z: -14, w: 28, d: 36, bed: -10, levels: [2, 10.6], level: { flag: 'vent', secs: 4 }, deep: 'reset' }],
-    switches: [{ flag: 'vent', k: 'valve', at: [35, 12, 8], mode: 'toggle' }, { flag: 'vent', k: 'valve', at: [-41, 12, -8], mode: 'toggle' }, { flag: 'kiln', k: 'plate', at: [18, 12, -1], mode: 'hold' }],
+    volumes: [
+      { k: 'water', id: 'lava', kind: 'lava', x: -19, z: -12, w: 20, d: 22, bed: -10, levels: [10, 18], level: { flag: 'vent', secs: 6 }, deep: 'reset' },
+      { k: 'water', id: 'sea', kind: 'lava', x: 0, z: 0, w: 220, d: 220, bed: -10, levels: [-3.6], deep: 'reset' },
+      { k: 'wind', x: -25, y: 0, z: 18.6, w: 3.4, h: 12, d: 3.4, v: [0, 9, 0] }          // the hot breath up to the garden
+    ],
+    switches: [{ flag: 'vent', k: 'valve', at: [30.5, 12, 7], mode: 'toggle' }, { flag: 'vent', k: 'valve', at: [-31, 20, -1], mode: 'toggle' }, { flag: 'kiln', k: 'plate', at: [27, 12, 17], mode: 'hold' }],
+    lights: [{ at: [8, 6.5, 0], r: 8 }, { at: [22, 6.5, 0], r: 8 }],
     start: [-34, 0, 33], exit: [32, 24, -23],
-    checkpoints: [[-34, 0, 33], [-10, 4, 15], [24, 12, 12], [8, 20, -19], [-22, 32, -38], [-39, 12, -8], [32, 24, -23], [18, 4, 0]],
+    checkpoints: [[-34, 0, 33], [-10, 4, 15], [24, 12, 12], [8, 20, -19], [-22, 32, -38], [32, 24, -23], [18, 4, 0], [33, 16, -9]],
     sites, graph: 'a+b > c > top',
-    gates: [{ id: 'g1', x: 36, y: 16, z: -4, w: 4, yaw: PI, needs: ['c'] }, { id: 'g2', x: 0, y: 22.35, z: -33, w: 3, yaw: PI, needs: ['c'] }],
-    zones: [{ x: -34, y: 0, z: 33, r: 5, yaw: -.75, pitch: .34, dist: 6 }, { x: 8, y: 20, z: -19, r: 7, yaw: .95, pitch: .5, dist: 9.5 }, { x: -40, y: 12, z: -4, r: 5, yaw: -.9, pitch: .5, dist: 9.5 }],
-    secrets: [[36, 12, 13.6], [-27.25, 11.65, -17.4], [-18, 32, -42]],
-    chests: [[37, 12, 15], [-27.25, 11.65, -18.4], [-18, 32, -43], [22, 4, -2]],
+    gates: [{ id: 'g1', x: 23, y: 18.75, z: -18, w: 5, yaw: -1.89, needs: ['a', 'b'] }, { id: 'g2', x: 3.5, y: 21, z: -28.5, w: 5, yaw: -2.98, needs: ['c'] }],
+    zones: [{ x: -34, y: 0, z: 33, r: 5, yaw: -.75, pitch: .35, dist: 9.5 }, { x: 8, y: 20, z: -19, r: 7, yaw: .95, pitch: .62, dist: 9.5 }, { x: -22, y: 32, z: -38, r: 6, yaw: -.5, pitch: .5, dist: 10 }],
+    secrets: [[36.5, 12, 13.6], [-12, 11, -20.5], [-22, 20, -32], [-23, 20, -13]],
+    chests: [[37.5, 12, 15], [-13, 11, -19], [-22, 20, -31], [-7, 12, 27]],
+    nooks: [[36.5, 12, 13.6], [-12, 11, -20.5], [-22, 20, -32], [-33, 12, 14], [-22.5, 20, -12.5], [-7, 12, 27], [39, 4, 5], [-27, 11, -5]],
     props: ['sunhat row', 'pepper crop', 'vent cap', 'black fang', 'chair stack', 'black throne'],
     mechanic: { id: 'lava_crust', family: 'drift rafts' },
-    find: { id: 'goat', name: 'The Fireproof Goat', at: [-12, 3, -25], r: 2, v: 'HOLD', p: { pads: [{ x: -12, y: 3, z: -25 }], n: 1, secs: 4, label: 'Stay by the goat till it trusts you' } },
+    find: { id: 'goat', name: 'The Fireproof Goat', at: [-12, 11, -21], r: 2, v: 'HOLD', p: { pads: [{ x: -12, y: 11, z: -21 }], n: 1, secs: 4, label: 'Stay by the goat till it trusts you' } },
     walkFlags: ['kiln'], walkSpots: {},
-    tour: [[-24, 0, 32], [-10, 0, 36], 'ramp0', '@a', [-2, 4, 8], 'ramp2', '@b', [36, 12, 6], 'ramp3', '@c', 'C-T', '@top']
+    tour: [[1, 0, 29], 'road', '@a', 'farm', '@b', 'shoulder', 'pass', '@c', 'spire', '@top']
   };
   finish(map, P, [-34, 0, 39.4], [32, 24, -27]);
-  P.walks['F-C'].flag = 'vent';
 
   map.art = artOf(map, P, (art, K) => {
-    const R = art.R, ash = ['#3a2428', '#2c1a1e', '#4a2e30'], black = '#1c1014', hot = '#ff6a1f', gold = '#ffb02e', pale = '#ffe08a';
-    const rock = c => ({ top: c, side: ['#5a363a', '#46282e', '#6a4442'], rock: 'crack' });
-    drawLand(art, T, {
-      ground: { ...rock(['#5a4046', '#62464a']), lip: '#ff8a3a' },
-      apron: { ...rock(['#948480', '#9e8e88']), lip: '#f0c890', kind: 'sand', fleck: [.14, '#2a1a1e', '#2a1a1e', '#ff7a2a'] },
-      farm: { ...rock(['#ac7a54', '#a0704c']), lip: '#e8c868', kind: 'sand', fleck: [.08, '#2a1a1e', '#8ac84a'] },
-      vents: { ...rock(['#8a7884', '#968490']), lip: '#ffb02e', fleck: [.14, '#2a1a1e', '#c8b8b0'] },
-      rim: { ...rock(['#8a585a', '#966264']), lip: '#ff5a1f', fleck: [.16, '#2a1418', '#ff7a2a'] },
-      crag: { ...rock(['#2e1c24', '#38222a']), lip: '#7a3a3a', fleck: [.2, '#1c1014', '#4a3038'] },
-      flue: { ...rock(['#76585a', '#6a4c50']), lip: '#ff8a3a', rock: 'brick' },
-      chimney: { ...rock(['#8a6458', '#7e5a50']), lip: '#ffd27a', rock: 'brick' },
-      throne: { ...rock(['#665070', '#725a7c']), side: ['#241018', '#30141c', '#1c0c14'], lip: '#ffd23a' }
-    }, (x, y, z, n, dx, dz, r) => { if (y - n > 5 && r > .72) for (let k = 0; k < 4 && y - 2 - k * 1.5 > n; k++) K.glow(x - dx * (1 - .04) + Math.sin(k * 2) * .2 * Math.abs(dz), y - 1.6 - r * 3 - k * 1.5, z - dz * (1 - .04) + Math.sin(k * 2) * .2 * Math.abs(dx), dx ? .1 : .3, 1.6, dz ? .1 : .3, k % 2 ? hot : gold); });
-    for (const [a, b, w] of ramps) { packRamp(art, a, b, w, base, ash, 'crack'); K.edge([a, b], w / 2 + .1, 3.2, (x, y, z) => { K.box(x, y + .35, z, .4, .9, .4, '#30202c', 'crack'); }); }
-    packRamp(art, [0, 20, -28], [0, 25.6, -42], 3, base, ash, 'crack'); packRamp(art, [0, 25.6, -42], [-16, 32, -42], 3, base, ash, 'crack');
-    // the lava sea and the lake bed: every cut cell glows from below
-    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) if (T.H[j * GN + i] === null) {
-      const x = G0 + i * CELL + 1, z = G0 + j * CELL + 1, r = hash(i >> 1, j >> 1, 3);
-      art.glow(x, base + .4, z, CELL, .4, CELL, r < .2 ? gold : r < .6 ? '#c8400c' : '#8a1a08');
+    const R = art.R, hot = '#ff6a1f', gold = '#ffb02e', pale = '#ffe08a', black = '#1c1014', wood = '#8a5a32';
+    const chairC = ['#a86a3a', '#8a4a2a', '#c8905a', '#6a8a9a', '#a8404a'];
+    const ground = (x, z) => { const y = art.ground(x, z); return Number.isFinite(y) ? y : -40; };
+    const chair = (x, y, z, t, c, s = 1) => { const C = Math.cos(t), S = Math.sin(t); art.box(x, y + .42 * s, z, .9 * s, .13 * s, .9 * s, c, 'wood', 0, t, 0); art.box(x - S * .4 * s, y + .85 * s, z - C * .4 * s, .9 * s, .75 * s, .12 * s, c, 'wood', 0, t, 0); for (const e of [-.34, .34]) for (const f of [-.34, .34]) art.box(x + (e * C + f * S) * s, y + .2 * s, z - (e * S - f * C) * s, .12 * s, .4 * s, .12 * s, c, 'wood'); };
+    const stack = (x, z, n) => { const y = ground(x, z); for (let k = 0; k < n; k++) chair(x, y + k * .66, z, k * 1.3 + x, chairC[k % 5]); };
+    stack(-41, 40, 4); stack(33.5, 18, 3); stack(14.5, -26, 3); stack(-25.5, -41, 3); stack(-35, 14.5, 3); stack(-21.8, -14.2, 4); stack(-6.6, 27, 3); stack(36, -13.5, 2); stack(40, -40, 5);
+    // THE LANDMARK: the tiny black throne on its needle, a ring of fire behind it, stolen chairs circling it
+    for (let i = 0; i < 28; i++) { const t = i / 28 * TAU; art.glow(-22 + Math.sin(t) * 3.9, 35.6 + Math.cos(t) * 3.9, -43, .9, .34, .3, i % 2 ? gold : pale, 0, 0, -t); }
+    art.box(-22, 32.35, -41.2, 3.4, .7, 2.2, black, 'metal'); art.box(-22, 33.3, -41.2, 2.6, .6, 1.7, '#8a1a2a', 'cloth'); art.box(-22, 35.6, -42, 3, 4.8, .4, black, 'metal'); art.box(-22, 35.4, -41.75, 2, 3.8, .1, '#8a1a2a', 'cloth'); art.glow(-22, 36.6, -41.66, 1.1, 1.1, .1, gold, 0, 0, PI / 4);
+    for (const e of [-1, 1]) { art.box(-22 + e * 1.5, 34.1, -41.2, .46, 1.1, 1.8, black, 'metal'); art.glow(-22 + e * 1.55, 35.6, -41.8, .16, 4.8, .4, gold); art.box(-22 + e * 1.4, 38.4, -42, .5, 1.6, .5, black, 'metal'); art.glow(-22 + e * 1.4, 39.5, -42, .45, .7, .45, hot, 0, .7, 0); }
+    for (let i = 0; i < 22; i++) { const t = i * 1.9, r = 4.4 + (i % 3) * 1.2; chair(-22 + Math.sin(t) * r, 39 + i * .34 + (i % 2), -42 + Math.cos(t) * r * .55, t + 2, chairC[i % 5], .85); }
+    K.decal(-22, 32, -37.4, 2.2, 6, '#8a1a2a', 0, .02); for (const e of [-1.2, 1.2]) K.decal(-22 + e, 32, -37.4, .2, 6, '#ffd23a', 0, .03);
+    // black fangs crown the flanks, away from the ways
+    for (let i = 0, n = 0; i < 900 && n < 70; i++) {
+      const x = -43 + R() * 86, z = -43 + R() * 86, y = ground(x, z), slope = Math.abs(ground(x + 1, z) - y) + Math.abs(ground(x, z + 1) - y);
+      if (slope < 1.6 || y > 28 || (x > -35 && x < -6 && z > -28 && z < 8)) continue;
+      const h = 1.2 + R() * 2.8; n++;
+      for (let k = 0; k < 3; k++) K.box(x + k * .1, y + h * (k + .5) / 3 - .2, z, 1.2 - k * .36, h / 3 + .1, 1.2 - k * .36, k % 2 ? '#241830' : '#30202c', 'crack', k * .6 + i, 0, k * .05);
+      if (n % 5 === 0) K.glow(x, y + h * .4, z + .6, .14, h * .4, .14, hot);
     }
-    // turf over the lava tube
-    for (let i = 3; i < 15; i++) for (let j = -2; j < 2; j++) K.decal(i * 2 + 1, 12, j * 2 + 1, 2, 2, tone(hash(i, j) < .5 ? '#8a7884' : '#968490', .96 + hash(j, i) * .08), 0, .012);
-    // inside the tube: glowing seams, black glass teeth and old bones
-    for (let i = 0; i < 16; i++) { const x = 7 + i * 1.45, s = i % 2 ? 1 : -1; K.glow(x, 4.4 + hash(i) * 3, s * 3.55, .2, 1.4, .1, i % 3 ? hot : gold); if (i % 2) art.box(x, 11.2 - hash(i, 2), s * 2.6, .6, 1.4 + hash(i, 2), .6, '#30202c', 'crack'); }
-    for (let i = 0; i < 22; i++) K.lit(7 + R() * 22, 4, -3 + R() * 6, .7 + R(), .12, i % 3 ? hot : gold, R() * 3, .02 + (i % 4) * .002);
-    // furrows on the farm, chalk rings on the rim, vent mouths on the shelf
-    for (let i = -6; i <= 6; i += 2) { K.decal(-10 + i, 4, 15, .5, 9.4, '#4a3028', 0, .03); for (let j = -4; j <= 4; j += 1.3) K.decal(-10 + i + .1, 4, 15 + j, .2, .34, i % 4 ? '#8ac84a' : '#e8301a', j, .06); }
+    // rivers of fire down the outer cone
+    for (const [x0, z0, x1, z1] of [[-30, -34, -42, -24], [10, -35, 18, -43], [-13, 6, -20, 27], [22, -4, 27, -9], [28, -33, 40, -36], [8, -4, 16, 6]]) for (let u = 0; u <= 1; u += .045) {
+      const x = x0 + (x1 - x0) * u + Math.sin(u * 17 + x0) * .8, z = z0 + (z1 - z0) * u, y = ground(x, z);
+      K.glow(x, y + .06, z, .9 + R() * .5, .07, .9 + R() * .5, R() < .4 ? gold : hot, R() * 3);
+    }
+    // the farm: furrows, sunhats on stakes, pepper crops
+    for (let i = -6; i <= 6; i += 3) for (let j = -4; j <= 4; j += 1.5) { K.decal(-10 + i, 4, 15 + j, .5, 1.2, '#5a3628', 0, .02); K.decal(-10 + i, 4, 15 + j, .22, .3, i % 2 ? '#8ac84a' : '#e8301a', j, .07); }
+    const hat = (x, z, t) => { const y = ground(x, z); art.box(x, y + .7, z, .14, 1.4, .14, wood, 'wood'); art.box(x, y + 1.45, z, 1.05, .12, 1.05, '#d8b858', 'cloth', 0, t, 0); art.box(x, y + 1.68, z, .55, .36, .55, '#e8c868', 'cloth', 0, t, 0); art.box(x, y + 1.58, z, .6, .12, .6, '#c83a2a', 'cloth', 0, t, 0); art.smoke(x, y + 1.9, z, ['#6a5a58', '#8a7a74'], .5); };
+    const peppers = (x, z) => { const y = ground(x, z); art.box(x, y + .15, z, 2, .3, .9, '#4a2a1a', 'sand'); for (let i = -1; i <= 1; i++) { art.box(x + i * .65, y + .5, z, .12, .5, .12, '#3a7a2a', 'leaf'); art.box(x + i * .65, y + .82, z, .55, .3, .55, '#4a9a3a', 'leaf', 0, i, 0); art.box(x + i * .65 + .2, y + .62, z + .2, .14, .36, .14, i ? '#e8301a' : '#ff8a1a', 'plain', 0, 0, .3); } };
+    for (const [x, z, t] of [[-19, 9, .2], [-19, 21, .9], [-1, 8, 1.4], [-14, 22.5, 2]]) hat(x, z, t);
+    peppers(-15, 8.2); peppers(-6, 8.2); peppers(-7, 23);
+    // the hanging garden: a warm nook with its own bench of bones
+    for (const [x, z] of [[-31, 15], [-26, 15.2], [-33.5, 9.5]]) peppers(x, z);
+    hat(-24.5, 10, .6);
+    // vents: stone mouths, caps, smoke
+    for (const [x, z] of [[-3, 20.5], [28, 5.5], [-25, 18.6], [18, 7], [30, 17.5]]) { const y = ground(x, z); K.paintRing(x, y, z, 1.3, '#2a1418', 12, .36, .05); K.paintRing(x, y, z, .9, hot, 10, .2, .07, true); art.smoke(x, y + .2, z, ['#8a7a7a', '#c8b8b0'], 1.4); }
+    art.sparkle(-25, 6, 18.6, 1.6, [gold, pale], 12, 5);
+    // braziers beside the climb
+    for (const [x, z] of [[-38, 37], [-30, 37], [-7, 23.6], [3, 27], [13, 17.5], [39, -6], [28.5, -5.5], [15, -13.6], [1, -12.6], [9, -26.5], [-27, -41], [-17.5, -34]]) { const y = ground(x, z); art.box(x, y + .7, z, .24, 1.6, .24, '#4a4458', 'metal'); art.box(x, y + 1.6, z, .7, .3, .7, black, 'metal'); art.fire(x, y + 1.9, z, [hot, gold, pale], .8); }
+    // inside the tube: glowing seams, black glass teeth, old bones and lamps
+    for (let i = 0; i < 18; i++) { const x = 6 + i * 1.5, e = i % 2 ? 1 : -1; art.glow(x, 4.7 + (i % 3) * .8, e * 3.02, .5 + (i % 4) * .2, .14, .08, i % 3 ? hot : gold, 0, 0, (i % 5 - 2) * .2); K.lit(x + .4, 4, e * 2.1, .7, .18, i % 3 ? '#c8400c' : hot, i, .02); if (i % 3 === 0) art.box(x, 4.3, -e * 2.7, .9, .3, .3, '#d8cab0', 'bone', 0, i, 0); }
+    for (const x of [8, 15, 22, 29]) { art.box(x, 8.4, 0, .12, 1.6, .12, '#4a4458', 'metal'); art.glow(x, 7.4, 0, .46, .56, .46, x % 2 ? '#ffb02e' : '#ffe08a'); }
+    // the goat on its rock, with its cheese
+    art.box(-10.6, 11.75, -22, .6, .55, 1.1, '#e8e0d0', 'fur'); art.box(-10.6, 12.25, -21.4, .46, .5, .5, '#e8e0d0', 'fur'); for (const e of [-.18, .18]) { art.box(-10.6 + e, 12.62, -21.5, .1, .34, .1, '#8a6a4a', 'bone', 0, 0, e); art.box(-10.6 + e, 11.28, -22.4, .14, .5, .14, '#c8c0b0'); art.box(-10.6 + e, 11.28, -21.6, .14, .5, .14, '#c8c0b0'); art.glow(-10.6 + e * .8, 12.34, -21.13, .08, .08, .04, '#2a1418'); }
+    art.box(-13.6, 11.25, -22.4, .7, .45, .7, '#ffd23d', 'plain', 0, .5, 0);
+    // rim: the crater's chalked ring, chairs tipped over, cooled tongues of lava
     K.paintRing(8, 20, -19, 5.6, hot, 34, .28, .02, true); K.paintRing(8, 20, -19, 2.6, gold, 18, .2, .024, true);
     for (let i = 0; i < 8; i++) { const t = i / 8 * TAU + .2; K.lit(8 + Math.sin(t) * 4.1, 20, -19 + Math.cos(t) * 4.1, .14, 2.6, i % 2 ? hot : gold, t, .026 + i * .001); }
-    K.paintRing(24, 12, 12, 5.4, '#a8a8b0', 30, .3, .02); for (const [dx, dz] of [[-6.4, -5], [7.4, 6], [8.6, -6.4]]) { K.paintRing(24 + dx, 12, 12 + dz, 1, '#ffb02e', 10, .24, .05, true); K.decal(24 + dx, 12, 12 + dz, 1.1, 1.1, '#2a1418', PI / 4, .04); art.smoke(24 + dx, 12.2, 12 + dz, ['#8a7a7a', '#c8b8b0'], 1.2); }
-    // cooled lava tongues across the rim, and the king's carpet on the spire
-    for (let i = 0; i < 26; i++) { const x = -4 + hash(i, 1) * 40, z = -27 + hash(i, 2) * 16; K.decal(x, 20, z, 2 + hash(i, 3) * 3, .5, '#3a1c22', hash(i, 4) * 3, .013 + i * .0003); if (i % 3 === 0) K.lit(x, 20, z, 1.4, .1, '#ff6a1f', hash(i, 4) * 3, .03); }
-    K.decal(-22, 32, -38, 2.4, 11, '#8a1a2a', 0, .02); for (const e of [-1.3, 1.3]) K.decal(-22 + e, 32, -38, .22, 11, '#ffd23a', 0, .03); K.paintRing(-22, 32, -38, 3.6, '#ffd23a', 24, .26, .034);
-    K.paintRing(32, 24, -23, 3, '#ffd27a', 20, .28, .03);
-    // lamps up the dark shaft of the hoist
-    for (let i = 0; i < 5; i++) art.glow(34.05, 6 + i * 2.6, -6 - i * .4, .1, .5, .5, i % 2 ? '#ffb02e' : '#ffe08a');
-    // the worn road up from the gate
-    for (let i = 0; i < 30; i++) K.decal(-33 + i * .8 + hash(i) * .5, 0, 34 + Math.sin(i * .28) * 2.4, 1.3, 1.1, '#a89080', .3, .018 + (i % 3) * .002);
-    // THE LANDMARK: the tiny black throne on its spire, stolen chairs circling it
-    const chair = (x, y, z, t, c, s = 1) => { const C = Math.cos(t), S = Math.sin(t); art.box(x, y + .42 * s, z, .9 * s, .13 * s, .9 * s, c, 'wood', 0, t, 0); art.box(x - S * .4 * s, y + .85 * s, z - C * .4 * s, .9 * s, .75 * s, .12 * s, c, 'wood', 0, t, 0); for (const e of [-.34, .34]) for (const f of [-.34, .34]) art.box(x + (e * C + f * S) * s, y + .2 * s, z - (e * S - f * C) * s, .12 * s, .4 * s, .12 * s, c, 'wood'); };
-    const throne = (x, y, z) => {
-      for (let i = 0; i < 28; i++) { const t = i / 28 * TAU; art.glow(x + Math.sin(t) * 3.9, y + 3 + Math.cos(t) * 3.9, z - 1.2, .9, .34, .3, i % 2 ? gold : pale, 0, 0, -t); }
-      for (const e of [-1, 1]) { art.glow(x + e * 1.55, y + 3.6, z - .62, .16, 4.8, .5, gold); art.glow(x + e * 1.75, y + 2.2, z + .2, .5, .16, 2, gold); }
-      art.glow(x, y + .75, z + 1.32, 3.4, .18, .1, gold); art.glow(x, y + 6.1, z - .62, 2.6, .2, .5, gold);
-      art.box(x, y + .35, z, 3.4, .7, 2.6, black, 'metal'); art.box(x, y + 1.3, z, 2.6, .6, 1.9, '#8a1a2a', 'cloth'); art.box(x, y + 3.6, z - .9, 3, 4.8, .4, black, 'metal'); art.box(x, y + 3.4, z - .68, 2, 3.8, .1, '#8a1a2a', 'cloth');
-      for (const e of [-1, 1]) { art.box(x + e * 1.5, y + 2.1, z, .46, 1.1, 2, black, 'metal'); art.box(x + e * 1.4, y + 6.5, z - .9, .5, 1.6, .5, black, 'metal'); art.glow(x + e * 1.4, y + 7.6, z - .9, .45, .7, .45, hot, 0, .7, 0); }
-      art.glow(x, y + 4.4, z - .6, 1.1, 1.1, .1, gold, 0, 0, PI / 4); art.box(x, y + 6.5, z - .9, 1.6, .8, .4, black, 'metal', 0, 0, PI / 4);
-    };
-    throne(-22, 36.4, -41);
-    for (let i = 0; i < 26; i++) { const t = i * 1.9, r = 2.4 + (i % 3) * 1.1; chair(-22 + Math.sin(t) * r, 40 + i * .36 + (i % 2), -40 + Math.cos(t) * r * .7, t + 2, ['#a86a3a', '#8a4a2a', '#c8905a', '#6a8a9a', '#a8404a'][i % 5], .8); }
-    // the cone itself, rising behind to a mouth that smokes
-    for (let k = 0; k < 15; k++) {
-      const y = base + k * 4, r = 40 - k * 2, n = Math.max(10, Math.round(r * .9));
-      for (let i = 0; i <= n; i++) { const t = PI * .56 + i / n * PI * .88, x = 16 + Math.sin(t) * r, z = -52 + Math.cos(t) * r * .5; art.far(x, y + hash(k, i) * 1.4, z, r * 2.9 / n + 2.6, 4.6, 5, ash[(k + i) % 3], 'crack', 0, t, 0); }
+    for (let i = 0; i < 22; i++) K.decal(1 + hash(i, 1) * 14, 20, -25 + hash(i, 2) * 12, 1.5 + hash(i, 3) * 2, .34, '#3a1c22', hash(i, 4) * 3, .013 + i * .0003);
+    K.paintRing(24, 12, 12, 5.4, '#c8b8c0', 30, .3, .02); K.paintRing(32, 24, -23, 3, '#ffd27a', 20, .28, .03);
+    // lamps up the cart rail
+    for (const [x, y, z] of [[42.6, 8.5, -1], [42.6, 13, -8]]) { art.box(x, y / 2, z, .3, y, .3, '#4a4458', 'metal'); art.glow(x, y + .4, z, .5, .6, .5, gold); }
+    // the two gates stand in frames of black glass teeth and bone
+    for (const g of map.gates) {
+      const c = Math.cos(g.yaw), s = Math.sin(g.yaw);
+      for (const e of [-1, 1]) { const x = g.x + c * e * (g.w / 2 + 1.2), z = g.z - s * e * (g.w / 2 + 1.2); for (let k = 0; k < 6; k++) art.box(x, g.y + .2 + k * 1.1, z, 1.3 - k * .13, 1.14, 1.3 - k * .13, k % 2 ? '#241830' : '#30202c', 'crack', 0, g.yaw + k * .3, 0); art.glow(x, g.y + 7, z, .5, .9, .5, hot, 0, .7, 0); }
+      for (let i = -3; i <= 3; i++) art.box(g.x + c * i * .95, g.y + 6.2 - i * i * .08, g.z - s * i * .95, 1, .5, .6, '#d8cab0', 'bone', 0, g.yaw, i * -.08);
+      chair(g.x, g.y + 6.5, g.z, g.yaw + PI, '#c8905a', 1.1);
     }
-    for (const [dx, h, w] of [[-12, 40, 1.6], [2, 52, 2.6], [15, 34, 1.4]]) for (let i = 0; i < h; i += 2.2) { const y = 46 - i, r = 40 - (y - base) / 4 * 2; art.far(16 + dx + Math.sin(i * .4 + dx) * 1.6, y, -52 - r * .5 + 3, w, 2.4, 1.2, i % 4.4 < 2.2 ? hot : gold); }
-    for (let i = 0; i < 16; i++) { const t = i / 16 * TAU; art.far(16 + Math.sin(t) * 10, 49.4, -54 + Math.cos(t) * 6, 4.6, 2.6, 2.6, i % 2 ? hot : black, 'stone', 0, t, 0); }
-    art.smoke(16, 52, -54, ['#4a2a28', '#6a4a44', '#2a1418'], 5); art.fire(16, 50, -54, [hot, gold, pale], 9);
-    // chimneys and braziers
-    for (const [x, y, z] of [[27.4, 24, -19], [37, 24, -19]]) { art.box(x, y + 1.6, z, 1.2, 3.2, 1.2, '#6a2e24', 'brick'); art.box(x, y + 3.4, z, 1.6, .4, 1.6, black, 'stone'); art.smoke(x, y + 4, z, ['#5a4a48', '#8a7a74'], 3); }
-    for (const [x, y, z] of [[-38.2, 0, 36.2], [-29.8, 0, 36.2], [-27, 32, -43], [-27, 32, -33], [-17, 32, -33], [-13, 0, 33], [-7, 0, 33], [3, 4, 3], [15, 12, 20.6], [-4.4, 20, -11], [13, 20, -11]]) { art.box(x, y + .7, z, .24, 1.6, .24, '#4a4458', 'metal'); art.box(x, y + 1.6, z, .7, .3, .7, black, 'metal'); art.fire(x, y + 1.9, z, [hot, gold, pale], .8); }
-    for (let i = 0; i < 9; i++) { const x = 8 + i * 2.6; art.box(x, 7.6, -3.3, .16, 1, .16, '#4a4458', 'metal'); art.glow(x, 6.9, -3.3, .46, .56, .46, i % 2 ? '#ffb02e' : '#ffe08a'); }
-    // the black glass gates
+    // glowing seams in the cliff faces: wherever the ground jumps up beside open floor
+    for (let x = -42; x <= 42; x += 2) for (let z = -42; z <= 40; z += 2) {
+      const y = ground(x + .5, z + .5);
+      if (!Number.isFinite(y) || hash(x, z, 9) > .3) continue;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const up = ground(x + .5 + dx, z + .5 + dz);
+        if (!(up - y > 3)) continue;
+        const h = Math.min(up - y - .6, 1.4 + hash(x, z, 2) * 2.4), px = x + .5 + dx * .5 - dx * .04, pz = z + .5 + dz * .5 - dz * .04;
+        for (let k = 0; k < 3; k++) art.glow(px + (dz ? (k - 1) * .16 : 0), y + .3 + h * (k + .5) / 3, pz + (dx ? (k - 1) * .16 : 0), dx ? .06 : .14, h / 3 + .08, dz ? .06 : .14, k % 2 ? gold : hot);
+        break;
+      }
+    }
+    // the black glass gates home
     const glassGate = (x, y, z, yaw) => K.archway(x, y, z, yaw, (px, py, pz, i) => { K.raw.box(px, py, pz, .56, 1.04, .56, black, 'metal', yaw + i * .1); if (i % 2) K.raw.glow(px, py, pz, .6, .1, .6, hot, yaw + i * .1); }, (px, py, pz, i) => { art.box(px, py + Math.abs(i % 2) * .2, pz, 1.15, .9, .8, black, 'metal', 0, yaw, i * -.09); art.glow(px, py - .5, pz, .9, .1, .84, gold, 0, yaw, i * -.09); if (i === 0) art.glow(px, py + 1.1, pz, .7, 1.1, .7, hot, 0, yaw + .7, 0); });
     glassGate(-34, 0, 39.4, PI); glassGate(32, 24, -27, 0);
-    // the goat on its rock, its cheese, and the pillar under the glass ledge
-    art.box(-12.6, 3.75, -25.9, .6, .55, 1.1, '#e8e0d0', 'fur'); art.box(-12.6, 4.25, -25.3, .46, .5, .5, '#e8e0d0', 'fur'); for (const e of [-.18, .18]) { art.box(-12.6 + e, 4.62, -25.4, .1, .34, .1, '#8a6a4a', 'bone', 0, 0, e); art.box(-12.6 + e, 3.28, -26.3, .14, .5, .14, '#c8c0b0'); art.box(-12.6 + e, 3.28, -25.5, .14, .5, .14, '#c8c0b0'); art.glow(-12.6 + e * .8, 4.34, -25.03, .08, .08, .04, '#2a1418'); }
-    art.box(-11.2, 3.25, -26.2, .7, .45, .7, '#ffd23d', 'plain', 0, .5, 0);
-    for (const [x, y, z, w] of [[-31, 3, -4, 5], [-12, 3, -25.4, 3], [-27.25, 11.65, -17.4, 3]]) K.crag(x, z, w, w, y - .7, base, ash, 'crack', { taper: .2 });
-    // spires far off in the lake of fire
-    for (let i = 0; i < 22; i++) { const t = i / 22 * TAU + .1, d = 62 + hash(i, 1) * 22, x = Math.sin(t) * d, z = Math.cos(t) * d, h = 8 + hash(i, 2) * 26; art.far(x, base + h / 2, z, 4, h, 4, ash[i % 3], 'crack', 0, t, 0); art.far(x, base + h + 2, z, 2, 4, 2, ash[(i + 1) % 3], 'crack', 0, t + .7, 0); art.far(x, base + .6, z, 7, .5, 7, hot, 'plain', 0, t, 0); }
-    art.sparkle(-21, 3, -14, 14, [hot, gold, pale], 10, 2); art.sparkle(-22, 40, -40, 5, [gold, hot], 5, .8); art.sparkle(18, 5, 0, 8, [hot, '#8a7a74'], 3, .6);
+    // the worn road up from the gate
+    for (let i = 0; i < 40; i++) { const x = -33 + i * .9 + hash(i) * .5, z = 33 + Math.sin(i * .2) * 1.6 - i * .1; K.decal(x, 0, z, 1.3, 1.1, '#b89a86', .3, .018 + (i % 3) * .002); }
+    // far off: black needles standing in the lake of fire, and the plume over the crater
+    for (let i = 0; i < 24; i++) { const t = i / 24 * TAU + .1, d = 62 + hash(i, 1) * 22, x = Math.sin(t) * d, z = Math.cos(t) * d, h = 8 + hash(i, 2) * 30, c = ['#3a2428', '#2c1a1e', '#4a2e30'][i % 3]; art.far(x, -10 + h / 2, z, 4.4, h, 4.4, c, 'crack', 0, t, 0); art.far(x, -10 + h + 2, z, 2.2, 4, 2.2, c, 'crack', 0, t + .7, 0); art.far(x, -9.4, z, 8, .5, 8, hot, 'plain', 0, t, 0); }
+    for (let i = 0; i < 30; i++) K.lit(7 + hash(i, 4) * 22, 4, -2.6 + hash(i, 5) * 5.2, .9 + hash(i, 6), .12, i % 3 ? hot : gold, hash(i, 7) * 3, .02 + (i % 4) * .002);
+    art.smoke(-19, 21, -13, ['#4a2a28', '#6a4a44', '#2a1418'], 6); art.fire(-19, 11, -13, [hot, gold, pale], 5);
+    art.sparkle(-19, 12, -12, 9, [hot, gold, pale], 10, 2); art.sparkle(-22, 40, -40, 5, [gold, hot], 5, .8); art.sparkle(18, 5, 0, 8, [hot, '#8a7a74'], 3, .6);
   });
   return map;
 })();

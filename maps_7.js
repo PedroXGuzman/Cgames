@@ -153,7 +153,7 @@ const rave = (() => {
   const caps = { b: [-18, 8, 24, 10.4, 1.9], c: [-26, 13, -10, 10.2, 2.1], top: [0, 20, -30, 7.6, 2.4], dj: [24, 8, -22, 8.6, 1.8], door: [-29, 8, -31, 6.2, 1.4] };
   for (const [x, y, z, r, s] of Object.values(caps)) P.add({ k: 'column', x, z, y0: -.5, y1: y - 1.1, r: s, hide: true });
   // the silent disco: a root bar sunk under the lit floor in the middle of everything
-  P.room(2, -5, 2, 11, 11, { h: 5, roofWalk: true, skin: 'root', doors: [{ side: 's', w: 3.2 }] });
+  P.room(2, -5, 2, 12, 12, { h: 5, roofWalk: true, skin: 'root', doors: [{ side: 's', w: 3.2 }] });
   // the beat caps: they throw you only on the beat
   P.disc(-1.4, .06, -.4, 1.5, { skin: 'bounce', bounce: { vy: 17, every: 2 }, thick: .4 });
   P.disc(-3.8, 6.6, -3.6, 2.2, { skin: 'root', open: true, hold: 'none', thick: .6 });       // behind the mirror ball
@@ -266,6 +266,9 @@ const rave = (() => {
         { op: 'roof', shape: { at: [24, -22], r: 8.6 }, y: 6.9, thick: 1.1, skin: 'D', under: 'ribs' },
         { op: 'roof', shape: { at: [0, -30], r: 7.6 }, y: 18.6, thick: 1.4, skin: 'T', under: 'ribs' },
         { op: 'roof', shape: { at: [-29, -31], r: 6.2 }, y: 7, thick: 1, skin: 'X', under: 'ribs' },
+        // the north wall stands well over the back way, so nobody steps off it onto the rock and round the gate
+        { op: 'raise', shape: { rect: [2.25, -42.5, 23.5, 9] }, y: 23 }, { op: 'raise', shape: { rect: [28.75, -45, 32.5, 4] }, y: 23 },
+        { op: 'paint', shape: { rect: [2.25, -42.5, 23.5, 9] }, walk: false }, { op: 'paint', shape: { rect: [28.75, -45, 32.5, 4] }, walk: false },
         // from the dj cap a root shelf winds up the north-east wall to the back way onto the king
         { op: 'trail', w: 4.4, skin: 'trail', pts: [[27, 8, -28], [33, 11, -32.5], [30, 14, -40], [23, 17, -41.5], [17, 17, -40.6]] }
       ]
@@ -530,13 +533,16 @@ const gorge = (() => {
         // the river slot
         { op: 'gorge', pts: slot, w: 6.4, y: -4, rough: 0 },
         { op: 'paint', shape: { line: slot, w: 6.4 }, walk: false },                     // under water: you swim it
+        // cracks along the walls that a goblin could jump into and never leave, and the river's way off the map
+        // (ahead of the trails, which cut their own way through)
+        ...[[-38, -29.5, 2, 1, 4], [27, -36.5, 6, 7, 14], [-23, -39.5, 2, 1, 17], [39.5, -20.5, 1, 1, 19], [11, 45, 18, 2, 6]].map(([x, z, w, d, y]) => ({ op: 'raise', shape: { rect: [x, z, w, d] }, y })),
         // shelves, rims and docks
         ...ledge(-32, -2, 17, 18, 4), ...ledge(31.5, 6, 17, 22, 4),
         // fill the slots behind the two trails so nothing can be dropped into and left there
         ...ledge(-40, 16, 10, 20, 4), ...ledge(40, 27, 11, 28, 4),
         { op: 'trail', w: 4.6, skin: 'trail', pts: [[-18, 0, 13], [-21, 2, 9.5], [-25, 4, 6]] },
         { op: 'trail', w: 4.6, skin: 'trail', pts: [[12, 0, 15.2], [22, 4, 10]] },
-        ...ledge(-33, 32, 14, 14, 12),
+        ...ledge(-32.75, 32.5, 15.5, 15, 12),
         { op: 'trail', w: 4.4, skin: 'trail', pts: [[-36.5, 12, 26], [-38, 8, 16.5], [-34, 4, 7]] },
         ...ledge(-11, 38, 6, 6, 12),
         ...ledge(28, 34, 13, 10, 12),
@@ -548,7 +554,7 @@ const gorge = (() => {
         { op: 'roof', shape: { line: [[-7, 15.6], [-1, 22], [-6.8, 29]], w: 3.6 }, y: 10.8, thick: 1.8, skin: 'cliff' },
         { op: 'paint', shape: { line: [[-7, 15.6], [-1, 22], [-6.8, 29]], w: 6 }, y: 12.6, walk: false },
         // a lone pinnacle on the canyon floor
-        { op: 'mount', at: [4.5, 2], r: 3.6, y: 10, r1: 1.4, crag: .5, rough: .3 }, { op: 'paint', shape: { at: [4.5, 2], r: 2.2 }, walk: false },
+        { op: 'mount', at: [4.5, 2], r: 3.6, y: 10, r1: 1.4, crag: .5, rough: .3 },    // you may land on its tip (a bare one wedged goblins)
         // the wreck stands on a shelf of its own
         ...ledge(0, 22, 11, 10, 4),
         { op: 'trail', w: 4.2, skin: 'trail', pts: [[1, 0, 7.5], [1.6, 2, 12], [1.2, 4, 17.5]] },
@@ -558,7 +564,7 @@ const gorge = (() => {
         // the rock the nest sits on
         ...ledge(14.5, -3, 4, 4.6, 7),
         // the dock (the way home) and the two high ledges beside the winch
-        ...ledge(-34.75, -35, 20.5, 10, 14), { op: 'paint', shape: { rect: [-31, -35, 13, 10] }, skin: 'wharf' },
+        ...ledge(-34.75, -35.5, 20.5, 11, 14), { op: 'paint', shape: { rect: [-31, -35, 13, 10] }, skin: 'wharf' },
         ...ledge(-40.5, -19, 9.5, 20, 4),
         { op: 'trail', w: 4.4, skin: 'trail', pts: [[-30, 4, -9], [-38, 8.5, -17], [-35, 14, -30.5]] },
         ...ledge(-18, -37, 7, 8, 18),
@@ -759,6 +765,7 @@ const mint = (() => {
         { op: 'ridge', w: 4.2, pts: [[-25.6, 6, -7], [-22.6, 7, -9.4], [-21.2, 7, -10.1]] },        // the sill of the west gangway
         { op: 'ridge', w: 5.6, pts: [[-23, 6, 5], [-20, 6, 9], [-15.8, 2.4, 15], [-12.4, 1.8, 16.2], [-5.6, -1.4, 14.6], [-3.6, -2.8, 12.2], [-4.6, -4, 9.2]] },
         { op: 'ridge', w: 5.6, pts: [[24, 8, 4], [23, 8, 9], [18.2, 4, 16.4], [14.8, 3.4, 17.8], [6, -.8, 16], [3.8, -2.6, 13], [4.6, -4, 9.6]] },
+        { op: 'raise', shape: { rect: [-9.75, 9.75, 4.4, 4.4] }, y: 9 }, { op: 'paint', shape: { rect: [-9.75, 9.75, 4.4, 4.4] }, walk: false },
         // tunnels
         tunnel([[27, 18, 31], [18, 15, 37], [9, 12, 33]], 5.6),                 // coin slot to counting house
         tunnel([[-9, 12, 29], [-22, 9, 24], [-30, 6, 9]], 5.6),                 // counting house to stamping floor
@@ -785,7 +792,7 @@ const mint = (() => {
     checkpoints: [[31.5, 18, 30], [0, 12, 28], [-30, 6, 0], [0, -4, 2], [20, 14, -38], [30.5, 8, -4], [36, 14, -30], [-30, 0, -32]],
     sites, graph: 'a+b > c > top',
     gates: [
-      { id: 'g1', x: -8.9, y: .15, z: 15.4, w: 6, yaw: Math.atan2(6.8, -1.6), needs: ['a', 'b'] }, { id: 'g2', x: 10.4, y: 1.3, z: 16.9, w: 6, yaw: Math.atan2(-8.8, -1.8), needs: ['a', 'b'] },
+      { id: 'g1', x: -8.9, y: .15, z: 15.4, w: 7.8, yaw: Math.atan2(6.8, -1.6), needs: ['a', 'b'] }, { id: 'g2', x: 10.4, y: 1.3, z: 16.9, w: 7.8, yaw: Math.atan2(-8.8, -1.8), needs: ['a', 'b'] },
       { id: 'g3', x: 25.3, y: 12.4, z: -27.8, w: 5.8, yaw: Math.atan2(-2.5, -10), needs: ['c'] }, { id: 'g4', x: 29.6, y: 14, z: -35, w: 5.4, yaw: Math.atan2(-8, -4.5), needs: ['c'] }
     ],
     zones: [{ x: 31, y: 18, z: 29, r: 5, yaw: PI / 6, pitch: .55, dist: 8 }, { x: 0, y: -4, z: 2, r: 8, yaw: 0, pitch: .42, dist: 10.5 }, { x: 0, y: 8, z: -36, r: 3, yaw: PI, pitch: .6, dist: 8 }],
@@ -822,12 +829,12 @@ const mint = (() => {
     const shades = art.group(0, 14.6, OZ, (b, l) => { for (let i = 0; i < 7; i++) { const t = i / 7 * TAU, h = (i % 3) * .9 - 1; b.box(Math.sin(t) * 1.6, h, Math.cos(t) * 1.6, .7, 1.1, .7, '#2a1a4a', 'plain', 0, t); l.box(Math.sin(t) * 1.98, h + .2, Math.cos(t) * 1.98, .36, .14, .08, '#e8d8ff', 'plain', 0, t); } });
     art.anim((dt, t) => { shades.rotation.y = -t * .3; shades.position.y = 14.6 + Math.sin(t * .8) * .4; });
     art.sparkle(0, 15, OZ, 3.4, ['#c8a8ff', '#ffe86a'], 8, .2);
-    // heaps of coin in the pit, and drifts of it breaking the surface
-    for (let i = 0; i < 220; i++) {
-      const x = -26 + hash(i, 61) * 52, z = -40 + hash(i, 62) * 62;
-      if (art.ground(x, z) > -8.5) continue;
-      const s = .5 + hash(i, 63) * 1.4;
-      (i % 7 === 0 ? art.glow : art.box)(x, -5.55 + hash(i, 64) * .2, z, s, .14, s * .8, i % 7 === 0 ? '#ffe89a' : i % 2 ? '#d8a838' : '#b8922e', i % 7 === 0 ? 0 : 'metal', 0, i, 0);
+    // heaps of coin in the pit, and drifts of it breaking the surface (ground below -3: the dome is over it all)
+    for (let i = 0; i < 620; i++) {
+      const x = -28 + hash(i, 61) * 56, z = -41 + hash(i, 62) * 64;
+      if (art.ground(x, z, -3) > -8.5) continue;
+      const s = .4 + hash(i, 63) * 1.1, lit = i % 9 === 0, col = lit ? '#ffe89a' : ['#8a6a1e', '#d8a838', '#a88028'][i % 3];
+      for (let k = 0; k <= (i % 5 === 0 ? 2 : 0); k++) (lit ? art.glow : art.box)(x + k * .07, -5.52 + hash(i, 64) * .16 + k * .17, z - k * .05, s * (1 - k * .22), .16, s * .8 * (1 - k * .22), col, lit ? 0 : 'metal', 0, i + k, 0);
     }
     // shelves of jars hung on the dome walls
     const shelf = (x, z, ry, y, seed) => {
@@ -972,7 +979,8 @@ const chess = (() => {
       ops: [
         // the wooden frame round the whole board
         { op: 'raise', shape: { line: [[-46, 46], [-46, -46], [46, -46], [46, 46], [-46, 46]], w: 7 }, y: 4 },
-        { op: 'paint', shape: { line: [[-46, 46], [-46, -46], [46, -46], [46, 46], [-46, 46]], w: 7 }, walk: false, skin: 'box' },
+        { op: 'paint', shape: { line: [[-46, 46], [-46, -46], [46, -46], [46, 46], [-46, 46]], w: 7 }, skin: 'box' },
+        { op: 'paint', shape: { rect: [-43, 37, 3, 5] }, walk: false },
         // the box lid and the clock desk in the south
         { op: 'level', shape: { rect: [-32, 32, 11, 11] }, y: 6 }, { op: 'paint', shape: { rect: [-32, 32, 11, 11] }, skin: 'box' },
         { op: 'level', shape: { rect: [6, 34, 12, 11] }, y: 8 }, { op: 'paint', shape: { rect: [6, 34, 12, 11] }, skin: 'box' },
@@ -988,7 +996,7 @@ const chess = (() => {
         { op: 'trail', w: 4.4, skin: 'runner', pts: [[17, 8, 5], [20.6, 11, -4], [19.6, 14, -14], [15, 14, -16]] },
         { op: 'trail', w: 4.6, skin: 'trail', pts: [[-2, 0, -7], [5.5, 4, -1.5], [13, 8, 4]] },
         // the robe ledges and the king's tower
-        { op: 'level', shape: { rect: [-37, -11, 7, 22] }, y: 10 },
+        { op: 'level', shape: { rect: [-38, -11, 9, 22] }, y: 10 },
         { op: 'level', shape: { rect: [-39, -26, 8, 8] }, y: 20 },
         { op: 'level', shape: { rect: [-22, -26, 12, 10] }, y: 24 }, { op: 'paint', shape: { rect: [-22, -26, 12, 10] }, skin: 'ebony' },
         // the back shelf from the high board round to the tower (barred at its start)
@@ -1010,7 +1018,7 @@ const chess = (() => {
     start: [-32, 6, 32], exit: [6, 8, 34],
     checkpoints: [[-32, 6, 32], [-18, 4, 8], [20, 8, 12], [6, 14, -20], [-22, 24, -26], [6, 8, 34], [30, -6, -4], [34, 20, -32]],
     sites, graph: 'a|b > c > top',
-    gates: [{ id: 'g1', x: 19.8, y: 10.3, z: -1.6, w: 5, yaw: Math.atan2(3.6, -9), needs: ['a', 'b'], any: true }, { id: 'g2', x: -31.5, y: 22, z: -26, w: 3.2, yaw: PI / 2, needs: ['c'] }, { id: 'g3', x: -.6, y: 14.4, z: -34.6, w: 5.2, yaw: Math.atan2(-7, -4.4), needs: ['c'] }],
+    gates: [{ id: 'g1', x: 19.8, y: 10.3, z: -1.6, w: 6.4, yaw: Math.atan2(3.6, -9), needs: ['a', 'b'], any: true }, { id: 'g2', x: -31.5, y: 22, z: -26, w: 3.2, yaw: PI / 2, needs: ['c'] }, { id: 'g3', x: -.6, y: 14.4, z: -34.6, w: 7, yaw: Math.atan2(-7, -4.4), needs: ['c'] }],
     volumes: [
       { k: 'strike', site: 'a', squares: stompA, cycle: { period: 3.2, warn: 1.4 }, look: 'piece' },
       { k: 'strike', site: 'c', squares: stompC, cycle: { period: 2.9, warn: 1.3, phase: 1.1 }, look: 'piece' }
@@ -1174,13 +1182,14 @@ const boneyard = (() => {
       ops: [
         // the walls of the wash, far round the edge
         { op: 'raise', shape: { line: [[-46, 46], [-46, -46], [46, -46], [46, 46], [-46, 46]], w: 8, rough: .9 }, y: 8 },
-        { op: 'paint', shape: { line: [[-46, 46], [-46, -46], [46, -46], [46, 46], [-46, 46]], w: 10, rough: .9 }, walk: false },
         { op: 'bumps', shape: { rect: [0, 0, 76, 76] }, amp: .14, freq: .15 },
         // dunes
         { op: 'hill', at: [-27, -34], r: 11, y: 4.6, r1: 1 },
         { op: 'hill', at: [-6, 3], r: 9, y: 2.6, r1: 1.4 },
         { op: 'hill', at: [31, 37], r: 9, y: 3.6, r1: 1 },
         { op: 'level', site: 'a', margin: 1.5 }, { op: 'level', shape: { rect: [-34, 30, 10, 10] }, y: 0 },
+        // no slot between the wash wall and the pelvis
+        { op: 'raise', shape: { rect: [-42, 6, 2.2, 18] }, y: 8 },
         // the rib cage mesa, and the tunnel of ribs right through it
         { op: 'level', shape: { rect: [23, 16, 18, 18] }, y: 8 },
         { op: 'cave', pts: [[12, 0, 12], [23, 0, 13], [34, 0, 12]], w: 5.6, h: 4.8, rough: .2, under: 'ribs' },
@@ -1213,6 +1222,9 @@ const boneyard = (() => {
         { op: 'cave', pts: [[9, 16, -27], [8, 16, -34]], w: 4.4, h: 4 },
         { op: 'level', shape: { poly: [[5, -24.6], [-1, -34], [-7, -40.4], [-7, -45], [6, -45], [6, -28]] }, y: 16 },
         { op: 'trail', w: 4.4, skin: 'bone', pts: [[5, 16, -25], [-1, 19, -34], [-7, 22, -40.4], [-16, 26, -40.4], [-14, 26, -34]] },
+        { op: 'raise', shape: { rect: [-17.5, -38.75, 3, 8.5] }, y: 14 },
+        { op: 'raise', shape: { rect: [-35.5, -21.5, 3, 3] }, y: 14 }, { op: 'raise', shape: { rect: [20, -42.5, 14, 1.5] }, y: 8 },
+        { op: 'level', shape: { rect: [-13, -44, 14, 2] }, y: 26 },
         // the brow ridge: the highest floor, with the two ways up to it (each barred)
         { op: 'level', shape: { rect: [-14, -30, 10, 10] }, y: 26 },
         { op: 'trail', w: 4.6, skin: 'bone', pts: [[-34, 10, -11], [-40, 14, -21], [-32, 20, -30], [-18, 26, -30]] },
@@ -1223,7 +1235,7 @@ const boneyard = (() => {
     start: [-34, 0, 30], exit: [10, 10, -7],
     checkpoints: [[-34, 0, 30], [-12, 0, 20], [22, 8, 16], [14, 16, -18], [-14, 26, -30], [-30, 10, -6], [10, 10, -7], [36, -6, -9]],
     sites, graph: 'a|b > c > top',
-    gates: [{ id: 'g1', x: 29.2, y: 13, z: -10, w: 5.2, yaw: Math.atan2(.4, -6.6), needs: ['a', 'b'], any: true }, { id: 'g2', x: 2, y: 17.5, z: -29.5, w: 5, yaw: Math.atan2(-6, -9), needs: ['c'] }, { id: 'g3', x: -25, y: 23, z: -30, w: 5.2, yaw: PI / 2, needs: ['c'] }],
+    gates: [{ id: 'g1', x: 29.5, y: 13, z: -10, w: 7.4, yaw: Math.atan2(.4, -6.6), needs: ['a', 'b'], any: true }, { id: 'g2', x: 2, y: 17.5, z: -29.5, w: 5, yaw: Math.atan2(-6, -9), needs: ['c'] }, { id: 'g3', x: -25, y: 23, z: -30, w: 5.2, yaw: PI / 2, needs: ['c'] }],
     zones: [{ x: -34, y: 0, z: 30, r: 5, yaw: -PI / 4, pitch: .44, dist: 10 }, { x: 14, y: 16, z: -18, r: 7, yaw: null, pitch: .56, dist: 9.8 }, { x: -12, y: 0, z: 20, r: 6, yaw: null, pitch: .58, dist: 9.4 }, { x: 23, y: 0, z: 12.5, w: 22, d: 6, h: 3, yaw: null, pitch: .42, dist: 6 }],
     secrets: [[-14, 0, -30], [-9, -4.5, 39.4], [39.6, -6, -13]],
     chests: [[-15, 0, -30.4], [-10.6, -4.5, 39.8], [34.6, 0, -39], [-43.2, 10, -6]],
@@ -1416,7 +1428,7 @@ const stairs = (() => {
     checkpoints: [[0, 8, 36], [-26, 0, 14], [26, 16, 12], [-18, 24, -20], [12, 34, -30], [2, 12, 5.6], [-34, 16, -24], [30, -6, 34]],
     sites, graph: 'a|b > c > top',
     gates: [{ id: 'g1', x: -1.8, y: 12, z: -7.9, w: 3, yaw: Math.atan2(-2.4, -3.8), needs: ['a', 'b'], any: true }, { id: 'g2', x: 6, y: 12, z: -8.8, w: 3, yaw: 0, needs: ['c'] }, { id: 'g3', x: -4, y: 34, z: -34.1, w: 3, yaw: Math.atan2(18, 7), needs: ['c'] },
-      { id: 'g4', x: 22, y: 16, z: 2.3, w: 3, yaw: 0, needs: ['a', 'b'], any: true }, { id: 'g5', x: -7.6, y: 12, z: -4.9, w: 3.2, yaw: Math.atan2(5.8, 2.6), needs: ['a', 'b'], any: true } ],
+      { id: 'g4', x: 22, y: 16, z: 2.3, w: 3, yaw: 0, needs: ['a', 'b'], any: true }, { id: 'g5', x: -7.6, y: 12, z: -4.9, w: 4.6, yaw: Math.atan2(5.8, 2.6), needs: ['a', 'b'], any: true } ],
     zones: [{ x: 0, y: 8, z: 36, r: 5, yaw: PI / 6, pitch: .5, dist: 9.8 }, { x: 2, y: 12, z: 0, r: 8, yaw: null, pitch: .7, dist: 9.6 }, { x: 12, y: 34, z: -30, r: 5, yaw: 0, pitch: .42, dist: 9.4 }],
     secrets: [[12, 31, -42.8], [31.6, 24, -16], [-40, 0, 18]],
     chests: [[10.4, 31, -43], [33, 24, -18.2], [-41.4, 0, 19.4], [33, -6, 37]],
