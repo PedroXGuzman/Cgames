@@ -1019,12 +1019,12 @@ const clockwork = (() => {
    ================================================================================================ */
 const forest = (() => {
   // the great trunks that stand about the floor: [x, z, r, height]
-  const TRUNKS = [[-7, 26.6, 2.4, 18], [-18, 27, 1.8, 20], [8.6, 21, 2.2, 22], [-37.6, 2, 2.4, 18], [33, 32, 3, 18]];
+  const TRUNKS = [[-7, 26.6, 2.4, 18], [-18, 27, 1.8, 20], [8.9, 20.7, 2.4, 22], [-37.6, 2, 2.4, 18], [33, 32, 3, 18]];
   const land = {
     cell: 1, box: [-44, -44, 44, 44], base: -12, y: 0, seed: 46, skin: 'moss', rock: 'bark',
     ops: [
       // the root banks that close the hollow in: tall behind, low by the way you came
-      up(rc(-44, -44, -40, 14, .2), 14), up(rc(-40, -44, 40, -41, .2), 17), up(rc(40, -44, 44, 44, .2), 14), up(rc(-44, 38, -26, 44, .4), 9), up(rc(12, 39, 40, 44, .4), 7),
+      up(rc(-44, -44, -40, 14, .2), 14), up(rc(-40, -44, 40, -41, .2), 17), up(rc(40, -44, 44, 44, .2), 14), up(rc(-44, 38, -26, 46, .4), 9), up(rc(12, 39, 40, 46, .4), 7),   // past the edge: a dash ended in a slot along it
       paint(rc(-44, -44, -39, 15), null, { walk: false }), paint(rc(-40, -44, 40, -39.6), null, { walk: false }), paint(rc(39, -44, 44, 44), null, { walk: false }),
       // the hollow tree: a trunk as wide as a house, walked into at its mouth
       up(rc(14, -18, 34, 1, .15), 22), paint(rc(13, -19, 35, 2), null, { walk: false }),
@@ -1254,7 +1254,7 @@ const thaw = (() => {
       { op: 'gorge', pts: [[-10, 17.5], [-1, 14.6], [13, 11], [29, 15.2]], w: 4, y: 2, rough: .3 },
       { op: 'gorge', pts: [[-6, -28], [4, -30], [12, -27.6]], w: 3.6, y: 2, rough: .3 },
       // the mountains that hold the valley
-      up(rc(-44, -44, -16, -12, .2), 16), up(rc(-16, -44, 44, -40, .3), 22), up(rc(40, -44, 46, 44, .3), 14), up(rc(-4, 40, 24, 44, .3), 5),
+      up(rc(-44, -44, -16, -12, .2), 16), up(rc(-16, -44, 44, -40, .3), 22), up(poly([[40, -44], [46, -44], [46, 44], [40, 44], [40, -6.8], [37.6, -6.8], [37.6, -8.2], [38.8, -8.2], [38.8, -13], [40, -13]], .3), 14), up(rc(-4, 40, 24, 44, .3), 5),   // the spur fills a slot a roll ended in for good
       { op: 'mount', at: [-38, -36], r: 13, y: 31, r1: 2 }, { op: 'mount', at: [40, -40], r: 14, y: 36, r1: 2 },
       paint(rc(-44, -44, -16, -12, .2), null, { walk: false }),
       // the mammoth: her body is a span over the snow, her legs stand under it
@@ -1278,7 +1278,7 @@ const thaw = (() => {
       bore([[-29, 0, -6], [-30, 0, -12], [-32, 4, -22]], 4.4, 5.4),
       hollow(rc(-37, -31, -27, -21), 4, 6),
       bore([[-32, 4, -28], [-27, 7, -34.5], [-23, 9, -36], [-18.6, 11, -35]], 4.4, 5.4),
-      flat(rc(-18, -39, -6, -30), 11),
+      flat(rc(-18, -40.6, -6, -30), 11),       // back into the mountain: no slot behind it to fall down
       trail([[-9, 11, -32], [-8, 9.5, -26.4], [-7, 8, -21]], 4),
       // a snow cave high in the west wall
       hollow(rc(-25, -17, -18, -12), 10, 4.6),

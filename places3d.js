@@ -43,6 +43,7 @@ const WINGS = {
   choco: { g4: [3, 3] },
   hoard: { g4: [3, 0] },
   hourglass: { g2: [3, 3] },
+  sky_spire: { g1: [7.2, 4], g2: [3, 3] },     // rolls swung round the posts in mid-air, and a big lunge jumped up to the roof beside g1
   titanwalk: { g1: [3, 3], g2: [3, 0] },
   rave: { g2: [0, 3] },
   jelly: { g2: [0, 4] }

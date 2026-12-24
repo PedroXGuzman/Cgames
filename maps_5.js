@@ -1948,7 +1948,8 @@ const pinball = (() => {
   const pieces = withJoints(squared([
     D(30, 0, 36, 10, 8, { skin: 'coin' }), D(2, 2, 22, 21, 17, { skin: 'lower' }), D(-28, 10, 0, 15, 19, { skin: 'drop' }),
     D(6, 14, -16, 21, 17, { skin: 'upper' }), D(-12, 24, -36, 12, 8, { skin: 'back' }), D(32, 8, -20, 12, 14, { skin: 'loop' }), D(32, 14, -38, 10, 8, { skin: 'cup' }),
-    Rm(30, -6, 4, 9, 9, { skin: 'trough', h: 4, roof: 'glass', doors: [{ side: 's', w: 3 }, { side: 'w', w: 3 }] }),
+    // the north and east sides stand open on their posts: a goblin thrown off the plunger landed in those walls for good
+    Rm(30, -6, 4, 9, 9, { skin: 'trough', h: 4, roof: 'glass', doors: [{ side: 's', w: 3 }, { side: 'w', w: 3 }, { side: 'n', w: 8 }, { side: 'e', w: 8 }] }),
     Pa([[25.2, 0, 34], [16.4, 1, 33.4], [12.3, 2, 27]], 3.6, { skin: 'lane' }),
     St([[-8.4, 2, 20], [-22, 6, 20], [-28, 10, 9.4]], 3, { skin: 'lane' }),
     { k: 'pad', x: 10.6, y: 2, z: 14.8, to: [10, 14, -33], h: 4, skin: 'back' },
