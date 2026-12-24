@@ -777,7 +777,8 @@ export function createExitsA(THREE, kit, { emit, fx, tone, shake } = {}) {
       b.box(0, 0, .1, .8, .7, 1, red, 'scale'); b.box(0, -.3, .1, .6, .2, .85, belly, 'scale');
       b.box(0, .42, -.45, .4, .6, .4, red, 'scale', -.4); b.box(0, .86, -.78, .82, .66, .7, red, 'scale'); b.box(0, .72, -1.24, .56, .34, .4, red, 'scale');
       for (const q of [-1, 1]) {
-        l.box(q * .43, .98, -.86, .05, .26, .28, '#fff6c8'); l.box(q * .46, .96, -.9, .03, .18, .1, '#14060a'); l.box(q * .24, 1.04, -1.14, .18, .2, .04, '#fff6c8'); l.box(q * .23, 1.02, -1.17, .08, .14, .02, '#14060a');
+        // one eye each side, wrapped round the front corner of the head
+        l.box(q * .3, 1.02, -1.07, .2, .25, .18, '#fff6c8'); l.box(q * .27, 1, -1.17, .09, .16, .03, '#14060a'); l.box(q * .41, 1, -1.09, .03, .16, .09, '#14060a'); b.box(q * .3, 1.19, -1.07, .26, .08, .22, '#8a2418', 'scale', 0, 0, q * .18);
         b.box(q * .26, 1.34, -.6, .14, .42, .14, '#fff0d0', 'bone', .5, 0, -q * .3); b.box(q * .15, .8, -1.45, .09, .09, .05, '#3a0a06');
         b.box(q * .36, -.5, -.15, .22, .5, .26, red, 'scale'); b.box(q * .36, -.78, -.22, .3, .14, .36, '#8a2418', 'scale'); for (const e of [-.09, .09]) b.box(q * .36 + e, -.82, -.44, .07, .08, .14, '#fff0d0', 'bone');
       }

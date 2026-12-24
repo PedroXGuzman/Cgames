@@ -1519,7 +1519,6 @@ export function createEventsB(ctx) {
               b.box(s * .5, .28, 2.72, .34, .3, .24, '#7a1420', 'scale');
               for (const z of [1.5, 2.1, 2.66]) b.box(s * .84, -.68, z, .14, .3, .16, '#ffffff', 'bone');
               b.box(s * 1.5, .1, -.8, .26, 1.1, 1.2, '#e86a72', 'cloth', 0, s * -.5, 0);
-              l.box(s * .42, .46, 2.1, .14, .1, .14, '#ffb070');
             }
             // her nightcap, flopped over to one side
             b.box(0, 1.08, -.8, 1.3, .24, 1.1, '#fff2e0', 'fur'); b.box(.1, 1.4, -.9, 1, .46, .9, '#7a5ad8', 'cloth', 0, 0, -.16); b.box(.6, 1.66, -1, .74, .36, .66, '#7a5ad8', 'cloth', 0, 0, -.6); b.box(1.1, 1.52, -1.05, .56, .26, .46, '#7a5ad8', 'cloth', 0, 0, -1.2); b.box(1.36, 1.18, -1.05, .4, .4, .4, '#fff2e0', 'fur');

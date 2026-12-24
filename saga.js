@@ -1,6 +1,7 @@
 // The Empty Chair (CONTRACT3_STORY 4.6): acts and unlocks, memories, cinematics, Gran's tablecloth map, the home
 // camp, recap, saved progress and co-op sync. The data and save functions need no THREE and no DOM.
 import { folk, babble } from './questkit.js';
+import { createCampFolk } from './campfolk.js';
 import { LEGS, ROAD_OF, ROAD_TITAN, MAP_BOSS as ROAD_BOSS } from './roads.js';
 
 const TAU = Math.PI * 2;
@@ -478,28 +479,62 @@ function actor(THREE, kit, parent, spec) {
   const body = parts(THREE, kit, root, spec.body, [0, 0, 0]);
   const head = spec.head ? parts(THREE, kit, body, spec.head, [0, spec.neck ?? 1.12, 0]) : null;
   const arms = [spec.armL, spec.armR].map((fn, i) => fn ? parts(THREE, kit, body, fn, [(i ? 1 : -1) * (spec.shoulder ?? .36), spec.arm ?? .8, 0]) : null);
+  const legs = spec.legs ? [-1, 1].map(s => parts(THREE, kit, body, spec.legs, [s * .15, .4, 0])) : [];
+  const lids = head && spec.lids ? parts(THREE, kit, head, spec.lids, [0, 0, 0]) : null;      // shut over the eyes to blink or sleep
+  const mouth = head && spec.mouth ? parts(THREE, kit, head, spec.mouth.fn, spec.mouth.at) : null;
+  const tool = spec.tool && arms[1] ? parts(THREE, kit, arms[1], spec.tool, [0, 0, 0]) : null;
+  if (lids) lids.visible = false;
+  if (tool) tool.visible = false;
+  let cur = null;
   return {
-    root, body, head, arms,
-    // mood: idle talk walk sit cheer point sad sleep
-    pose(t, mood = 'idle') {
-      const b = Math.sin(t * 9);
-      let y = Math.sin(t * 2.3) * .015, al = 0, ar = 0, zl = -.08, zr = .08, lean = 0, nod = 0;
-      if (mood === 'talk') { al = -.6 + Math.sin(t * 7) * .35; zl = -.35; nod = b * .1; }
-      else if (mood === 'walk') { al = Math.sin(t * 11) * .9; ar = -al; y = Math.abs(Math.sin(t * 11)) * .12; lean = .16; }
-      else if (mood === 'sit') { y = -.26; al = ar = -.5; }
-      else if (mood === 'sad') { y = -.24; lean = .1; nod = .34; al = ar = -.25; }
-      else if (mood === 'cheer') { al = ar = -2.8; zl = -.4 - b * .3; zr = .4 + b * .3; y = Math.abs(Math.sin(t * 8)) * .3; }
-      else if (mood === 'point') { ar = -1.9; zr = .15; nod = -.15; }
-      else if (mood === 'sleep') { y = -.3; lean = .1; nod = .45; }
-      body.position.y = y; body.rotation.x = lean;
-      if (head) head.rotation.x = nod;
-      arms[0]?.rotation.set(al, 0, zl); arms[1]?.rotation.set(ar, 0, zr);
+    root, body, head, arms, legs,
+    // mood: idle talk walk sit cheer point sad sleep, and the camp's habits. o: { gait, look, talk, dt } (dt eases into it)
+    pose(t, mood = 'idle', o = {}) {
+      const b = Math.sin(t * 9), P = { y: Math.sin(t * 2.3) * .015, al: 0, ar: 0, zl: -.08, zr: .08, lean: 0, nod: 0, tilt: Math.sin(t * .8) * .03, look: o.look ?? 0, ll: 0, rl: 0 };
+      if (mood === 'talk') { P.al = -.6 + Math.sin(t * 7) * .35; P.zl = -.35; P.nod = b * .1; }
+      else if (mood === 'walk') { const s = Math.sin(o.gait ?? t * 11); P.al = s * .9; P.ar = -P.al; P.ll = -s * .8; P.rl = s * .8; P.y = Math.abs(s) * .1; P.lean = .14; }
+      else if (mood === 'sit') { P.y = -.26; P.al = P.ar = -.5; P.ll = P.rl = -1.4; }
+      else if (mood === 'sad') { P.y = -.24; P.lean = .1; P.nod = .34; P.al = P.ar = -.25; }
+      else if (mood === 'cheer') { P.al = P.ar = -2.8; P.zl = -.4 - b * .3; P.zr = .4 + b * .3; P.y = Math.abs(Math.sin(t * 8)) * .3; }
+      else if (mood === 'point') { P.ar = -1.9; P.zr = .15; P.nod = -.15; }
+      else if (mood === 'sleep') { P.y = -.3; P.lean = .1; P.nod = .45 + Math.sin(t * 1.6) * .05; }
+      else if (mood === 'stir_awake') { P.y = -.2; P.nod = -.1; }
+      else if (mood === 'wave') { P.zr = 2.5 + Math.sin(t * 11) * .45; P.ar = -.2; P.y = Math.abs(Math.sin(t * 5.5)) * .08; }
+      else if (mood === 'stir') { P.ar = -2.08 + Math.sin(t * 4) * .14; P.zr = .05 + Math.cos(t * 4) * .24; P.al = -.5; P.zl = -.3; P.lean = .1 + Math.sin(t * 4) * .05; P.nod = .08; }
+      else if (mood === 'taste') { P.ar = -2.85; P.zr = .2; P.al = .15; P.zl = -.7; P.nod = -.3 + Math.sin(t * 6) * .08; }
+      else if (mood === 'peer') { P.lean = .34; P.nod = .2; P.al = P.ar = .35; P.tilt = Math.sin(t * 1.4) * .14; }
+      else if (mood === 'hips') { P.al = P.ar = .2; P.zl = -.75; P.zr = .75; P.look += Math.sin(t * 1.1) * .8; P.ll = 0; P.y += Math.max(0, Math.sin(t * 2.2)) * .03; }
+      else if (mood === 'look') { P.look += Math.sin(t * 2.4) * .95; P.tilt = Math.sin(t * 1.2) * .12; }
+      else if (mood === 'peek') { P.look = 2.1 + Math.sin(t * 7) * .12; P.al = .9; P.zl = -.55; P.ar = -.4; P.lean = .08; P.tilt = .14; }
+      else if (mood === 'trip') { P.lean = .55; P.al = -2.2 - b * .7; P.ar = -2.2 + b * .7; P.zl = -.7; P.zr = .7; P.rl = .9; P.y = Math.abs(b) * .08; P.nod = -.3; }
+      else if (mood === 'think') { P.ar = -2.5 + Math.sin(t * 13) * .12; P.zr = -.35; P.al = -.2; P.tilt = .2; P.nod = .08; }
+      else if (mood === 'lunge') { const k = Math.max(0, Math.sin(t * 3.4)); P.ar = -.1 - k * .3; P.al = -1 + k * .3; P.lean = k * .34; P.ll = -k * .7; P.rl = k * .45; P.y = -k * .05; }
+      else if (mood === 'polish') { P.al = -1.25; P.zl = .35; P.ar = -1 + Math.sin(t * 10) * .24; P.zr = -.45; P.nod = .26; }
+      else if (mood === 'guard') { P.look += Math.sin(t * 1.3) * .9; P.ar = -.15; }
+      else if (mood === 'salute') { P.ar = -1.55; P.nod = -.1; P.y = Math.abs(Math.sin(t * 6)) * .05; }
+      else if (mood === 'scrub') { P.al = -1.3 + Math.sin(t * 9) * .25; P.ar = -1.3 - Math.sin(t * 9) * .25; P.zl = .2; P.zr = -.2; P.lean = .24; P.nod = .26; }
+      else if (mood === 'admire') { P.ar = -2.2; P.al = -.6; P.nod = -.16; P.tilt = Math.sin(t * 2) * .14; }
+      const talking = o.talk || mood === 'talk';
+      if (o.talk && ['idle', 'look', 'hips', 'guard', 'sad', 'peer'].includes(mood)) { const g = Math.sin(t * 6.5); P.al = -.55 - Math.max(0, g) * .65; P.ar = -.55 - Math.max(0, -g) * .65; P.zl = -.38; P.zr = .38; P.nod += Math.sin(t * 11) * .08; }
+      if (o.dt) { const k = 1 - Math.exp(-(mood === 'walk' ? 24 : 12) * o.dt); cur ??= { ...P }; for (const key in P) cur[key] += (P[key] - cur[key]) * k; } else cur = null;
+      const v = cur ?? P;
+      body.position.y = v.y; body.rotation.x = v.lean;
+      body.scale.y = mood === 'sleep' ? 1 + Math.sin(t * 1.6) * .045 : 1;
+      if (head) head.rotation.set(v.nod, v.look, v.tilt);
+      arms[0]?.rotation.set(v.al, 0, v.zl); arms[1]?.rotation.set(v.ar, 0, v.zr);
+      if (legs.length) { legs[0].rotation.x = v.ll; legs[1].rotation.x = v.rl; }
+      if (lids) lids.visible = mood === 'sleep' || (t % 3.7) < .13;
+      if (mouth) mouth.scale.y = talking ? 1 + Math.abs(Math.sin(t * 17)) * 3 : mood === 'cheer' ? 3 : 1;
+      if (tool) tool.visible = mood === 'stir' || mood === 'taste' || mood === 'scrub' || mood === 'admire';
     }
   };
 }
 const eyes = (l, y, z, x = .14, c = '#1a0f0f') => { for (const s of [-1, 1]) { l.box(s * x, y, z, .15, .14, .03, '#fff6c8'); l.box(s * (x - .02), y - .01, z + .02, .07, .09, .02, c); } };
 const goblin = (skin, robe, trim) => ({
-  body: b => { for (const s of [-1, 1]) { b.box(s * .15, .22, 0, .2, .36, .23, '#4a3525', 'cloth'); b.box(s * .15, .05, .05, .24, .1, .34, '#2e2018'); } b.box(0, .66, 0, .56, .5, .38, robe, 'cloth'); b.box(0, .45, 0, .6, .09, .4, '#3a2a1c'); b.box(0, .9, 0, .48, .07, .42, trim, 'cloth'); },
+  legs: b => { b.box(0, -.18, 0, .2, .36, .23, '#4a3525', 'cloth'); b.box(0, -.35, .05, .24, .1, .34, '#2e2018'); },
+  lids: b => { for (const s of [-1, 1]) b.box(s * .14, .12, .312, .17, .16, .02, skin); },
+  mouth: { at: [0, -.11, .272], fn: b => b.box(0, 0, 0, .2, .035, .02, '#3a1a1a') },
+  body: b => { b.box(0, .66, 0, .56, .5, .38, robe, 'cloth'); b.box(0, .45, 0, .6, .09, .4, '#3a2a1c'); b.box(0, .9, 0, .48, .07, .42, trim, 'cloth'); },
   head: (b, l) => { b.box(0, .06, 0, .62, .5, .52, skin); for (const s of [-1, 1]) { b.box(s * .43, .1, 0, .28, .13, .09, skin); b.box(s * .57, .16, 0, .1, .09, .07, skin); } b.box(0, 0, .29, .14, .12, .12, skin); b.box(0, -.11, .265, .24, .035, .02, '#3a1a1a'); eyes(b, .12, .27); },
   armL: b => { b.box(0, -.12, 0, .18, .28, .2, robe, 'cloth'); b.box(0, -.34, 0, .15, .18, .17, skin); },
   armR: b => { b.box(0, -.12, 0, .18, .28, .2, robe, 'cloth'); b.box(0, -.34, 0, .15, .18, .17, skin); }
@@ -507,7 +542,8 @@ const goblin = (skin, robe, trim) => ({
 function cast(kind) {
   if (kind === 'gran') {
     const g = goblin('#7ac86a', '#b0508a', '#ffd0e8');
-    return { ...g, body: (b, l) => { g.body(b, l); b.box(0, .44, 0, .78, .62, .6, '#8a3a70', 'cloth'); b.box(0, .48, .31, .44, .52, .04, '#f4ecd8', 'cloth'); b.box(0, .86, 0, .72, .18, .52, '#ff9ad0', 'cloth'); }, head: (b, l) => { g.head(b, l); b.box(0, .34, 0, .68, .14, .56, '#e8e4f0', 'fur'); b.box(0, .5, -.06, .34, .24, .32, '#e8e4f0', 'fur'); b.box(0, .56, -.06, .5, .05, .05, '#c08a4c', 'wood', 0, 0, .5); for (const s of [-1, 1]) b.box(s * .14, .12, .305, .2, .03, .02, '#ffd23d'); } };
+    const ladle = (b, l) => { b.box(0, -.92, 0, .07, 1.04, .07, '#a8743c', 'wood'); b.box(0, -1.48, 0, .24, .14, .24, '#c8c8d8', 'metal'); l.box(0, -1.57, 0, .16, .05, .16, '#8aff5a'); };
+    return { ...g, tool: ladle, body: (b, l) => { g.body(b, l); b.box(0, .44, 0, .78, .62, .6, '#8a3a70', 'cloth'); b.box(0, .48, .31, .44, .52, .04, '#f4ecd8', 'cloth'); b.box(0, .86, 0, .72, .18, .52, '#ff9ad0', 'cloth'); }, head: (b, l) => { g.head(b, l); b.box(0, .34, 0, .68, .14, .56, '#e8e4f0', 'fur'); b.box(0, .5, -.06, .34, .24, .32, '#e8e4f0', 'fur'); b.box(0, .56, -.06, .5, .05, .05, '#c08a4c', 'wood', 0, 0, .5); for (const s of [-1, 1]) b.box(s * .14, .12, .305, .2, .03, .02, '#ffd23d'); } };
   }
   if (kind === 'nib') {
     const g = goblin('#c4f04a', '#7a4a9a', '#ff8c32');
@@ -519,6 +555,7 @@ function cast(kind) {
   }
   if (kind === 'mordax') return {
     neck: 2.1, arm: 1.75, shoulder: .55,
+    tool: (b, l) => { b.box(0, -.86, .22, .46, .06, .46, '#f4f0ff', 'plain', .5); l.box(0, -.82, .24, .24, .02, .24, '#9ad8ff', 'plain', .5); },
     body: (b, l) => { b.box(0, .7, 0, 1.3, 1.4, .8, '#2a1448', 'cloth'); b.box(0, 1.6, 0, .9, .6, .6, '#3a1c60', 'cloth'); b.box(0, 1.95, -.25, 1.5, .24, .3, '#4a2478', 'cloth'); for (const s of [-1, 1]) b.box(s * .8, 2.1, -.25, .2, .5, .2, '#4a2478', 'cloth', 0, 0, -s * .3); l.box(0, 1.55, .32, .16, .24, .03, '#c890ff'); l.box(0, 1.1, .41, .9, .05, .02, '#8a5ad0'); },
     head: (b, l) => { b.box(0, .05, 0, .6, .6, .54, '#8a78b0'); b.box(0, .4, 0, .7, .12, .62, '#1a0c30', 'metal'); for (const x of [-.27, -.09, .09, .27]) l.box(x, .6 + (Math.abs(x) < .2 ? .07 : 0), 0, .09, .3 + (Math.abs(x) < .2 ? .14 : 0), .09, '#c890ff'); for (const s of [-1, 1]) l.box(s * .15, .09, .28, .16, .08, .03, '#ff5ad8'); b.box(0, -.15, .28, .3, .04, .02, '#2a1030'); b.box(0, -.34, .2, .2, .24, .12, '#d8d0e8', 'fur'); },
     armL: b => { b.box(0, -.3, 0, .24, .7, .28, '#2a1448', 'cloth'); b.box(0, -.74, 0, .16, .22, .18, '#8a78b0'); },
@@ -533,6 +570,7 @@ function cast(kind) {
   };
   if (kind === 'pudding') return {
     neck: .82, arm: .66, shoulder: .42,
+    lids: b => { for (const s of [-1, 1]) { b.box(s * .19, .22, .39, .25, .25, .02, '#b8a0d8', 'fur'); b.box(s * .19, .17, .402, .24, .04, .01, '#4a3060'); } },
     body: b => { for (const s of [-1, 1]) b.box(s * .16, .08, .06, .22, .18, .32, '#8a70a8'); b.box(0, .5, 0, .78, .66, .66, '#b8a0d8', 'fur'); b.box(0, .42, .34, .46, .34, .04, '#f4ecd8', 'cloth'); },
     head: (b, l) => { b.box(0, .14, 0, .8, .62, .66, '#b8a0d8', 'fur'); for (const s of [-1, 1]) { b.box(s * .42, .46, 0, .2, .26, .12, '#8a70a8', 'fur'); l.box(s * .19, .22, .34, .22, .22, .03, '#fff6c8'); l.box(s * .17, .2, .36, .11, .13, .02, '#2a1440'); l.box(s * .13, .26, .375, .04, .04, .01, '#ffffff'); } b.box(0, -.04, .34, .42, .12, .02, '#2a1440'); for (const x of [-.14, .07, .15]) l.box(x, .0, .36, .07, .07, .02, '#fff6e0'); },
     armL: b => b.box(0, -.16, 0, .2, .4, .22, '#b8a0d8', 'fur'),
@@ -1279,7 +1317,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
           dressTable(THREE, kit, c, save, packs, { x: 0, z: 4 });
           resetStage(c, save);
           if (shot.do) act(c, shot.do, u, cine.t, true);
-          for (const [name, a] of Object.entries(c.actors)) if (a.root.visible) a.pose(cine.t + hash(name) % 7, c.moods[name]);
+          for (const [name, a] of Object.entries(c.actors)) if (a.root.visible) a.pose(cine.t + hash(name) % 7, c.moods[name], { talk: name === shot.who.toLowerCase() && cine.t < shot.line.length / 20 });
           c.fx.step(dt);
           c.huge.updateMatrixWorld();
         } else if (shot.set === 'map') {
@@ -1454,6 +1492,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
   /* ---------- the camp ---------- */
   const GATES = [[-12.5, -2.5, .6], [-7.6, -10.5, .22], [8.4, -10.5, -.22], [13, -2.5, -.6]];
   const CP = { on: false, me: null, gates: [], sig: '', first: null, onEnter: null, t: 0, offer: null, shut: false };
+  const campLife = createCampFolk();
   function layGates() {
     if (!portals) return;
     const p = progress(save), stops = p.act >= 2 ? nextStops(save) : [];
@@ -1505,12 +1544,16 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       const g = c.live.reduce((b, g) => !b || Math.hypot(g.x - at.x, g.z - at.z) < Math.hypot(b.x - at.x, b.z - at.z) ? g : b, null);
       if (!g) return null;
       g.hello = 2;
+      campLife.speak('nib', 1);
       const npc = packs?.[g.id]?.npc, name = npc?.name ?? PEOPLE[g.id].npc, line = npc?.thanks ?? 'Thank you for knocking. I have brought a chair.';
       say?.(name, line, npc?.color ?? PEOPLE[g.id].color);
       babble(tone, npc?.vo ?? PEOPLE[g.id].vo, line);
       return { name, line };
     },
-    update(dt, t = 0, me = null) {
+    // while the lesson runs Gran waits for you; whoever is speaking moves their mouth and hands
+    hold(v) { campLife.hold(v); },
+    speak(name, seconds) { campLife.speak(name, seconds); },
+    update(dt, t = 0, me = null, team = null) {
       if (!CP.on || !THREE || cine) return;
       CP.me = me; CP.t += dt;
       const c = camp();
@@ -1519,15 +1562,25 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       resetStage(c, save);
       const act_ = progress(save).act;
       if (act_ >= 2) dawnLight(c, .18, DUSK);
-      put(c, 'gran', -6.2, -1, .5, 'talk'); put(c, 'nib', me ? me.x + 1.4 : 2.6, me ? me.z + .1 : -.6, -.3, 'idle');
-      if (save.brisket) put(c, 'brisket', -2.8, .8, .2);
-      if (save.seen.includes('epilogue')) { put(c, 'pudding', 4.6, 1.2, -.3, 'sleep', .1); c.tub.visible = true; c.tub.position.set(-9, 0, 2); put(c, 'mordax', -9, 1, 0, 'talk'); }
-      for (const [name, a] of Object.entries(c.actors)) if (a.root.visible) a.pose(t + hash(name) % 7, c.moods[name]);
+      const after = save.seen.includes('epilogue'), now = Date.now() / 1000;
+      const crew = (team?.length ? team : me ? [me] : []).map(q => ({ x: q.x, z: q.z, peer: q.peer ?? '' }));
+      if (after) { c.tub.visible = true; c.tub.position.set(-9, 0, 2); }
+      for (const f of campLife.update(dt, now, crew, { brisket: !!save.brisket, washing: after, asleep: after })) {
+        const a = put(c, f.name, f.x, f.z, f.yaw, f.mood, f.name === 'pudding' ? .1 : 0);
+        a.pose(now % 3600 + hash(f.name) % 7, f.mood, { look: f.look, gait: f.gait, talk: f.talk, dt: Math.min(dt, .1) });
+        if (f.mood === 'stir' && Math.random() < dt * 6) c.fx.add(-8.2, 1.75, -3, '#8aff5a', { spread: .4, v: [0, 1.6, 0], jit: .5, g: 5, life: .5, size: .12 });
+        if (f.mood === 'scrub' && Math.random() < dt * 8) c.fx.add(-9, .9, 1.8, ['#ffffff', '#bfe8ff'], { spread: .5, v: [0, .7, 0], jit: .4, life: 1.1, size: .13 });
+        if (f.mood === 'sleep' && Math.random() < dt * .9) c.fx.add(f.x + .3, 1.6, f.z, '#cfd6ff', { v: [.35, .5, 0], jit: .05, life: 2, size: .16 });
+      }
       for (const g of c.live) {
+        // the guests nearest you turn in their chairs to see you
+        const who = crew.reduce((b, q) => !b || Math.hypot(q.x - g.x, q.z - g.z) < Math.hypot(b.x - g.x, b.z - g.z) ? q : b, null);
+        const off = who && Math.hypot(who.x - g.x, who.z - g.z) < 6 ? Math.atan2(Math.sin(Math.atan2(who.x - g.x, who.z - g.z) - g.yaw), Math.cos(Math.atan2(who.x - g.x, who.z - g.z) - g.yaw)) : 0;
+        g.face = (g.face ?? 0) + (clamp(off, -1.25, 1.25) - (g.face ?? 0)) * (1 - Math.exp(-4 * dt));
         g.hello = Math.max(0, g.hello - dt);
         const lively = g.hello > 0;
         g.g.position.y = .12 + (lively ? Math.abs(Math.sin(t * 9)) * .3 : Math.sin(t * 2.2 + g.k) * .025);
-        g.g.rotation.y = g.yaw + Math.sin(t * (lively ? 12 : .8) + g.k * 2) * (lively ? .22 : .1);
+        g.g.rotation.y = g.yaw + g.face + Math.sin(t * (lively ? 12 : .8) + g.k * 2) * (lively ? .22 : .1);
         g.g.rotation.z = Math.sin(t * 1.4 + g.k) * .03;
       }
       c.band?.forEach(b => { b.position.y = Math.abs(Math.sin(t * 5)) * .16; });

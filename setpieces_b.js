@@ -312,9 +312,10 @@ export function createSetpiecesB(ctx) {
           dragon = group(root);
           head_ = group(dragon);
           model(head_, (b, l) => {
-            b.box(0, 1, 0, 4, 2.2, 3.2, '#c8302a', 'scale'); b.box(0, .7, -2.2, 2.8, 1.2, 1.8, '#d84a30', 'scale'); for (const s of [-1, 1]) { l.box(s * 1.2, 1.9, -1.62, .8, .6, .2, '#ffe23a'); l.box(s * 1.2, 1.9, -1.74, .2, .5, .05, '#201008'); b.box(s * 1.6, 2.6, .6, .5, 1.6, .5, '#f0e0b0', 'bone', -.5, 0, s * .3); l.box(s * .7, 1.1, -3.12, .4, .3, .1, '#ff8a2a'); }
+            b.box(0, 1, 0, 4, 2.2, 3.2, '#c8302a', 'scale'); b.box(0, .7, -2.2, 2.8, 1.2, 1.8, '#d84a30', 'scale'); for (const s of [-1, 1]) b.box(s * 1.6, 2.6, .6, .5, 1.6, .5, '#f0e0b0', 'bone', -.5, 0, s * .3);
             b.box(0, 2.3, -1.2, 1, .5, .3, '#e8e0d0'); b.box(0, 2.3, -1.4, .9, .12, .1, '#2a2a3a', 'metal');
-            for (const s of [-1, 1]) { l.box(s * 1.05, 2.14, -.5, 1.1, .1, .9, '#ffe23a'); l.box(s * 1.05, 2.2, -.5, .24, .08, .8, '#201008'); b.box(s * 1.05, 2.32, .05, 1.3, .3, .3, '#8a1c18', 'scale', 0, s * .3, 0); b.box(s * 3.4, .9, .8, 2.6, .24, 2.2, '#a82420', 'scale', 0, 0, s * .5); l.box(s * .55, 1.36, -3, .34, .1, .34, '#ff8a2a'); }
+            // her two eyes: big ones up at the corners of the brow, so they show from behind, above and the front
+            for (const s of [-1, 1]) { l.box(s * 1.25, 2.3, -1.3, .92, .55, .82, '#ffe23a'); l.box(s * 1.25, 2.59, -1.3, .2, .05, .66, '#201008'); l.box(s * 1.25, 2.3, -1.73, .2, .44, .05, '#201008'); b.box(s * 1.25, 2.68, -.78, 1.14, .28, .4, '#8a1c18', 'scale', 0, 0, s * -.18); b.box(s * 3.4, .9, .8, 2.6, .24, 2.2, '#a82420', 'scale', 0, 0, s * .5); b.box(s * .6, 1.33, -2.9, .36, .08, .32, '#4a0a08'); }
             for (let i = 0; i < 6; i++) l.box(-1.2 + i * .48, .08, -2.9, .2, .5, .2, '#fff6e0');
           });
           jaws = group(head_, 0, -.2, 0); model(jaws, b => { b.box(0, 0, -1.6, 2.6, .5, 3, '#a82420', 'scale'); });

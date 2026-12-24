@@ -1526,7 +1526,7 @@ export function createCrawl(api) {
   function dropNpc() { if (run.npc) { attempt('resident', () => run.npc.dispose()); run.npc = null; } }
   function addNpc(solved) {
     dropNpc();
-    if (run.at) run.npc = attempt('resident', () => stories.npc(run.sk, run.at.npc, { scene, face: run.at.start, solved }), null);
+    if (run.at) run.npc = attempt('resident', () => stories.npc(run.sk, run.at.npc, { scene, face: run.at.start, solved, team: () => party().filter(q => q.alive), ground: (x, z) => run.deep ? api.layers.footing(x, z, run.at.npc.y) : api.heightAt(x, z), say: (who, line, color) => api.say(who, line, color) }), null);
   }
   function leaveCamp() { if (saga.camp.visible) saga.camp.hide(); saga.camp.offer?.(null); if (saga.map.visible) saga.map.hide(); stories.lessonEnd(); }
 
@@ -1911,7 +1911,7 @@ export function createCrawl(api) {
     if (!run.noLesson) {
       const r = stories.lesson(dt, { me, swung: me.castN !== run.lastSwing, rolled: me.dodgeT > 0, stage: campStage() });
       if (r.push) api.push(r.push.x, r.push.z);
-      if (r.say && run.told !== r.say[1]) { run.told = r.say[1]; api.say(r.say[0], r.say[1], r.say[0] === 'Gran' ? '#ffb0d0' : '#7dff8a'); }
+      if (r.say && run.told !== r.say[1]) { run.told = r.say[1]; api.say(r.say[0], r.say[1], r.say[0] === 'Gran' ? '#ffb0d0' : '#7dff8a'); saga.camp.speak?.(r.say[0], 3.5); }
       run.lesson = r.prompt; taught = r.step === 'done'; run.campMark = r.at;
     } else run.lesson = '';
     if (taught) { const g = saga.camp.gates()[0]?.gate.group.position; run.campMark = g ? { x: g.x, y: .5, z: g.z } : null; }
@@ -1959,6 +1959,7 @@ export function createCrawl(api) {
   function clearScenery() {
     bobbing.length = 0;
     if (!scenery) return;
+    saga.camp.hold?.(!taught);
     scene.remove(scenery); scenery.traverse(o => { o.geometry?.dispose(); if (o.userData.own) o.material.dispose(); }); scenery = null;
   }
   const unlit = (color, o = {}) => new THREE.MeshBasicMaterial({ color, fog: false, ...o });
@@ -2511,7 +2512,7 @@ export function createCrawl(api) {
     if (run.beat === 'piece' && H.active) attempt('set piece', () => H.update(dt));
     attempt('scene', () => stories.update(dt));
     if (saga.cine.active || saga.map.visible) saga.update(dt, run.time);
-    else if (run.beat === 'camp') saga.camp.update(dt, run.time, me);
+    else if (run.beat === 'camp') saga.camp.update(dt, run.time, me, party());
     if (run.beat === 'camp') stepCamp(dt);
     if (run.host) {
       if (run.beat !== 'camp') direct(dt);
