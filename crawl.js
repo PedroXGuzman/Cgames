@@ -1607,6 +1607,7 @@ export function createCrawl(api) {
     root.position.set(d.x, d.y, d.z); root.rotation.y = d.yaw ?? 0; scene.add(root);
     const c = document.createElement('canvas'); c.width = 512; c.height = 96;
     const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c), mat = kit.seeThrough(new THREE.MeshBasicMaterial({ map: tex, transparent: true }), 1.02, .5);
+    const plain = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false });
     const write = (text, color) => {
       if (!g) return;
       g.fillStyle = '#140c1e'; g.fillRect(0, 0, c.width, c.height);
@@ -1618,18 +1619,27 @@ export function createCrawl(api) {
     };
     // hung across the doors themselves, where the high camera can read it from right up close
     const w = Math.max(3.6, Math.min(6, (d.w ?? 4) + .2)), plane = new THREE.PlaneGeometry(w, w * 96 / 512), board = new THREE.Group(); root.add(board);
-    for (const turn of [0, Math.PI]) { const m = new THREE.Mesh(plane, mat); m.position.y = 1.4; m.rotation.y = turn; m.position.z = turn ? -.6 : .6; board.add(m); }
+    for (const turn of [0, Math.PI]) { const m = new THREE.Mesh(plane, mat); m.position.y = 1.4; m.rotation.y = turn; m.position.z = turn ? -.6 : .6; m.renderOrder = 6; board.add(m); }
     const gem = new THREE.OctahedronGeometry(.3), lamps = [];
     for (const side of [.52, -.52]) asks.forEach((id, i) => { const m = new THREE.Mesh(gem, new THREE.MeshBasicMaterial({ color: '#ff3b5c' })); m.position.set((i - (asks.length - 1) / 2) * .9, .55, side); root.add(m); lamps.push({ m, id }); });
     write(asks.length > 1 && !d.any ? 'WIN BOTH ARENAS TO OPEN' : 'WIN THE ARENA TO OPEN', '#ffd23d');
-    return { d, root, board, lamps, write, tex, mat, open: false, t: 0, dispose() { scene.remove(root); plane.dispose(); gem.dispose(); tex.dispose(); mat.dispose(); for (const l of lamps) l.m.material.dispose(); } };
+    return { d, root, board, lamps, write, tex, mat, plain, open: false, t: 0, dispose() { scene.remove(root); plane.dispose(); gem.dispose(); tex.dispose(); mat.dispose(); plain.dispose(); for (const l of lamps) l.m.material.dispose(); } };
   }
   function stepDeep(dt) {
     const D = run.deep, L = api.layers;
     for (const q of D.signs) {
       for (const l of q.lamps) { l.m.rotation.y = run.time * 2; l.m.material.color.set(D.cleared.has(l.id) ? '#6aff8a' : '#ff3b5c'); }
       if (!q.open && gateOpen(q.d, D.rooms, D.cleared)) { q.open = true; q.write('THE WAY IS OPEN', '#7dff9a'); for (const l of q.lamps) l.m.visible = false; }
-      if (q.open) { q.t += dt; q.board.position.y = Math.min(3.4, q.t * 3); if (q.t > 4) q.root.visible = false; }   // the board lifts out of the way
+      // a gate seen nearly edge-on would show its board as a line: turn it to the camera, shrink it and hang it
+      // out on the side of the doors you are standing, where it stays on the screen
+      const yaw = q.d.yaw ?? 0, turn = (api.camYaw?.() ?? 0) - yaw, side = Math.abs(Math.sin(turn)) > .6;
+      const near = Math.sign((me.x - q.d.x) * Math.sin(yaw) + (me.z - q.d.z) * Math.cos(yaw)) || 1;
+      q.board.rotation.y = side ? turn : 0; q.board.scale.set(side ? .66 : 1, side ? .8 : 1, side ? .66 : 1);
+      q.board.position.z = side ? near * 2.2 : 0;
+      for (const m of q.board.children) m.material = side ? q.plain : q.mat;    // drawn over the doors, and never dissolved
+      if (q.open) q.t += dt;
+      q.board.position.y = (side ? 1.1 : 0) + (q.open ? Math.min(3.4, q.t * 3) : 0);
+      if (q.open && q.t > 4) q.root.visible = false;                              // the board lifts out of the way
     }
     for (const e of L.events()) {                          // what the map itself does: hammers, falling pieces, tides
       if (e.type === 'warn') warn({ x: e.x, y: e.y, z: e.z, r: e.r, time: Math.max(.3, e.in), color: '#ffb02e', local: true });

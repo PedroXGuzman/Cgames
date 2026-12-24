@@ -3198,7 +3198,7 @@ if (layers) {
 const world = attempt('world', () => worldMod.createWorld?.(THREE, scene, kit, { emit, fx: vfx, toWorld }));
 const critters = attempt('critters', () => ({ ...crittersA.createCrittersA?.(THREE, kit), ...crittersB.createCrittersB?.(THREE, kit) }), {});
 const crawlApi = {
-  kit, world, rigs: bestiary.rigs, critters, say, hush, unsay, statuses, move,
+  kit, world, rigs: bestiary.rigs, critters, say, hush, unsay, statuses, move, camYaw: () => camYaw,
   setSolid: (i, j, v) => { if (wall[i]?.[j] !== undefined) wall[i][j] = !!v; },     // gates open and close
   setSpawn: ([i, j]) => { SPAWNS = [[i, j]]; },
   THREE, renderer, camera, scene, me, blocks, fx: vfx, weapons: WEAPONS, emit, ring, boom, floatText, toast, flash, tone, hurt, hitStop, callout, route, inSight, $, music,
