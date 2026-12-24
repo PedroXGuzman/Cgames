@@ -3199,7 +3199,7 @@ export function createBossesB(ctx) {
     const TIER = z => z >= 5 ? 0 : z >= 1 ? (5 - z) * .45 : z >= -2 ? 1.8 : z >= -6 ? 1.8 + (-2 - z) * .45 : 3.6;
     const floorAt = (F, z) => phase(F) > 1 ? TIER(z) : 0;
     const TIERS = [{ k: 'ramp', a: [0, 0, 5], b: [0, 1.8, 1], w: 23.6, thick: 2 }, { k: 'deck', x: 0, y: 1.8, z: -.5, w: 23.6, d: 3, thick: 2 }, { k: 'ramp', a: [0, 1.8, -2], b: [0, 3.6, -6], w: 23.6, thick: 3.8 }, { k: 'deck', x: 0, y: 3.6, z: -7.5, w: 23.6, d: 3, thick: 3.8 }], TIER_Y = [0, 1.8, 1.8, 3.6];
-    const all = F => { const n = lay(F).gold.length, t = Math.round(F.S.turned); return t === (1 << n) - 1 || n > 1 && F.crew.length < 2 && F.S.miss >= 3 && (t >> (n - 1) & 1) === 1; };
+    const all = F => { const n = lay(F).gold.length, t = Math.round(F.S.turned); return t === (1 << n) - 1 || n > 1 && F.crew.length < 2 && F.S.miss >= 3 && t > 0; };
     const front = F => F.S.st === 1 ? F.S.stt * rate(F) : F.S.st === 3 || F.S.st === 4 ? 99 : -1;
 
     function map() {
@@ -3432,7 +3432,7 @@ export function createBossesB(ctx) {
       } else if (S.st === 3) {
         if (S.stt > 1.15) F.open(4);
       } else if (S.st === 4) {
-        if (F.combo(3)) { S.miss = 0; F.go(5); }
+        if (F.combo(F.crew.length > 1 ? 3 : 5)) { S.miss = 0; F.go(5); }      // alone, one tumble can clear a whole act
         else if (S.stt > (S.miss >= 4 ? 6 : 3.6)) F.go(5);
       } else if (S.stt > 1.7) newChain(F);
     }

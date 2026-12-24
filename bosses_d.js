@@ -1,6 +1,6 @@
 // The two act gates that were only health bars, rebuilt as games on the small-boss frame.
 //   Skaldrith, the Frost Wyrm   her scales shrug off blades: drop the icicles on her as she flies under
-//   Pyroklast, the Molten Titan he throws the mountain at you: swing and send it back, and back, and back
+//   Pyroklast, the Molten Titan he lobs live rock bombs: pick one up and throw it back just before it blows
 import { bossKit } from './bosses_c.js';
 
 export function createBossesD(ctx) {
@@ -154,12 +154,13 @@ export function createBossesD(ctx) {
   })();
 
   /* =====================================================================
-     PYROKLAST. A game of catch with a volcano.
+     PYROKLAST. Hot potato with a volcano.
+     His bombs lie ticking. Walk into one to pick it up, swing to throw it, and time it so it blows on his chest.
      ===================================================================== */
   const titan = (() => {
-    const HOME = [0, -7.2], NEED = [1, 3, 4];
+    const HOME = [0, -7.2], NEED = [1, 2, 2], FUSE = [7, 6.2, 5.6], HOT = [0, 1.7, 1.45], THROW = 7.5, FLY = .55;
     const map = () => arena({
-      name: 'The Caldera Court', line: 'He thinks the fire is his. Give it back to him.', sky: ['#1c0810', '#c84a1a'], sun: '#ffb060', light: [1, .82, .72], air: ['#ff8a3a', '#ffd070'],
+      name: 'The Caldera', line: 'He thinks the fire is his. Give it back to him.', sky: ['#1c0810', '#c84a1a'], sun: '#ffb060', light: [1, .82, .72], air: ['#ff8a3a', '#ffd070'],
       abyss: { type: 'lava', colors: ['#3a0c08', '#ff5a10', '#ffd23d'] }, palette: { top: '#5a4048', side: '#3a2830', under: '#24181e', trim: '#ff8a3a', pattern: 'stone' }, r: 12.8,
       art(a) {
         rim(a, 12.8, '#4a3038', '#332228', '#ff7a1a');
@@ -169,15 +170,19 @@ export function createBossesD(ctx) {
         a.sparkle(0, 4, 0, 14, ['#ff8a3a', '#ffd23d'], 3, .9);
       }
     });
-    // where ball n is, the same on every device
-    function ball(S, n) {
-      const mode = S['m' + n];
+    // where bomb n is, the same on every device. m: 1 falling, 2 lying, 3 carried, 4 thrown
+    function ball(F, n) {
+      const S = F.S, mode = S['m' + n];
       if (!mode) return null;
+      const left = Math.max(0, S['f' + n] - S.t);
+      if (mode === 3) { const p = F.sorted()[S['h' + n] - 1]; return { mode, left, u: 0, x: p?.x ?? S['u' + n], z: p?.z ?? S['w' + n], y: (p?.y ?? 0) + 2.7 }; }
+      if (mode === 2) return { mode, left, u: 1, x: S['u' + n], z: S['w' + n], y: .65 };
       const u = clamp((S.t - S['t' + n]) / S['d' + n], 0, 1), x0 = S['x' + n], z0 = S['z' + n], x1 = S['u' + n], z1 = S['w' + n];
-      const dx = x1 - x0, dz = z1 - z0, len = hyp(dx, dz) || 1, curve = S.ph > 2 && mode === 1 ? Math.sin(u * Math.PI) * 3 * (Math.floor(S['t' + n] * 10) % 2 ? 1 : -1) : 0;      // which way it bends is fixed at the throw
-      return { u, mode, x: lerp(x0, x1, u) - dz / len * curve, z: lerp(z0, z1, u) + dx / len * curve, y: mode === 1 ? lerp(4.6, .8, u) + Math.sin(u * Math.PI) * 2.4 : lerp(.9, 3.4, u) + Math.sin(u * Math.PI) * 1.4 };
+      return { u, mode, left, x: lerp(x0, x1, u), z: lerp(z0, z1, u), y: mode === 1 ? lerp(4.6, .65, u) + Math.sin(u * Math.PI) * 3 : lerp(2.7, .65, u) + Math.sin(u * Math.PI) * 2 };
     }
-    function launch(S, n, mode, x0, z0, x1, z1, dur) { Object.assign(S, { ['m' + n]: mode, ['x' + n]: r1(x0), ['z' + n]: r1(z0), ['u' + n]: r1(x1), ['w' + n]: r1(z1), ['t' + n]: r2(S.t), ['d' + n]: r2(dur) }); }
+    function fly(S, n, mode, x0, z0, x1, z1, dur) { Object.assign(S, { ['m' + n]: mode, ['h' + n]: 0, ['x' + n]: r1(x0), ['z' + n]: r1(z0), ['u' + n]: r1(x1), ['w' + n]: r1(z1), ['t' + n]: r2(S.t), ['d' + n]: r2(dur) }); }
+    const chest = S => [S.bx, S.bz + 2];
+    const inside = (x, z, r = 10.8) => { const k = Math.min(1, r / (hyp(x, z) || 1)); return [x * k, z * k]; };
     function build(F) {
       const P = F.P = {}, rock = '#96605a', hot = '#ff6a1f';      // warm stone, to stand out from the dark peaks behind
       P.root = group(F.root);
@@ -193,44 +198,62 @@ export function createBossesD(ctx) {
       P.ring = group(P.torso, 0, 3, 0);
       P.shards = Array.from({ length: 10 }, (_, k) => model(P.ring, (b, l) => { b.box(0, 0, 0, .6, .9, .6, k % 2 ? rock : '#4a2a20', 'stone'); l.box(0, .55, 0, .26, .26, .26, hot); }));
       P.pillars = [-1.1, 1.1].map(x => model(P.root, (b, l) => { l.box(x, 1.2, 0, .5, 2.4, .5, '#ff5a10'); l.box(x, 1.2, 0, .75, 1.6, .75, '#ffb02e', 'plain', 0, .785); }, { shadow: false }));
-      P.balls = [0, 1].map(() => { const g = group(F.root); model(g, (b, l) => { blob(l, 0, 0, 0, .7, .66, .7, '#ff7a1a', 'plain', 5); for (let k = 0; k < 6; k++) b.box(Math.sin(k * 1.05) * .6, Math.cos(k * 2.1) * .4, Math.cos(k * 1.05) * .6, .36, .36, .36, '#3a2228', 'stone', k, k); }, { shadow: false }); const mark = F.cue('#ff5a10', 2.4); return { g, mark }; });
+      P.balls = [0, 1].map(() => { const g = group(F.root); model(g, (b, l) => { blob(l, 0, 0, 0, .7, .66, .7, '#ff7a1a', 'plain', 5); for (let k = 0; k < 6; k++) b.box(Math.sin(k * 1.05) * .6, Math.cos(k * 2.1) * .4, Math.cos(k * 1.05) * .6, .36, .36, .36, '#3a2228', 'stone', k, k); }, { shadow: false }); const mark = F.cue('#ff5a10', 2.6); return { g, mark }; });
+      P.reach = F.cue('#ffd23d', 3.6);
       P.ammo = ammo(F, 14, (b, l) => { b.box(0, 0, 0, .8, .7, .8, '#3a2228', 'stone', .5, .7); l.box(0, .1, 0, .86, .16, .86, '#ff6a1f'); });
     }
     function play(F, dt, ph) {
-      const S = F.S, balls = ph > 2 && S.st === 0 ? 2 : 1;
-      if (S.st === 0) {
-        glide(S, Math.sin(S.t * (.3 + ph * .12)) * (ph + 1), HOME[1] + (ph === 3 ? Math.sin(S.t * .5) * 1.5 : 0), 1.2 + ph * .4, dt);
-        let flying = 0;
-        for (let n = 0; n < 2; n++) {
-          const q = ball(S, n);
-          if (!q) continue;
-          flying++;
-          if (q.mode === 1) {                               // coming at a goblin: swing to send it home
-            const by = q.u > .3 ? F.struck(q.x, 0, q.z, 1.6, 1.8)[0] : null;
-            if (by) { S.who = Math.max(0, F.sorted().findIndex(p => p.peer === by.peer)); S.rally++; S.smack++; launch(S, n, 2, q.x, q.z, S.bx, S.bz + 1.6, Math.max(.45, .85 - S.rally * .08)); }
-            else if (q.u >= 1) { S['m' + n] = 0; S.rally = ph > 2 ? Math.max(0, S.rally - 1) : 0; S.missed++; F.blast({ x: S['u' + n], z: S['w' + n], r: 2.6, dmg: 17, knock: 13 }); }
-          } else if (q.u >= 1) {                            // it got back to him
-            const need = Math.max(1, NEED[ph - 1] - (S.t - S.lp > 45 ? 1 : 0));
-            if (S.rally >= need) { S.st = 1; S.stT = 0; S.hits = 0; S.mv = 0; S.rally = 0; S.m0 = S.m1 = 0; break; }
-            const p = F.sorted()[S.who], t = p?.alive ? p : F.alive()[0];
-            if (!t) { S['m' + n] = 0; continue; }
-            S.returns++; launch(S, n, 1, S.bx, S.bz + 1.8, clamp(t.x, -10, 10), clamp(t.z, -4, 10.5), Math.max(.95, [1.7, 1.55, 1.4][ph - 1] - S.rally * .13));
+      const S = F.S, bombs = ph > 2 || ph > 1 && F.players() > 1 ? 2 : 1;
+      if (S.st !== 0) {
+        if (S.st === 1) bonk(F, 2, 5.5);
+        else if (S.stT > 1.6) { S.st = 0; S.stT = 0; S.serve = 0; }
+        return;
+      }
+      glide(S, Math.sin(S.t * (.3 + ph * .12)) * (ph + 1), HOME[1] + (ph === 3 ? Math.sin(S.t * .5) * 1.5 : 0), 1.2 + ph * .4, dt);
+      const list = F.sorted(), alive = F.alive(), [cx, cz] = chest(S);
+      let out = 0;
+      for (let n = 0; n < 2; n++) {
+        const q = ball(F, n);
+        if (!q) continue;
+        out++;
+        if (q.left <= 0) {                                   // bang
+          S['m' + n] = 0; S.booms++; S.ex = r1(q.x); S.ez = r1(q.z);
+          F.blast({ x: r1(q.x), z: r1(q.z), r: 2.6, dmg: 20, knock: 13 });
+          if (q.mode !== 1 && hyp(q.x - cx, q.z - cz) < 3.6) {
+            S.cracks++;
+            if (S.cracks >= Math.max(1, NEED[ph - 1] - (S.t - S.lp > 45 ? 1 : 0))) { S.st = 1; S.stT = 0; S.hits = 0; S.mv = 0; S.cracks = 0; S.m0 = S.m1 = 0; return; }
+          }
+        } else if (q.mode === 1 && q.u >= 1) S['m' + n] = 2;
+        else if (q.mode === 4 && q.u >= 1) {
+          S['m' + n] = 2;
+          // a bomb with too long to go gets swatted back: hold it until it is nearly ready
+          const p = list[S.who] ?? alive[0];
+          if (p && HOT[ph - 1] && q.left > HOT[ph - 1] && S.t - S.lp <= 45 && hyp(q.x - cx, q.z - cz) < 3.6) { const [x, z] = inside(p.x, p.z + 1.5); S.swats++; fly(S, n, 1, q.x, q.z, x, z, .8); }
+        } else if (q.mode === 2) {
+          const i = list.findIndex((p, k) => p.alive && !p.dodge && hyp(p.x - q.x, p.z - q.z) < 1.3 && !(S.m0 === 3 && S.h0 === k + 1) && !(S.m1 === 3 && S.h1 === k + 1));
+          if (i >= 0) { S['m' + n] = 3; S['h' + n] = i + 1; S.grabs++; }
+        } else if (q.mode === 3) {
+          const k = S['h' + n] - 1, p = list[k];
+          if (!p || !p.alive) { S['m' + n] = 2; S['u' + n] = r1(q.x); S['w' + n] = r1(q.z); continue; }
+          S['u' + n] = r1(p.x); S['w' + n] = r1(p.z);
+          const swing = F.swings.find(s => String(s.peer) === String(p.peer));
+          if (swing) { const [x, z] = inside(p.x + Math.sin(swing.face ?? 0) * THROW, p.z + Math.cos(swing.face ?? 0) * THROW); S.who = k; S.throws++; fly(S, n, 4, p.x, p.z, hyp(x - cx, z - cz) < 3 ? cx : x, hyp(x - cx, z - cz) < 3 ? cz : z, FLY); }
+          else if (S.t - S.pass > 1.2) {                       // hand it to a friend: it buys a second
+            const j = list.findIndex((f, m) => m !== k && f.alive && hyp(f.x - p.x, f.z - p.z) < 1.1 && !(S['m' + (1 - n)] === 3 && S['h' + (1 - n)] === m + 1));
+            if (j >= 0) { S['h' + n] = j + 1; S.pass = r2(S.t); S['f' + n] = r2(S['f' + n] + 1); }
           }
         }
-        if (S.st === 0) {
-          S.serve += dt;
-          const alive = F.alive();
-          for (let n = 0; n < balls; n++) {
-            if (S['m' + n] || S.serve < (flying ? 3 : 1.6) || !alive.length) continue;
-            const t = alive[(S.returns + n) % alive.length];
-            S.serve = 0; S.returns++;
-            launch(S, n, 1, S.bx, S.bz + 1.8, clamp(t.x + (n ? 2 : 0), -10, 10), clamp(t.z, -4, 10.5), [2, 1.75, 1.6][ph - 1]);
-            break;
-          }
-          attack(F, dt, [['wave', 'lane'], ['lane', 'wave', 'lob'], ['lane', 'wave', 'rain', 'lob']], [3.6, 2.6, 2]);
-        }
-      } else if (S.st === 1) bonk(F, 2, 5.5);
-      else if (S.stT > 1.6) { S.st = 0; S.stT = 0; S.serve = 0; }
+      }
+      S.serve += dt;
+      for (let n = 0; n < bombs; n++) {
+        if (S['m' + n] || S.serve < (out ? 2.6 : 1.4) || !alive.length) continue;
+        const t = alive[(S.returns + n) % alive.length], a = S.returns * 2.4;
+        const [x, z] = inside(t.x + Math.sin(a) * 2.4, Math.max(t.z + Math.cos(a) * 2.4, -1));
+        S.serve = 0; S.returns++; S['f' + n] = r2(S.t + FUSE[ph - 1] + .9);
+        fly(S, n, 1, S.bx, S.bz + 1.8, x, Math.max(-1, z), .9);
+        break;
+      }
+      attack(F, dt, [['wave', 'lane'], ['lane', 'wave', 'lob'], ['lane', 'wave', 'rain', 'lob']], [3.6, 2.6, 2]);
     }
     function draw(F, dt, ph) {
       const S = F.S, P = F.P, t = S.t, mv = F.move(), dead = F.dead, cracked = S.st === 1;
@@ -244,7 +267,7 @@ export function createBossesD(ctx) {
       P.pillars.forEach(p => { p.visible = ph === 3 && !cracked && !dead; p.scale.set(1, Math.max(.05, float / 1.6), 1); });
       P.torso.rotation.set(kneel * .35 - (mv === 'lob' ? .2 : 0), dead ? dead * 2.5 : Math.sin(t * .8) * .08, dead ? Math.sin(dead * 30) * .12 : 0);
       // which hand is busy: the one that threw or swats the last ball
-      const flight = ball(S, 0), swat = flight?.mode === 2 ? ease((flight.u - .6) / .4) : 0, threw = flight?.mode === 1 ? Math.max(0, 1 - flight.u * 4) : 0;
+      const flight = ball(F, 0), swat = flight?.mode === 4 ? ease((flight.u - .6) / .4) : 0, threw = flight?.mode === 1 ? Math.max(0, 1 - flight.u * 4) : 0;
       P.arms.forEach((a, i) => { const s = i ? 1 : -1; a.rotation.x = cracked ? .5 : mv === 'lane' ? -2.2 * Math.abs(Math.sin(S.mt * 3 + i)) : -swat * 2.3 - threw * (i ? 2.6 : .4) + Math.sin(t * 1.6 + i * 3) * .15; a.rotation.z = s * (cracked ? .3 : mv === 'wave' ? Math.abs(Math.sin(S.mt * 4)) : swat * .5); });
       P.more.forEach((a, i) => { a.visible = ph > 1; const s = i ? 1 : -1; a.scale.setScalar(Math.max(.01, ph === 2 ? g : 1)); a.rotation.set(-Math.abs(Math.sin(t * 2.6 + i * 2)) * (mv ? 2 : .6), 0, s * (.2 + Math.sin(t * 2 + i) * .2)); });
       P.plates.forEach(({ g: q, s }) => { const open = cracked ? Math.min(1, S.stT * 4) : 0; q.position.x = s * (.55 + open * 1.6); q.rotation.y = s * open * 1.5; q.position.z = 1.35 + open * .4; });
@@ -253,18 +276,28 @@ export function createBossesD(ctx) {
       P.ring.visible = ph > 1; P.ring.rotation.y = t * (ph === 3 ? 2.2 : 1);
       P.shards.forEach((s, k) => { const a = k / 10 * TAU, r = (3.4 + (ph === 3 ? Math.sin(t * 3 + k) : 0)) * Math.max(.05, ph === 2 ? g : 1); s.position.set(Math.sin(a) * r, Math.sin(t * 2.5 + k) * .6 + (ph === 3 ? 1 : 0), Math.cos(a) * r); s.rotation.set(t + k, t * 2, 0); s.visible = ph > 2 || k % 2 === 0; });
       const live = !dead && F.b.intro <= 0;
+      let holding = false;
       P.balls.forEach((b, n) => {
-        const q = live ? ball(S, n) : null;
-        b.g.visible = !!q; b.mark.visible = !!q && q.mode === 1;
+        const q = live && S.st === 0 ? ball(F, n) : null;
+        b.g.visible = b.mark.visible = !!q;
         if (!q) return;
-        b.g.position.set(q.x, q.y, q.z); b.g.rotation.set(t * 8, t * 5, n); b.g.scale.setScalar(q.mode === 2 ? 1.25 : 1);
-        b.mark.position.set(S['u' + n], .08, S['w' + n]); b.mark.scale.setScalar(2.6 * (1.4 - q.u * .4));
-        b.mark.userData.fill.material.opacity = .12 + q.u * .4;
-        if (Math.random() < dt * 40) F.emit(q.x, q.y, q.z, q.mode === 2 ? ['#ffffff', '#ffd23d'] : ['#ff7a1a', '#ff3a10'], { n: 2, speed: 1, up: 1, life: .4, size: .24 });
+        const hot = q.left < 2, beat = Math.sin(t * (hot ? 26 : 8));
+        b.g.position.set(q.x, q.y, q.z); b.g.rotation.set(q.mode === 1 || q.mode === 4 ? t * 9 : 0, t * (hot ? 6 : 1), n);
+        b.g.scale.setScalar((q.mode === 3 ? .85 : 1) * (1 + beat * (hot ? .2 : .06)));
+        // the ring is how far the bang reaches, filling as the fuse burns down
+        const floor = q.mode === 1 || q.mode === 4 ? [S['u' + n], S['w' + n]] : [q.x, q.z];
+        b.mark.position.set(floor[0], .08, floor[1]); b.mark.scale.setScalar(2.6); b.mark.userData.fill.material.opacity = .08 + (1 - clamp(q.left / 6, 0, 1)) * .4 + (hot ? beat * .12 : 0);
+        if (q.mode === 3 && F.sorted()[S['h' + n] - 1] === me) holding = true;
+        const sec = Math.ceil(q.left);
+        if (F.changed('tick' + n, sec) && sec <= 3 && sec > 0) { F.float(q.x, q.y + 1.2, q.z, String(sec), '#fff36b'); F.tone(1200 - sec * 120, 1200 - sec * 120, .08, 'square', .14); }
+        if (Math.random() < dt * (hot ? 50 : 16)) F.emit(q.x, q.y + .7, q.z, ['#ffd23d', '#ffffff', '#ff7a1a'], { n: 2, speed: 1.5, up: 2, life: .35, size: .18 });
       });
-      if (F.changed('smack', S.smack) && live) { F.tone(300 + S.rally * 180, 900 + S.rally * 200, .15, 'square', .18); F.shake(.3); if (S.rally > 1) F.float(S.bx, 8, S.bz, 'RALLY ' + S.rally + '!', '#ffd23d'); }
-      if (F.changed('returns', S.returns) && live) { F.tone(200, 80, .3, 'sawtooth', .14); if (S.rally > 0 && Math.random() < .5) F.say('Pyroklast', ['HAH! CATCH!', 'BACK TO YOU!', 'FASTER!'][Math.floor(rand(0, 3))], '#ff8a3a'); }
-      if (F.changed('missed', S.missed) && live) { burst(F, me?.x ?? 0, .5, me?.z ?? 0, ['#ff7a1a', '#ffd23d'], 10, 4); F.tone(90, 40, .6, 'sawtooth', .2); F.shake(.5); }
+      P.reach.visible = holding; if (holding) P.reach.position.set(S.bx, .06, S.bz + 2);
+      if (F.changed('booms', S.booms) && live) { burst(F, S.ex, .8, S.ez, ['#ff7a1a', '#ffd23d', '#ffffff'], 110, 12); F.shake(.7); F.tone(90, 30, .7, 'sawtooth', .26); }
+      if (F.changed('cracks', S.cracks) && live && S.cracks) { F.float(S.bx, 8, S.bz, 'CRACK ' + S.cracks + '/' + NEED[ph - 1], '#ffd23d'); ctx.callout?.('HIS CHEST SPLITS! AGAIN!'); }
+      if (F.changed('grabs', S.grabs) && live) F.tone(500, 800, .12, 'square', .14);
+      if (F.changed('throws', S.throws) && live) F.tone(300, 900, .2, 'triangle', .16);
+      if (F.changed('swats', S.swats) && live) { F.say('Pyroklast', ['HAH! NOT COOKED!', 'BACK TO YOU!', 'TOO SOON!'][Math.floor(rand(0, 3))], '#ff8a3a'); F.tone(200, 700, .2, 'square', .18); F.shake(.4); }
       if (F.changed('st', S.st) && !dead) {
         if (S.st === 1) { burst(F, S.bx, 4, S.bz + 2, ['#ffd23d', '#ffffff', '#ff5a10'], 180, 13); F.shake(1); F.say('Pyroklast', 'GRAAH! MY CHEST!', '#ff8a3a'); ctx.callout?.('CRACKED OPEN! BONK THE CORE!'); F.tone(80, 30, 1.4, 'sawtooth', .24); }
         if (S.st === 2) { F.tone(80, 320, 1.2, 'sawtooth', .2); F.shake(.6); }
@@ -274,13 +307,20 @@ export function createBossesD(ctx) {
     return small({
       pips: 9, name: 'Pyroklast', title: 'The Molten Titan', color: '#ff6a1f', radius: 2, height: 5, final: true, at: [HOME[0], 0, HOME[1]], map, build, play, draw,
       moves: dangers('#ff6a1f'),
-      extra: ['rally', 'smack', 'returns', 'missed', 'serve', 'who', 'm0', 'x0', 'z0', 'u0', 'w0', 't0', 'd0', 'm1', 'x1', 'z1', 'u1', 'w1', 't1', 'd1'],
+      extra: ['cracks', 'booms', 'returns', 'serve', 'who', 'grabs', 'throws', 'swats', 'pass', 'ex', 'ez', 'm0', 'x0', 'z0', 'u0', 'w0', 't0', 'd0', 'f0', 'h0', 'm1', 'x1', 'z1', 'u1', 'w1', 't1', 'd1', 'f1', 'h1'],
       pipY: [9.6, 10, 12.6], cam: { dist: 17.5, pitch: .56, lift: 4.2 }, shot: { near: 11, far: 24, look: () => [0, 4, -5] },
-      hello: 'MY FIRE! MY MOUNTAIN! CATCH SOME!', bye: 'Warm... somebody... keep it... warm...',
-      won: ['GAME, SET, MOUNTAIN!', 'The fire settles down'],
-      stages: [['FOUR ARMS', 'He swats it back: win a rally of three', 'Pyroklast', 'Two hands were for practice!'], ['ERUPTION', 'Two curving fireballs, rally of four', 'Pyroklast', 'NOW THE WHOLE MOUNTAIN PLAYS!']],
+      hello: 'MY FIRE! MY MOUNTAIN! HOLD THIS!', bye: 'Warm... somebody... keep it... warm...',
+      won: ['BOOM!', 'The fire settles down'],
+      stages: [['FOUR ARMS', 'He swats back bombs thrown too early', 'Pyroklast', 'Four hands! Nothing gets past!'], ['ERUPTION', 'Two bombs at once, shorter fuses', 'Pyroklast', 'NOW THE WHOLE MOUNTAIN PLAYS!']],
       weak: F => F.S.st === 1 && F.S.stT > .5 && F.S.hits < 2 ? { x: F.S.bx, z: F.S.bz + 2.4, r: 1.9, height: 3 } : null,
-      hud: F => F.S.st === 1 ? 'His chest is open! BONK THE CORE!' : F.S.st === 2 ? 'He is closing up!' : 'Swing at the fireball to send it back' + (NEED[F.S.ph - 1] > 1 ? ': rally ' + F.S.rally + '/' + NEED[F.S.ph - 1] : '')
+      hud: F => {
+        if (F.S.st === 1) return 'His chest is open! BONK THE CORE!';
+        if (F.S.st === 2) return 'He is closing up!';
+        const i = F.sorted().indexOf(F.me()) + 1, n = [0, 1].find(k => F.S['m' + k] === 3 && F.S['h' + k] === i);
+        if (n === undefined) return 'Walk into a bomb to pick it up' + (NEED[F.S.ph - 1] > 1 ? ' (cracks ' + F.S.cracks + '/' + NEED[F.S.ph - 1] + ')' : '');
+        const left = Math.max(0, F.S['f' + n] - F.S.t);
+        return (HOT[F.S.ph - 1] && left > HOT[F.S.ph - 1] ? 'Wait... ' : 'Swing to THROW at him! ') + Math.ceil(left);
+      }
     });
   })();
 

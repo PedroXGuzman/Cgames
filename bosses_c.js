@@ -1,6 +1,6 @@
 // The small bosses: goblin-sized troublemakers who make up for it by changing shape. Each is a different game.
-//   Snip            unravel him: take the loose thread and run it round him
-//   Otto Backwards  he does what you do, mirrored: walk him onto his own glass heart and swing
+//   Snip            unravel him: take the loose thread and keep it taut while he tugs about
+//   Otto Backwards  he charges: stand with a mirror behind you and Roll, so he runs into himself
 //   Chef Bubbo      ruin the dish with its opposite
 //   Auntie Hum      burst a far honey pot so her bees leave her
 //   Wick            freeze the sweeping lanterns onto his shadow
@@ -74,7 +74,7 @@ export function bossKit(ctx) {
 
   // the stock dangers. ax,az and cx,cz are where two goblins stood when it began
   function dangers(color, extra = {}) {
-    const hit = (o) => ({ color, dmg: 16, knock: 11, ...o });
+    const hit = (o) => ({ color, dmg: 18, knock: 11, ...o });
     const spot = (x, z, r = 2.1, time = 1.2) => hit({ x: r1(x), z: r1(z), r, time, fx: 'boom' });
     return {
       lob: { dur: 2.7, at: F => { const S = F.S; return [[.15, spot(S.ax, S.az)], [.65, spot(S.cx, S.cz)], ...(S.ph > 1 ? [[1.15, spot((S.ax + S.cx) / 2, (S.az + S.cz) / 2, 2.4)]] : [])]; } },
@@ -181,8 +181,8 @@ export function createBossesC(ctx) {
      1. SNIP, the tailor who stitches himself into bigger suits
      ===================================================================== */
   const snip = (() => {
-    const PEDAL = [0, 7.6], LAPS = [1, 1.6, 2.1], C = ['#e8506a', '#4a8ae0', '#ffc83d', '#5ac878', '#a060d8', '#f08a3a'];
-    const need = F => LAPS[F.S.ph - 1] * (F.S.t - F.S.lp > 40 ? .6 : 1) * TAU;
+    const PEDAL = [0, 7.6], HOLD = [3, 4, 5], NEAR = 6, FAR = 9.4, SNAP = 11.2, C = ['#e8506a', '#4a8ae0', '#ffc83d', '#5ac878', '#a060d8', '#f08a3a'];
+    const need = F => HOLD[F.S.ph - 1] * (F.S.t - F.S.lp > 40 ? .6 : 1);
     const pinned = F => F.sorted().some((q, i) => q.alive && i + 1 !== F.S.hold && hyp(q.x - PEDAL[0], q.z - PEDAL[1]) < 1.6);
     const map = () => arena({
       name: 'The Fitting Room', line: 'He sheared every cloud sheep for one suit.', sky: ['#4a6ac8', '#ffd0e0'], air: ['#ffffff', '#ffc8d8'],
@@ -234,6 +234,8 @@ export function createBossesC(ctx) {
       });
       const mat = F.soft('#ff4a8a', .95, false), gold = F.soft('#fff27a', .95, false);
       P.thread = new THREE.InstancedMesh(F.geo.box, mat, 90); P.thread.frustumCulled = false; F.root.add(P.thread); P.d = new THREE.Object3D();
+      const band = new THREE.RingGeometry(NEAR / FAR, 1, 56); F.own.push(band);
+      P.bandMat = F.soft('#5cff9a', .2, false); P.band = F.mesh(F.root, band, P.bandMat); P.band.rotation.x = -Math.PI / 2; P.band.scale.setScalar(FAR); P.band.visible = false;
       P.end = group(F.root); F.mesh(P.end, F.geo.box, gold, 0, .5, 0).scale.set(.42, .42, .42); P.endRing = F.cue('#fff27a', 1.2); P.pedal = F.cue('#7ad8ff', 1.5);
       P.ammo = ammo(F, 10, (b, l) => { blob(b, 0, 0, 0, .55, .22, .55, '#e8506a', 'cloth', 3); for (const s of [-1, 1]) l.box(s * .14, .25, 0, .12, .04, .12, '#ffffff'); });
     }
@@ -244,16 +246,27 @@ export function createBossesC(ctx) {
         if (S.hold && (!c || !c.alive)) { S.hold = 0; c = null; drop(S, S.tx, S.tz); }
         if (!S.hold) {
           const i = list.findIndex(q => q.alive && hyp(q.x - S.tx, q.z - S.tz) < 1.4);
-          if (i >= 0 && S.stT > .5) { S.hold = i + 1; F.last = angle(list[i].x - S.bx, list[i].z - S.bz); }
+          if (i >= 0 && S.stT > .5) { S.hold = i + 1; S.hop = 0; S.gx = S.bx; S.gz = S.bz; }
         } else {
-          const a = angle(c.x - S.bx, c.z - S.bz), d = wrap(a - (F.last ?? a));
-          if (Math.abs(d) < 1.3 && hyp(c.x - S.bx, c.z - S.bz) > 1) S.wound += d;
-          F.last = a; S.tx = r1(c.x); S.tz = r1(c.z);
+          // too slack and nothing unravels, too far and it snaps: stay in the ring while he tugs
+          const q = hyp(c.x - S.bx, c.z - S.bz);
+          S.tx = r1(c.x); S.tz = r1(c.z);
+          if (q >= NEAR && q <= FAR) S.wound += dt; else if (q < NEAR) S.wound = Math.max(0, S.wound - dt * .4);
+          if (q > SNAP) { S.hold = 0; S.wound *= .6; S.snips++; S.stT = 0; drop(S, c.x, c.z); }
           // his shears go through the thread of anyone caught in their lane: half the winding is lost
           if (F.move() === 'lane') F.spec.moves.lane.at(F).forEach(([t, w], k) => { const at = t + w.time; if (S.mt >= at && S.mt < at + .15 && !c.dodge && inLane(w.x, w.z, c, w.len, w.width, w.dir) && F.once('cut' + S.seq + ':' + k)) { S.wound *= .5; S.snips++; } });
-          if (Math.abs(S.wound) >= need(F)) { S.st = 1; S.stT = 0; S.hits = 0; S.hold = 0; S.wound = 0; S.mv = 0; }
+          if (S.hold && !pinned(F)) {
+            // every couple of seconds he scampers: away from the holder, then straight at them
+            if ((S.hop += dt) > [3.2, 2.6, 2.1][ph - 1]) {
+              S.hop = 0; S.tug++;
+              const away = angle(S.bx - c.x, S.bz - c.z) + (S.tug % 2 ? 0 : Math.PI) + (S.tug % 4 < 2 ? .5 : -.5), x = S.bx + Math.sin(away) * 3.4, z = S.bz + Math.cos(away) * 3.4, k = Math.min(1, 4.6 / (hyp(x, z) || 1));
+              S.gx = r1(x * k); S.gz = r1(z * k);
+            }
+            glide(S, S.gx, S.gz, [4.2, 4.8, 5.4][ph - 1], dt);
+          }
+          if (S.hold && S.wound >= need(F)) { S.st = 1; S.stT = 0; S.hits = 0; S.hold = 0; S.wound = 0; S.mv = 0; }
         }
-        if (ph > 1 && !pinned(F)) { const t = S.t * .34; glide(S, Math.sin(t) * 3.6, -1.5 + Math.cos(t * 1.4) * 2.4, ph === 2 ? 1 : 1.5, dt); }
+        if (ph > 1 && !S.hold && !pinned(F)) { const t = S.t * .34; glide(S, Math.sin(t) * 3.6, -1.5 + Math.cos(t * 1.4) * 2.4, ph === 2 ? 1 : 1.5, dt); }
         attack(F, dt, [['lob', 'lane', 'lob'], ['lane', 'wave', 'lob', 'lane'], ['lane', 'rain', 'wave', 'lane']], [1.3, .85, .5]);
       } else if (S.st === 1) bonk(F, 2, 5.5);
       else if (S.stT > 1.6) { S.st = 0; S.stT = 0; loose(F); }
@@ -304,39 +317,43 @@ export function createBossesC(ctx) {
         for (let i = 0; i < coil; i++) { const a0 = i * .5, a1 = (i + 1) * .5; seg([S.bx + Math.sin(a0) * R, .6 + i * .045, S.bz + Math.cos(a0) * R], [S.bx + Math.sin(a1) * R, .6 + (i + 1) * .045, S.bz + Math.cos(a1) * R]); }
       }
       P.thread.count = n; P.thread.instanceMatrix.needsUpdate = true;
+      const held = S.st === 0 && S.hold && c && !F.dead;
+      P.band.visible = !!held;
+      if (held) { const q = hyp(c.x - S.bx, c.z - S.bz); P.band.position.set(P.root.position.x, .05, P.root.position.z); P.bandMat.color.set(q > FAR ? '#ff3b4f' : q < NEAR ? '#ffd23d' : '#5cff9a'); P.bandMat.opacity = q >= NEAR && q <= FAR ? .2 : .32 + Math.sin(t * 14) * .08; }
+      if (F.changed('tug', S.tug) && held) { F.float(S.bx, 3, S.bz, 'TUG!', '#ffd23d'); F.tone(500, 160, .25, 'square', .12); }
       const loosing = S.st === 0 && !S.hold && !F.dead && F.b.intro <= 0;
       P.end.visible = P.endRing.visible = loosing; P.end.position.set(S.tx, Math.abs(Math.sin(t * 5)) * .4, S.tz); P.end.rotation.y = t * 4; P.endRing.position.set(S.tx, .08, S.tz);
-      P.pedal.visible = ph > 1 && S.st === 0 && !F.dead && F.players() > 1; P.pedal.position.set(PEDAL[0], .12, PEDAL[1]);
+      P.pedal.visible = S.st === 0 && !F.dead && F.players() > 1; P.pedal.position.set(PEDAL[0], .12, PEDAL[1]);
       if (F.dead) { P.f.root.rotation.y += dt * (4 + F.dead * 4); P.f.root.scale.setScalar(Math.max(.01, 1.35 - Math.max(0, F.dead - 1.5) * .7)); P.f.root.position.y = Math.abs(Math.sin(F.dead * 6)) * .8; } else P.f.root.rotation.y = 0;
     }
     return small({
-      name: 'Snip', title: 'The Tailor Who Outgrew Himself', color: '#ff7aa8', map, build, play, draw, moves: dangers('#ff5a8a'),
-      extra: ['hold', 'wound', 'tx', 'tz', 'snips'], setup(F) { Object.assign(F.S, { tx: 3, tz: 1.5 }); },
+      pips: 9, name: 'Snip', title: 'The Tailor Who Outgrew Himself', color: '#ff7aa8', map, build, play, draw, moves: dangers('#ff5a8a'),
+      extra: ['hold', 'wound', 'tx', 'tz', 'snips', 'hop', 'tug', 'gx', 'gz'], setup(F) { Object.assign(F.S, { tx: 3, tz: 1.5 }); },
       pipY: [4.4, 7, 9.4], hello: 'Stand still! I have not finished measuring you!', bye: 'I shall... never... hem... again!',
       won: ['SNIPPED!', 'The clouds get their wool back'],
-      stages: [['A BIGGER SUIT', 'Wind the thread further round him', 'Snip', 'Then I shall wear something with SHOULDERS.'], ['THE GOWN TOWER', 'His shears cut the thread: stay out of their lanes', 'Snip', 'Every dress. ALL AT ONCE.']],
+      stages: [['A BIGGER SUIT', 'He tugs harder: follow him and keep it tight', 'Snip', 'Then I shall wear something with SHOULDERS.'], ['THE GOWN TOWER', 'His shears cut the thread: stay out of their lanes', 'Snip', 'Every dress. ALL AT ONCE.']],
       weak: F => F.S.st === 1 && F.S.stT > .4 && F.S.hits < 2 ? { x: F.S.bx, z: F.S.bz, r: 1.4, height: 2.6 } : null,
-      hud: F => F.S.st === 1 ? 'He is in his shorts! BONK!' : F.S.st === 2 ? 'Stitching...' : !F.S.hold ? 'Grab the glowing loose thread' : 'Run circles round him! ' + Math.min(99, Math.floor(Math.abs(F.S.wound) / need(F) * 100)) + '%'
+      hud: F => F.S.st === 1 ? 'He is in his shorts! BONK!' : F.S.st === 2 ? 'Stitching...' : !F.S.hold ? 'Grab the glowing loose thread' : F.sorted()[F.S.hold - 1] !== F.me() ? 'Stand on the blue pad to pin him down!' : (() => { const q = hyp(F.S.tx - F.S.bx, F.S.tz - F.S.bz); return q > FAR ? 'TOO FAR! It will snap! ' : q < NEAR ? 'Too slack: back away! ' : 'Keep it tight! '; })() + Math.min(99, Math.floor(F.S.wound / need(F) * 100)) + '%'
     });
   })();
 
   /* =====================================================================
-     2. OTTO BACKWARDS, your own reflection, and ruder
+     2. OTTO BACKWARDS, who cannot pass a mirror without charging at himself
+     He charges. Stand so a mirror is behind you, then Roll out of the way.
      ===================================================================== */
   const otto = (() => {
-    const RUNE = [0, 8.5];
+    const PANES = [[-8.6, -8.2], [8.6, -8.2], [-10, 0], [10, 0], [-8.6, 8.2], [8.6, 8.2]];
+    const AIM = [1.5, 1.25, 1.15], LOCK = .8, DASH = .45, BROKE = 9;      // seconds: aiming, from lock to impact, the rush itself
     const map = () => arena({
-      name: 'The Other Side', line: 'Somebody in the lake has been copying you.', sky: ['#1a1848', '#7ab8d8'], sun: '#d8f0ff', light: [.9, .95, 1], air: ['#c8f0ff', '#b8a0ff'],
+      name: 'The Hall of Mirrors', line: 'Somebody in the lake is very fond of himself.', sky: ['#1a1848', '#7ab8d8'], sun: '#d8f0ff', light: [.9, .95, 1], air: ['#c8f0ff', '#b8a0ff'],
       abyss: { type: 'stars', colors: ['#0c1030', '#2a2a68', '#d8f0ff'] }, palette: { top: '#6a78b0', side: '#47528a', under: '#2a3060', trim: '#d8f0ff', pattern: 'stone' },
-      start: [0, 0, 8],
-      pieces: [{ k: 'deck', id: 'floor', x: 0, y: 0, z: 0, w: 23, d: 22, thick: 1 }, { k: 'block', x: 0, z: 0, w: 23, d: .4, y0: -.2, y1: .7, hide: true }],
+      start: [0, 0, 7],
+      pieces: [{ k: 'deck', id: 'floor', x: 0, y: 0, z: 0, w: 23, d: 22, thick: 1 }],
       art(a) {
-        a.box(0, .28, 0, 23.4, .55, .22, '#8ab8e8', 'metal'); a.glow(0, .62, 0, 23.4, .12, .1, '#d8f8ff');
-        for (const s of [-1, 1]) { a.box(s * 12, 3, 0, 1, 7.4, 1, '#c89a48', 'metal'); a.glow(s * 12, 7.2, 0, .8, .8, .8, '#d8f8ff'); }
-        a.box(0, 6.8, 0, 25, .7, .7, '#c89a48', 'metal');
+        for (const s of [-1, 1]) { a.box(s * 12, 3, -11.5, 1, 7.4, 1, '#c89a48', 'metal'); a.glow(s * 12, 7.2, -11.5, .8, .8, .8, '#d8f8ff'); }
+        a.box(0, 6.8, -11.5, 25, .7, .7, '#c89a48', 'metal');
         for (let i = 0; i < 14; i++) { const s = i % 2 ? 1 : -1, z = -11 + (i >> 1) * 3.6; a.box(s * 13.6, 1 + (i % 3), z, .4, 4.5, 2.2, '#a8d8f0', 'metal', 0, s * .2, s * .12); a.glow(s * 13.35, 1.5 + (i % 3), z + .4, .05, 2.4, .2, '#ffffff'); }
-        for (let i = 0; i < 9; i++) a.box(-10 + i * 2.5, -.01 + .02, -5.5, .1, .02, 10.6, '#a8c8f0', 'metal');
-        a.box(RUNE[0], .02, RUNE[1], 2.6, .04, 2.6, '#c89a48', 'metal', 0, .785, 0);
+        for (const [x, z] of PANES) a.box(x, .02, z, 2.6, .04, 2.6, '#c89a48', 'metal', 0, .785, 0);
         a.sparkle(0, 4, -4, 11, ['#ffffff', '#c8b0ff'], 3, .1);
       }
     });
@@ -359,98 +376,148 @@ export function createBossesC(ctx) {
         else { const s = i < 93 ? -1 : 1, k = (i - 76) % 17; p = k < 7 ? [s * (4 + R() * 1.1), 3 + R() * 1.4, .5] : [s * (3.5 + ((k - 7) % 5) * .42), 4.7 + Math.floor((k - 7) / 5) * .55, .5]; }
         return { p, s: .25 + R() * .3, r: R() * TAU, hand: i < 76 ? 0 : i < 93 ? -1 : 1 };
       });
-      P.heart = group(F.root); model(P.heart, (b, l) => { l.box(0, .5, 0, .7, .7, .7, '#ff5a9a', 'plain', .785, .785); l.box(0, .5, 0, .34, 1.3, .34, '#ffd8ec'); }, { shadow: false }); P.heartRing = F.cue('#ff7ab8', 1.6);
-      P.ghost = F.cue('#d8f8ff', .6);
-      P.cracks = Array.from({ length: 3 }, () => { const g = model(F.root, (b, l) => { for (let k = 0; k < 6; k++) l.box(Math.sin(k) * .35, .04 + k * .002, Math.cos(k) * .35, .14, .03, 1.5, '#ff2a4a', 'plain', 0, k * 1.1); }, { shadow: false }); g.visible = false; return g; });
-      P.crown = model(F.root, (b, l) => { l.box(0, 0, 0, .7, .16, .7, '#ffd23d'); for (let k = 0; k < 4; k++) l.box(Math.sin(k * 1.57) * .3, .24, Math.cos(k * 1.57) * .3, .14, .34, .14, '#ffd23d'); }, { shadow: false });
-      P.rune = F.cue('#ffd23d', 1.6);
+      // the standing mirrors
+      P.panes = PANES.map(([x, z]) => {
+        const g = group(F.root, x, 0, z); g.rotation.y = angle(-x, -z);
+        model(g, b => { for (const s of [-1, 1]) b.box(s * 1.15, 1.6, 0, .24, 3.2, .3, '#c89a48', 'metal'); b.box(0, 3.25, 0, 2.55, .26, .34, '#c89a48', 'metal'); b.box(0, .12, 0, 2.7, .24, .8, '#8a6a30', 'metal'); });
+        const glass = model(g, (b, l) => { l.box(0, 1.65, 0, 2.05, 2.9, .06, '#8ad8f0'); l.box(-.45, 2.1, .05, .2, 1.5, .02, '#ffffff', 'plain', 0, 0, -.5); l.box(.35, 1.2, .05, .1, .9, .02, '#e8ffff', 'plain', 0, 0, -.5); }, { shadow: false });
+        const bits = model(g, (b, l) => { for (let k = 0; k < 9; k++) l.box((k % 3 - 1) * .7 + Math.sin(k) * .2, .06, .5 + (k / 3 | 0) * .35, .34, .05, .2, '#d8f8ff', 'plain', 0, k); }, { shadow: false });
+        return { g, glass, bits, lit: F.cue('#fff27a', 1.7) };
+      });
+      P.line = F.mesh(F.root, F.geo.box, F.soft('#ff7ab8', .55, false)); P.line.visible = false;
+      P.ghost = F.cue('#ff7ab8', .8);
+      P.crown = model(F.root, (b, l) => { l.box(0, 0, 0, .5, .5, .5, '#ff2a5a', 'plain', .785, .785); l.box(0, .6, 0, .18, .6, .18, '#ff2a5a'); }, { shadow: false });
       P.ammo = ammo(F, 12, (b, l) => { l.box(0, 0, 0, .24, .9, .5, '#d8f8ff', 'plain', .5, 0, .4); l.box(.2, .1, 0, .16, .6, .3, '#b0a0ff', 'plain', -.3, 0, -.5); });
-      P.hist = [];
     }
-    const cracksAt = S => { const R = seeded(S.round * 31 + 7), out = []; for (let i = 0; out.length < (S.ph > 1 ? 3 : 2) && i < 40; i++) { const x = r1(-8 + R() * 16), z = r1(-9 + R() * 7); if (hyp(x - S.kx, z - S.kz) > 3.2 && out.every(([a, c]) => hyp(x - a, z - c) > 3)) out.push([x, z]); } return out; };
-    function heart(F) {
-      const S = F.S; S.round++; const R = seeded(S.round * 77 + 3);
-      for (let i = 0; i < 20; i++) { S.kx = r1(-8 + R() * 16); S.kz = r1(-9 + R() * 6.5); if (hyp(S.kx - S.bx, S.kz - S.bz) > 6) break; }
+    const aimAt = (S, p) => S.ph === 2 ? [-p.x, p.z] : [p.x, p.z];      // stretched: left is right
+    const slack = S => S.t - S.lp > 40;
+    // how far a charge from (x, z) along dir goes, and which mirror it ends in (or -1)
+    function reachOf(S, x, z, dir) {
+      const dx = Math.sin(dir), dz = Math.cos(dir);
+      let len = 30, hit = -1;
+      if (dx > .001) len = Math.min(len, (10.6 - x) / dx); else if (dx < -.001) len = Math.min(len, (-10.6 - x) / dx);
+      if (dz > .001) len = Math.min(len, (10.1 - z) / dz); else if (dz < -.001) len = Math.min(len, (-10.1 - z) / dz);
+      PANES.forEach(([px, pz], i) => {
+        if (S['p' + i] > 0) return;
+        const u = (px - x) * dx + (pz - z) * dz, v = Math.abs((px - x) * dz - (pz - z) * dx);
+        if (u > 2 && v < (slack(S) ? 2.2 : 1.5) && u - 1.1 < len + 1.6) { len = u - 1.1; hit = i; }
+      });
+      return [Math.max(0, len), hit];
     }
-    const runed = F => F.sorted().some((q, i) => q.alive && i !== F.S.lead && hyp(q.x - RUNE[0], q.z - RUNE[1]) < 1.7);
-    const reach = F => (runed(F) ? 2.3 : 1.55) + (F.S.t - F.S.lp > 40 ? .7 : 0);
+    const needCrash = F => F.S.ph === 3 && !slack(F.S) ? 2 : 1;
     function play(F, dt, ph) {
       const S = F.S, list = F.sorted();
-      S.leadT += dt;
-      let p = list[S.lead];
-      if (!p || !p.alive || (S.leadT > 11 && list.filter(q => q.alive).length > 1)) {
-        for (let k = 1; k <= list.length; k++) { const i = (S.lead + k) % list.length; if (list[i]?.alive) { S.lead = i; break; } }
-        S.leadT = 0; p = list[S.lead]; F.P.hist.length = 0;
+      for (let i = 0; i < 6; i++) if (S['p' + i] > 0) S['p' + i] = Math.max(0, S['p' + i] - dt);
+      // a friend can put a broken mirror back with one swing
+      PANES.forEach(([x, z], i) => { if (S['p' + i] > 0 && S['p' + i] < BROKE - .8 && F.struck(x, 0, z, .9, 1.8).length) { S['p' + i] = 0; S.mend++; } });
+      if (S.st !== 0) {
+        if (S.st === 1) bonk(F, 2, 4.5);
+        else if (S.stT > 1.2) { S.st = 0; S.stT = 0; S.chg = 0; S.ct = 0; }
+        return;
       }
-      if (!p) return;
-      // the copy: mirrored; then mirrored both ways; then mirrored and a beat late
-      let x = ph === 2 ? -p.x : p.x, z = -p.z;
-      if (ph === 3) { F.P.hist.push([S.t, x, z]); while (F.P.hist.length > 2 && F.P.hist[1][0] < S.t - .7) F.P.hist.shift(); [, x, z] = F.P.hist[0]; }
-      if (S.st === 0) { S.bx = r2(clamp(x, -10.5, 10.5)); S.bz = r2(clamp(z, -10.2, -.8)); }
-      if (S.st === 0) {
-        const on = hyp(S.bx - S.kx, S.bz - S.kz) < reach(F);
-        const swung = F.swings.some(s => String(s.peer) === String(p.peer));
-        if (swung && on) { F.pip(1); S.lp = S.t; S.st = 1; S.stT = 0; S.mv = 0; }
-        else if (swung && F.cool <= 0) {             // a wild swing comes straight back
-          F.cool = 1.4; S.slash++; F.warn({ x: r1(p.x), z: r1(p.z), r: 1.7, time: .8, color: '#ff5a9a', dmg: 10, knock: 8 });
+      S.ct += dt;
+      const alive = F.alive();
+      if (!alive.length) return;
+      if (S.chg === 0) {                                    // strutting back to the middle
+        const a = S.turn * 2.4;
+        glide(S, Math.sin(a) * 2.6, Math.cos(a) * 2.6, 6 + ph, dt);
+        if (S.ct > (S.crash ? .25 : [1.3, .9, .7][ph - 1])) {
+          let i = S.tgt;
+          for (let k = 1; k <= list.length; k++) { const j = (S.tgt + k) % list.length; if (list[j]?.alive) { i = j; break; } }
+          S.tgt = i; S.chg = 1; S.ct = 0; S.turn++;
         }
-        if (F.cool <= 0 && cracksAt(S).some(([a, c]) => hyp(S.bx - a, S.bz - c) < 1.1)) { F.cool = 1.5; S.slash++; F.warn({ x: r1(p.x), z: r1(p.z), r: 2.2, time: .75, color: '#ff2a4a', fx: 'boom', dmg: 15, knock: 12 }); }
-        attack(F, dt, [['lob', 'lane'], ['lane', 'lob', 'rain'], ['lane', 'wave', 'rain', 'lane']], [1.1, .6, .3]);
-      } else if (S.stT > 1.5) { S.st = 0; S.stT = 0; heart(F); }
+      } else if (S.chg === 1) {                             // pawing the floor, eyes on one goblin
+        const p = list[S.tgt]?.alive ? list[S.tgt] : alive[0], [x, z] = aimAt(S, p);
+        S.dir = r2(angle(x - S.bx, z - S.bz));
+        if (S.ct >= AIM[ph - 1]) {
+          const [len, hit] = reachOf(S, S.bx, S.bz, S.dir);
+          S.chg = 2; S.ct = 0; S.mv = 0; S.fx = r2(S.bx); S.fz = r2(S.bz); S.len = r2(len); S.hit = hit + 1;
+          F.warn({ x: r1(S.fx), z: r1(S.fz), dir: S.dir, len: r1(len + 1.2), width: ph === 3 ? 3 : 2.2, time: LOCK, color: '#ff5a9a', dmg: 20, knock: 14 });
+        }
+      } else {
+        const u = clamp((S.ct - (LOCK - DASH)) / DASH, 0, 1);
+        S.bx = r2(S.fx + Math.sin(S.dir) * S.len * u); S.bz = r2(S.fz + Math.cos(S.dir) * S.len * u);
+        if (S.ct < LOCK) return;
+        S.chg = 0; S.ct = 0;
+        const i = S.hit - 1;
+        if (i < 0 || S['p' + i] > 0) { S.crash = 0; S.miss++; return; }
+        S['p' + i] = BROKE; S.smash++; S.crash++;
+        if (S.crash >= needCrash(F)) { S.crash = 0; S.st = 1; S.stT = 0; S.hits = 0; S.mv = 0; }
+      }
+      if (S.chg !== 2) attack(F, dt, [['lob'], ['lob', 'rain'], ['rain', 'wave', 'lob']], [3.2, 2.2, 1.6]);
     }
     function draw(F, dt, ph) {
-      const S = F.S, P = F.P, t = S.t, dead = F.dead;
-      const px = P.root.position.x, pz = P.root.position.z, moving = hyp(S.bx - px, S.bz - pz) > .04;
-      P.root.position.x = lerp(px, S.bx, Math.min(1, dt * 14)); P.root.position.z = lerp(pz, S.bz, Math.min(1, dt * 14));
-      if (moving) P.face = angle(S.bx - px, S.bz - pz);
+      const S = F.S, P = F.P, t = S.t, dead = F.dead, chg = S.st === 0 ? S.chg : 0;
+      if (!F.host) { for (let i = 0; i < 6; i++) if (S['p' + i] > 0) S['p' + i] = Math.max(0, S['p' + i] - dt); }
+      let x = S.bx, z = S.bz;
+      if (!F.host && chg === 2) { const u = clamp((S.ct - (LOCK - DASH)) / DASH, 0, 1); S.ct += dt; x = S.fx + Math.sin(S.dir) * S.len * u; z = S.fz + Math.cos(S.dir) * S.len * u; }
+      const px = P.root.position.x, pz = P.root.position.z, moving = hyp(x - px, z - pz) > .04;
+      P.root.position.x = lerp(px, x, Math.min(1, dt * 18)); P.root.position.z = lerp(pz, z, Math.min(1, dt * 18));
+      if (chg > 0 || S.st === 1) P.face = S.dir; else if (moving) P.face = angle(x - px, z - pz);
       P.root.rotation.y = P.face ?? 0;
-      walk(P.f, t, moving ? 1 : 0, S.st === 1 ? 1 : 0);
-      if (F.changed('slash', S.slash)) { P.swingAt = t; F.tone(1500, 300, .18, 'square', .1); }
-      if (t - (P.swingAt ?? -9) < .35) P.f.arms[0].rotation.x = -2.8 + (t - P.swingAt) * 9;
+      walk(P.f, t, moving || chg === 1 ? 1 : 0, S.st === 1 ? 1 : 0);
+      if (chg === 2) { P.f.arms.forEach(a => a.rotation.x = 1.4); P.f.head.rotation.x = .5; if (Math.random() < dt * 40) F.emit(P.root.position.x, .8, P.root.position.z, ['#d8f8ff', '#ff7ab8'], { n: 4, speed: 3, life: .4, size: .24 }); }
       // tiny, then stretched like a fairground mirror, then worn at the heart of a glass giant
       const age = F.since('ph', S.ph), g = pop(age / 1);
       const sy = ph === 2 ? lerp(1.3, 2.4, g) : ph === 3 ? lerp(2.4, 1, g) : 1.3, sx = ph === 2 ? lerp(1.3, 1, g) : ph === 3 ? 1.2 : 1.3;
       P.f.root.scale.set(sx, sy, sx); P.f.arms.forEach(a => a.scale.y = ph === 2 ? 1 + g * .8 : 1);
-      P.f.root.position.y = ph === 3 ? Math.min(1, age) * 3 + Math.sin(t * 3) * .2 : 0;
+      P.f.root.position.y = ph === 3 ? Math.min(1, age) * 1.6 + Math.sin(t * 3) * .2 : 0;
+      P.f.root.rotation.z = S.st === 1 ? Math.sin(t * 9) * .25 : 0;
       const d = P.d, shatter = S.st === 1 ? Math.sin(clamp(S.stT / 1.5, 0, 1) * Math.PI) : 0, amt = ph === 3 ? clamp(age / 1.4, 0, 1) : ph === 2 ? .001 : 0;
       P.form.forEach((q, i) => {
         const orbit = ph === 3 ? 0 : 1, a = q.r + t * (1.4 + (i % 3) * .3);
         let x, y, z;
         if (orbit) { x = Math.sin(a) * 1.3; y = .6 + (i % 7) * .4; z = Math.cos(a) * 1.3; }
         else {
-          const mv = F.move(), hand = q.hand ? Math.sin(t * 2.2 + q.hand) * .5 + (mv === 'lob' || mv === 'lane' ? Math.sin(S.mt * 6 + q.hand) * 1.4 : 0) : 0;
-          x = q.p[0] + Math.sin(a) * (shatter * 3); y = q.p[1] + hand + Math.cos(a * 1.3) * shatter * 2 + Math.sin(t * 2 + i) * .05; z = q.p[2] + (q.hand ? Math.max(0, hand) : 0) + Math.sin(a * .7) * shatter * 3;
+          const hand = q.hand ? Math.sin(t * 2.2 + q.hand) * .5 + (chg === 1 ? Math.sin(S.ct * 14 + q.hand) * 1.2 : 0) : 0;
+          x = q.p[0] * .8 + Math.sin(a) * (shatter * 3); y = q.p[1] * .85 + hand + Math.cos(a * 1.3) * shatter * 2 + Math.sin(t * 2 + i) * .05; z = q.p[2] + (q.hand ? Math.max(0, hand) : 0) + Math.sin(a * .7) * shatter * 3;
           x = lerp(Math.sin(a) * 1.3, x, ease(amt)); y = lerp(.6 + (i % 7) * .4, y, ease(amt)); z = lerp(Math.cos(a) * 1.3, z, ease(amt));
         }
+        const c = Math.cos(P.root.rotation.y), s = Math.sin(P.root.rotation.y), wx = x * c + z * s, wz = -x * s + z * c;
         const show = ph === 3 ? 1 : ph === 2 ? (i < 24 ? .7 : 0) : shatter > 0 && i < 50 ? 1 : 0;
         const k = show * q.s * (ph === 3 ? 1.55 : 1) * (dead ? Math.max(0, 1 - dead / 2) : 1);
-        d.position.set(P.root.position.x + x + (dead ? Math.sin(q.r) * dead * 5 : 0), y + (dead ? Math.cos(q.r * 3) * dead * 4 - dead * dead * 2 : 0), P.root.position.z + z);
+        d.position.set(P.root.position.x + wx + (dead ? Math.sin(q.r) * dead * 5 : 0), y + (dead ? Math.cos(q.r * 3) * dead * 4 - dead * dead * 2 : 0), P.root.position.z + wz);
         d.rotation.set(q.r + (dead ? dead * 6 : 0), a, q.r * 2); d.scale.set(k, k * 1.7, k * .45); d.updateMatrix(); P.shards.setMatrixAt(i, d.matrix);
       });
       P.shards.instanceMatrix.needsUpdate = true;
-      const live = !dead && F.b.intro <= 0, on = hyp(S.bx - S.kx, S.bz - S.kz) < reach(F);
-      P.heart.visible = P.heartRing.visible = live && S.st === 0;
-      P.heart.position.set(S.kx, Math.abs(Math.sin(t * 3)) * .3 + (on ? .5 : 0), S.kz); P.heart.rotation.y = t * 3; P.heart.scale.setScalar(on ? 1.4 + Math.sin(t * 18) * .15 : 1);
-      P.heartRing.position.set(S.kx, .08, S.kz); P.heartRing.scale.setScalar(reach(F) * (on ? 1.1 + Math.sin(t * 18) * .08 : 1));
-      if (F.changed('on', on) && on && live) { F.tone(900, 1500, .12, 'triangle', .16); F.float(S.kx, 2.4, S.kz, 'SWING!', '#ff7ab8'); }
-      const list = cracksAt(S);
-      P.cracks.forEach((g2, i) => { const c = list[i]; g2.visible = live && S.st === 0 && !!c; if (c) g2.position.set(c[0], 0, c[1]); });
-      const lead = F.sorted()[S.lead];
-      P.crown.visible = live && !!lead && F.players() > 1; if (lead) P.crown.position.set(lead.x, 2.5 + Math.sin(t * 4) * .15, lead.z); P.crown.rotation.y = t * 2;
-      P.ghost.visible = live && !!lead; if (lead) P.ghost.position.set(ph === 2 ? -lead.x : lead.x, .05, -lead.z);
-      P.rune.visible = live && F.players() > 1; P.rune.position.set(RUNE[0], .09, RUNE[1]);
-      if (F.changed('st', S.st) && S.st === 1 && !dead) { burst(F, S.kx, 1, S.kz, ['#d8f8ff', '#ff7ab8', '#ffffff'], 90, 10); F.shake(.7); F.tone(2200, 200, .7, 'sawtooth', .14); F.say('Otto Backwards', ['Ow! That was YOUR swing!', 'Stop making me do that!', 'I quit copying! I quit!'][Math.floor(rand(0, 3))], '#7ae8e0'); }
-      if (dead) { P.f.root.rotation.y = dead * 9; P.f.root.scale.setScalar(Math.max(.01, 1.3 - Math.max(0, dead - 1.6))); P.f.root.position.y = dead * .3; }
+      const live = !dead && F.b.intro <= 0;
+      const list = F.sorted(), mark = chg === 1 ? list[S.tgt] : null;
+      // the line he means to run, and the mirror at the end of it lit up
+      let aimed = -1;
+      if (live && chg > 0) {
+        const fx = chg === 2 ? S.fx : S.bx, fz = chg === 2 ? S.fz : S.bz, [len, hit] = chg === 2 ? [S.len, S.hit - 1] : reachOf(S, fx, fz, S.dir);
+        aimed = hit;
+        P.line.visible = true; P.line.position.set(fx + Math.sin(S.dir) * len / 2, .08, fz + Math.cos(S.dir) * len / 2); P.line.rotation.y = S.dir; P.line.scale.set(chg === 2 ? .5 : .16 + Math.sin(t * 20) * .04, .05, len);
+      } else P.line.visible = false;
+      P.panes.forEach((q, i) => {
+        const broken = S['p' + i] > 0;
+        q.glass.visible = !broken; q.bits.visible = broken;
+        q.lit.visible = live && !broken && i === aimed; q.lit.position.set(PANES[i][0], .1, PANES[i][1]); q.lit.scale.setScalar(1.7 + Math.sin(t * 14) * .15);
+        if (F.changed('pane' + i, broken) && live) {
+          const [x, z] = PANES[i];
+          if (broken) { burst(F, x, 1.6, z, ['#d8f8ff', '#ff7ab8', '#ffffff'], 100, 11); F.shake(.8); F.tone(2200, 200, .7, 'sawtooth', .16); F.tone(1400, 90, .5, 'square', .12, .08); }
+          else { F.emit(x, 1.6, z, ['#ffffff', '#8ad8f0'], { n: 24, speed: 3, up: 3 }); F.tone(600, 1400, .3, 'triangle', .14); }
+        }
+      });
+      P.crown.visible = live && !!mark; if (mark) { P.crown.position.set(mark.x, 2.7 + Math.sin(t * 8) * .15, mark.z); P.crown.rotation.y = t * 3; }
+      P.ghost.visible = live && !!mark && ph === 2; if (mark) P.ghost.position.set(-mark.x, .06, mark.z);
+      if (F.changed('chg', chg) && live) { if (chg === 1) F.tone(120, 220, .5, 'sawtooth', .12); if (chg === 2) { F.tone(300, 60, .45, 'sawtooth', .2); F.float(S.fx, 3, S.fz, 'CHARGE!', '#ff5a9a'); } }
+      if (F.changed('crash', S.crash) && S.crash === 1 && needCrash(F) > 1 && live) ctx.callout?.('ONCE MORE!');
+      if (F.changed('miss', S.miss) && live) { F.float(S.bx, 2.6, S.bz, 'skid!', '#d8f8ff'); F.tone(700, 200, .3, 'triangle', .1); }
+      if (F.changed('st', S.st) && S.st === 1 && !dead) { F.say('Otto Backwards', ['Oh! Who is that handsome... OW!', 'He started it! HE STARTED IT!', 'My FACE! All of my faces!'][Math.floor(rand(0, 3))], '#7ae8e0'); ctx.callout?.('HE SEES STARS! BONK!'); }
+      if (dead) { P.f.root.rotation.y = dead * 9; P.f.root.scale.setScalar(Math.max(.01, 1.3 - Math.max(0, dead - 1.6))); P.f.root.position.y = dead * .3; } else P.f.root.rotation.y = 0;
     }
     return small({
-      pips: 9, name: 'Otto Backwards', title: 'He Does Whatever You Do', color: '#7ae8e0', map, build, play, draw, moves: dangers('#8ad8ff'),
-      extra: ['lead', 'leadT', 'kx', 'kz', 'round', 'slash'], setup(F) { Object.assign(F.S, { kx: -5, kz: -5, round: 1 }); F.S.bz = -8; },
-      pipY: [4.4, 6.4, 9.4], shot: { near: 8, far: 20, look: () => [0, 2.6, -5] }, cam: { dist: 16, pitch: .66, lift: 2.6 },
-      hello: '!uoy ,iH. I mean: copy THIS!', bye: 'Then who... am I... going to copy now?',
+      pips: 9, name: 'Otto Backwards', title: 'In Love With His Own Reflection', color: '#7ae8e0', map, build, play, draw, moves: dangers('#8ad8ff'),
+      extra: ['tgt', 'chg', 'ct', 'dir', 'fx', 'fz', 'len', 'hit', 'crash', 'miss', 'smash', 'mend', 'p0', 'p1', 'p2', 'p3', 'p4', 'p5'],
+      pipY: [4.4, 6.4, 8.4], shot: { near: 8, far: 21, look: () => [0, 2.2, -3] }, cam: { dist: 17.5, pitch: .78, lift: 1.4 },
+      hello: 'Is that a MIRROR? Out of my way, I must look!', bye: 'At least... I looked... good...',
       won: ['SHATTERED!', 'Your reflection is yours again'],
-      stages: [['STRETCHED', 'Left is right and right is left', 'Otto Backwards', 'Now I am TALL. And everything is the other way round.'], ['THE GLASS GIANT', 'He copies you a moment late: lead him', 'Otto Backwards', 'Every broken mirror, COME HERE!']],
-      weak: () => null,
-      hud: F => F.S.st === 1 ? 'CRACK!' : (F.players() > 1 ? 'Crown: ' : '') + 'walk him onto the glass heart, SWING' + (F.S.ph === 2 ? ' (flipped)' : F.S.ph === 3 ? ' (he lags)' : '')
+      stages: [['STRETCHED', 'Left is right: he charges at your reflection', 'Otto Backwards', 'Now I am TALL. And everything is the other way round.'], ['THE GLASS GIANT', 'Crash him into mirrors TWICE in a row', 'Otto Backwards', 'Every broken mirror, COME HERE!']],
+      weak: F => F.S.st === 1 && F.S.stT > .2 && F.S.hits < 2 ? { x: F.S.bx, z: F.S.bz, r: 1.4, height: 2.6 } : null,
+      hud: F => F.S.st === 1 ? 'He is dazed! BONK!' : F.S.st === 2 ? 'He is admiring himself...'
+        : F.players() > 1 && F.sorted()[F.S.tgt] !== F.me() && [0, 1, 2, 3, 4, 5].some(i => F.S['p' + i] > 0) ? 'Swing at a broken mirror to mend it!'
+        : (F.S.chg > 0 && F.players() > 1 && F.sorted()[F.S.tgt] === F.me() ? 'He sees YOU! ' : '') + (F.S.chg === 2 ? 'ROLL!' : 'Put a mirror behind you, then Roll') + (F.S.ph === 2 ? ' (aims at your reflection)' : F.S.ph === 3 ? ' (twice ' + F.S.crash + '/2)' : '')
     });
   })();
 
@@ -583,7 +650,7 @@ export function createBossesC(ctx) {
       if (dead) { P.f.root.position.set(0, Math.abs(Math.sin(dead * 5)) * 1.2, 2.3); P.f.root.rotation.y = dead * 8; for (const big of [P.stove, P.kitchen]) { big.rotation.z = Math.sin(dead * 30) * .1; big.scale.set(1 + dead * .12, Math.max(.01, 1 - dead / 2.2), 1 + dead * .12); } } else P.f.root.rotation.y = 0;
     }
     return small({
-      pips: 9, name: 'Chef Bubbo', title: 'Today’s Special Is You', color: '#ffb050', map, build, play, draw, moves: dangers('#ff7a2a'),
+      pips: 12, name: 'Chef Bubbo', title: 'Today’s Special Is You', color: '#ffb050', map, build, play, draw, moves: dangers('#ff7a2a'),
       extra: ['dish', 'dish2', 'got', 'fly', 'flyT', 'round', 'wrong', 'served'], setup(F) { order(F); },
       onStage(F) { F.S.st = 0; order(F); },
       pipY: [6.2, 8.4, 12], hello: 'Sit DOWN! Today we are cooking GOBLIN.', bye: 'My soufflé... has... sunk...',
@@ -722,7 +789,7 @@ export function createBossesC(ctx) {
       }
     }
     return small({
-      pips: 9, name: 'Auntie Hum', title: 'A Hundred Thousand Nephews', color: '#ffd23d', radius: 1, map, build, play, draw, moves: dangers('#ffb014'),
+      pips: 12, name: 'Auntie Hum', title: 'A Hundred Thousand Nephews', color: '#ffd23d', radius: 1, map, build, play, draw, moves: dangers('#ffb014'),
       extra: ['p0', 'p1', 'p2', 'p3', 'lure', 'lureT', 'lure2', 'burst', 'meh'],
       pipY: [7, 7.2, 10.4], cam: { dist: 15.5, pitch: .58, lift: 3.6 }, hello: 'Shoes off my porch, petal! Girls, show them the door.', bye: 'Oh, very well... take a jar... take TWO.',
       won: ['SWEET!', 'The bees have voted for lunch'],
@@ -984,7 +1051,7 @@ export function createBossesC(ctx) {
       if (F.changed('late', S.late) && !dead) { F.say('Jolly Jack', 'Too slow! Again, again!', '#ff5a8a'); }
     }
     return small({
-      pips: 9, name: 'Jolly Jack', title: 'Which Box? WHICH BOX?', color: '#ff5a8a', radius: 1.3, height: 5, map, build, play, draw, moves: dangers('#ff3a6a'),
+      pips: 12, name: 'Jolly Jack', title: 'Which Box? WHICH BOX?', color: '#ff5a8a', radius: 1.3, height: 5, map, build, play, draw, moves: dangers('#ff3a6a'),
       extra: ['round', 'miss', 'open', 'wrong', 'late'], setup(F) { F.S.round = 1; },
       onStage(F) { round(F); },
       pipY: [6.4, 8, 11], hello: 'Pick a box! Any box! Not that one!', bye: 'All... wound... down... boing.',
