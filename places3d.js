@@ -14,10 +14,8 @@ export const FLOORS_3D = {
   'maps_6.js': ['shrine', 'clock', 'eyes', 'mammoth', 'river_falls', 'shadow_citadel'],
   'maps_7.js': ['rave', 'chess', 'boneyard', 'stairs', 'river_gorge', 'shadow_mint'],
   'maps_8.js': ['hive', 'library', 'jelly', 'seed', 'river_market', 'game_ladders'],
-  // maps_9.js and maps_10.js: only their road maps yet (carnival, lighthouse, railway, volcano, moon and kites are
-  // still being rebuilt)
-  'maps_9.js': ['river_wheels', 'game_marbles'],
-  'maps_10.js': ['sky_farm', 'river_caves', 'game_cards']
+  'maps_9.js': ['carnival', 'lighthouse', 'railway', 'volcano', 'river_wheels', 'game_marbles'],
+  'maps_10.js': ['moon', 'kites', 'sky_farm', 'river_caves', 'game_cards']
 };
 
 const MAPS = {}, FILES = {};

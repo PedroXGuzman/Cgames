@@ -195,6 +195,7 @@ const sky_farm = (() => {
     { k: 'climb', a: [8.7, -5.6], b: [8.7, -9.4], y0: -4, y1: 2, yaw: -PI / 2, style: 'vine' },      // the roots
     { k: 'lift', x: -18.5, y: -6, z: -19, w: 3, d: 3, to: [0, 18, 0], speed: 6, mode: 'call', skin: 'iron', shortcut: true },  // H-X
     deck(14, 16, -20, 4, 4, { skin: 'wood', thick: .4 }),                               // boarding step
+    { k: 'wall', a: [-1.55, 13.4, -14.3], b: [-2.5, 13.4, -11], h: 5.6, t: .8, skin: 'ledge' },   // a rock rib carried on from g2's near post: no hop round its end over the drop
     sail(0), sail(1), sail(2),
     deck(14, 26, -27.2, 4.4, 5.3, { skin: 'wood', thick: .4 }),                          // loft porch
     deck(5.9, 21, -23, 3.1, 3.2, { skin: 'loft', thick: .4, open: true }),               // the sail nest
@@ -874,9 +875,12 @@ const game_cards = (() => {
     bridge([14.6, 12, 9.4], [2, 16, -3], { skin: 'back', sag: .3, w: 3 }),
     deck(.6, 16, -4.4, 3.8, 3.8, { skin: 'back', thick: .4 }),
     bridge([-.8, 16, -5.6], [-10.4, 20, -11.6], { skin: 'back', sag: .15, w: 3 }),
+    // the causeway gate's side stacks, standing up out of the felt: no hop off the causeway and round its posts
+    ...[[-34.2, -.5, 3.6, 2], [-42, -2.75, 2, 6.5], [-40.5, -1.25, 1, 3.5]].map(([x, z, w, d]) => ({ k: 'block', x, z, w, d, y0: -.5, y1: 12.6, top: true, open: true, skin: 'deck' })),
     // C-X: the face of the shoulder; C-T: a plank and the face of the peak
     { k: 'climb', a: [-32, -28.4], b: [-32, -26.4], y0: 16, y1: 20, yaw: -PI / 2, style: 'cloth' },
     bridge([-10.2, 20, -21.4], [-6, 20, -26], { skin: 'face', sag: .1, w: 3 }),
+    { k: 'wall', a: [-5.2, 18.6, -23.2], b: [-5.2, 18.6, -19.8], h: 4.8, t: .8, skin: 'house' },   // the crown door's wall runs on over the drop: no hop round its near end
     { k: 'climb', a: [-3, -28.4], b: [-3, -25], y0: 20, y1: 28, yaw: -PI / 2, style: 'bone' },
     // B-T: climb the chip stacks
     { k: 'climb', a: [8, -10], b: [11.6, -10], y0: 12, y1: 20, yaw: 0, style: 'bone' },
@@ -1180,6 +1184,8 @@ const moon = (() => {
       // THE HOME RIDGE: the peak's one walking way down, through a gatehouse of rock
       { op: 'trail', w: 5.6, skin: 'crest', pts: [[2, 20, -23], [-2, 17.2, -18.5], [-2, 14.4, -12.8], [-2, 14.4, -8.5], [1.4, 11, -2.3], [8, 8, -.6], [12, 8, -.6]] },
       { op: 'raise', shape: rc(-9.5, -12.6, 5.5, -9.4), y: 21 },
+      // a standing rock in the crevasse east of the ridge: no long low-gravity bound from the upper shelf on to it, past the gatehouse
+      { op: 'raise', shape: { poly: [[5, -20.5], [7, -20.5], [7, -12.6], [1, -12.6], [1, -17.4], [2, -17.4], [2, -18], [3, -18], [3, -19.2], [5, -19.2]] }, y: 25 },
       { op: 'dig', shape: rc(-4.4, -12.6, .4, -9.4), y: 14.4 },
       // the walled launch yards: the only way in to each throwing pad is through its gate
       { op: 'raise', shape: rc(12, 13.6, 21, 23.4), y: 5.6 }, { op: 'level', shape: rc(12, 16, 18.6, 21), y: 0 },       // A to B

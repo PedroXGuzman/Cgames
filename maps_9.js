@@ -163,7 +163,7 @@ const Po = pts => (x, z) => { let c = false; for (let i = 0, j = pts.length - 1;
 const nearLine = (pts, r) => (x, z) => pts.some((a, i) => { const b = pts[i + 1]; if (!b) return false; const dx = b[0] - a[0], dz = b[1] - a[1], u = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1); return Math.hypot(x - a[0] - dx * u, z - a[1] - dz * u) < r; });
 // a crag nobody climbs: three stacked rings of rock
 const mount = (x, z, r, h, skin, at = 0) => [[Ci(x, z, r), at + h * .5, skin], [Ci(x, z, r * .66), at + h * .8, skin], [Ci(x, z, r * .36), at + h * 1.2, skin]];
-function terrain(P, base, shapes) {
+function terrain(P, base, shapes, open = []) {
   const H = new Array(GN * GN).fill(null), S = new Array(GN * GN).fill(null);
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
     const x = G0 + i * CELL + 1, z = G0 + j * CELL + 1;
@@ -177,7 +177,7 @@ function terrain(P, base, shapes) {
     while (i + w < GN && same(i + w, j, y)) w++;
     grow: while (j + d < GN) { for (let k = 0; k < w; k++) if (!same(i + k, j + d, y)) break grow; d++; }
     for (let b = 0; b < d; b++) for (let a = 0; a < w; a++) used[(j + b) * GN + i + a] = 1;
-    P.add({ k: 'block', x: G0 + (i + w / 2) * CELL, z: G0 + (j + d / 2) * CELL, w: w * CELL, d: d * CELL, y0: base, y1: y, top: true, hide: true });
+    P.add({ k: 'block', x: G0 + (i + w / 2) * CELL, z: G0 + (j + d / 2) * CELL, w: w * CELL, d: d * CELL, y0: base, y1: y, top: true, hide: true, ...(open.includes(S[j * GN + i]) ? { open: true } : {}) });
   }
   return { H, S, base, at: (x, z) => { const i = Math.floor((x - G0) / CELL), j = Math.floor((z - G0) / CELL); return i < 0 || j < 0 || i >= GN || j >= GN ? null : H[j * GN + i]; } };
 }
@@ -235,14 +235,16 @@ const carnival = (() => {
     // the boating lake, two ponds and three wooded crags break up the meadow
     [Po([[10, 46], [22, 26], [46, 16], [46, 46]]), null], [Ci(-44, 44, 17), null], [Ci(-44, -2, 11), null], ...mount(0, 31, 3.6, 6, 'hill'), ...mount(-18, -3, 6, 7, 'hill'), ...mount(37.5, -6, 4.5, 6, 'hill'), ...mount(14, -32, 8, 8, 'hill'),
     [Ci(8, 30, 6), null], [Ci(34, 10, 4), null], [Ci(-14, 40, 6), null], ...mount(24, -40, 9, 9, 'hill'), ...mount(-40, 22, 5, 7, 'hill'), ...mount(22, -10, 5.5, 6, 'hill'),
-    [Rc(-46, -46, -36, 46), null], [Ci(4, 36, 6), null], [Rc(-34, -40, -14, -34), null], [Ci(-22, 34, 7), null], [Ci(46, -8, 6), null], [Ci(-20, 2, 4), null]
-  ]);
+    [Rc(-46, -46, -36, 46), null], [Ci(4, 36, 6), null], [Rc(-34, -40, -14, -34), null], [Ci(-22, 34, 7), null], [Ci(46, -8, 6), null], [Ci(-20, 2, 4), null],
+    [Rc(30, -36, 36, -32), 5.6, 'hill']                                // a pit behind the turnstile hill that nothing could climb out of
+  ], ['hill']);      // a goblin that lands on a crag from the wheel can always hop off it again
   const dirtRamps = [[[16, 0, 34], [16, 6, 22], 4], [[-4, 0, 22], [8, 6, 22], 4], [[10, 0, -16], [-14, 12, -16], 4], [[30, 6, -2], [30, 12, -14], 4]];
   dirtRamps.forEach(([a, b, w], i) => P.ramp('ramp' + i, a, b, w, { skin: 'ramp' }));
   // the coaster hill's forecourt: the ramp and the great wheel both set you down here, behind the fence
   for (const [a, b] of [[[-17.5, 12, -12.8], [-17.5, 12, -18]], [[-17.5, 12, -22], [-17.5, 12, -28.2]], [[-17.5, 12, -12.8], [-13.4, 12, -12.8]], [[-17.5, 12, -28.2], [-13.4, 12, -28.2]]]) P.add({ k: 'wall', a, b, h: 4, skin: 'tent' });
   // safety netting behind the great wheel: no leaping from a gondola (or the brink) onto the helter-skelter past its gate
-  const nets = [[[-13.4, 12, -27.4], [3, 12, -27.4], 15], [[-13.6, 12, -30.2], [-13.6, 12, -27.4], 7]];
+  const nets = [[[-13.4, 12, -27.4], [3, 12, -27.4], 15], [[-13.6, 12, -30.2], [-13.6, 12, -27.4], 7],
+    [[-13.4, 15.5, -27.4], [-13.4, 15.5, -12.8], 11.5]];      // hung over the forecourt: the step off the wheel passes under it, a leap from a high gondola does not
   for (const [a, b, h] of nets) P.add({ k: 'wall', a, b, h, t: .2, hide: true });
   // the big top: a room open to the sky, striped walls, four doors
   P.room(-4, 0, -2, 16, 16, { h: 4, skin: 'tent', doors: ['n', 's', 'e', 'w'].map(side => ({ side, at: 0, w: 4, h: 3.4 })) });
@@ -445,6 +447,7 @@ const carnival = (() => {
       for (let y = 1.2; y < h; y += 1.5) art.box((a[0] + b[0]) / 2, a[1] + y, (a[2] + b[2]) / 2, .06, .06, L, '#8a7aa8', 'cloth', 0, yaw, 0);
       for (let i = 0; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, z = a[2] + (b[2] - a[2]) * i / n; art.box(x, a[1] + h / 2, z, .1, h, .1, i % 4 ? '#8a7aa8' : cream, 'cloth'); if (i % 4 === 0) art.glow(x, a[1] + h + .25, z, .3, .3, .3, lamps[i % 5]); }
     }
+    art.box(-13.4, 19.6, -12.8, .3, 15.2, .3, cream, 'wood'); art.glow(-13.4, 27.4, -12.8, .34, .34, .34, gold, 0, .7, .7);      // the hung net's north pole
     // the ticket arch you came by, and the turnstile home
     const arch = (x, y, z, yaw) => K.archway(x, y, z, yaw, (px, py, pz, i) => { K.raw.box(px, py, pz, .8, 1, .8, i % 2 ? red : cream, 'wood'); K.raw.glow(px, py, pz + .46, .2, .2, .1, lamps[i % 5]); }, (px, py, pz, i) => { art.box(px, py, pz, 1.15, .7, .7, i % 2 ? gold : red, 'wood', 0, yaw, 0); art.glow(px, py + .55, pz, .3, .3, .3, lamps[(i + 3) % 5], 0, .7, .7); });
     arch(-6, 0, 36.8, PI); arch(31, 12, -28, 0);
@@ -1449,6 +1452,8 @@ const volcano = (() => {
         { op: 'level', shape: { rect: [33, -10, 10, 10] }, y: 16 },                  // the shoulder under the pass
         { op: 'level', shape: { rect: [-26.75, 10, 17.5, 12] }, y: 12 },                   // the hanging garden, west
         { op: 'raise', shape: { rect: [23, -19, 8, 17] }, y: 26 },                   // the rock the pass is cut through
+        // its shoulder, run out under the plateau: the bare crag below the pass cannot be crept along and up round the gate
+        { op: 'raise', shape: { rect: [17, -12, 6, 6] }, y: 26 }, { op: 'paint', shape: { rect: [17, -12, 6, 6] }, walk: false },
         { op: 'trail', w: 4.5, skin: 'path', pts: trails.road },
         { op: 'trail', w: 4.5, skin: 'path', pts: trails.farm },
         { op: 'trail', w: 4.5, skin: 'path', pts: trails.shoulder },
