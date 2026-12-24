@@ -493,11 +493,23 @@ export function createCrawl(api) {
     return moved;
   }
 
+  // does a step from one spot to another go through a shut gate? (gate axes: z through it, x along its doors)
+  function barred(x0, z0, x1, z1, y) {
+    return !!run.deep?.signs.some(q => {
+      const d = q.d, s = Math.sin(d.yaw ?? 0), c = Math.cos(d.yaw ?? 0);
+      if (q.open || y < d.y - 1.5 || y > d.y + 3) return false;
+      const a = (x0 - d.x) * s + (z0 - d.z) * c, b = (x1 - d.x) * s + (z1 - d.z) * c;
+      if (a * b > 0 || a === b) return false;
+      const k = a / (a - b);
+      return Math.abs((x0 + (x1 - x0) * k - d.x) * c - (z0 + (z1 - z0) * k - d.z) * s) <= (d.w ?? 4) / 2 + .3;
+    });
+  }
   // whatever moved it (a rush, a shove, a trick), a monster on a 3D floor ends each frame on ground that holds it
   function ground3(m, dt) {
     const L = api.layers;
     if (!m.walked) L.ride(m, dt);
     m.walked = false;
+    if (m.safe && barred(m.safe[0], m.safe[2], m.x, m.z, m.y)) { m.x = m.safe[0]; m.z = m.safe[2]; m.charging = m.leap = m.kx = m.kz = 0; }      // no leaping a shut gate
     let y = L.footing(m.x, m.z, m.y);
     if (y === null && m.safe && L.footing(m.safe[0], m.safe[2], m.safe[1]) !== null) { [m.x, y, m.z] = m.safe; m.charging = m.leap = 0; }
     for (let r = .6; y === null && r < 6; r += .6) for (let k = 0; y === null && k < 8; k++) {
@@ -1627,6 +1639,10 @@ export function createCrawl(api) {
   }
   function stepDeep(dt) {
     const D = run.deep, L = api.layers;
+    // a monster's grab, throw or swallow moves you without asking the walls: none of it takes you past a shut gate
+    const was = D.was;
+    if (was && me.dead <= 0 && Math.hypot(me.x - was[0], me.z - was[1]) < 6 && barred(was[0], was[1], me.x, me.z, me.y)) { me.x = was[0]; me.z = was[1]; me.kx = me.kz = me.vx = me.vz = 0; }
+    D.was = [me.x, me.z];
     for (const q of D.signs) {
       for (const l of q.lamps) { l.m.rotation.y = run.time * 2; l.m.material.color.set(D.cleared.has(l.id) ? '#6aff8a' : '#ff3b5c'); }
       if (!q.open && gateOpen(q.d, D.rooms, D.cleared)) { q.open = true; q.write('THE WAY IS OPEN', '#7dff9a'); for (const l of q.lamps) l.m.visible = false; }
