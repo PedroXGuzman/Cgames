@@ -1486,7 +1486,7 @@ export function createCrawl(api) {
   const voters = () => api.mates().map(q => q.peer);
   const castStage = anchors => ({ scene, camera: api.camera, anchors, heightAt: api.heightAt, chairs: partyChairs(), party: api.sceneParty(), hide: [...api.sceneHide(), ...run.mobs.map(m => m.rig.root), ...(run.boss ? [run.boss.rig.root] : [])], host: () => run.host, voters });
   // on a 3D floor the walls a camera must not look through can be further off
-  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {}, { sub: stopOf(run.sk) });
+  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {}, { sub: stopOf(run.sk), again: saga.save.q[MAP_IDS.indexOf(run.sk)] > 0 });      // again: that chair is already at the table
   const campStage = () => ({ saga, scene: saga.camp.scene, camera: saga.camp.camera, host: () => run.host, voters });
   const arenaStage = () => castStage({ start: at3(me.x, me.z), door: at3(api.toWorld(run.exit[0]), api.toWorld(run.exit[1])) });
   // a guest is told which scene the host is in, and asks where to play it

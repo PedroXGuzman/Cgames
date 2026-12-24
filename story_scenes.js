@@ -766,7 +766,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
           ]
         },
         {   // and they are coming: the chair goes up
-          who: 'Nib', line: w.p2, dur: 3.9, speaker: nib, plus: stage.chairs === undefined ? '+1 chair' : '+1 chair  ·  ' + (stage.chairs + 1) + ' at the table', sfx: 'fanfare',
+          who: 'Nib', line: w.p2, dur: 3.9, speaker: nib, plus: stage.again ? '' : stage.chairs === undefined ? '+1 chair' : '+1 chair  ·  ' + (stage.chairs + 1) + ' at the table', sfx: 'fanfare',
           cam: move({ points: () => [...body(who, 2.85), ...body(nib, 1.7)], faces: () => [headOf(who), headOf(nib)], yaw: .16, pitch: .24, from: 1.04, to: .92, orbit: -.18, min: 3.6, fillY: .98 }),
           cues: [
             [0, q => { who.go(stepOut, .55, { hop: .2, instant: q, then: 'carry' }); who.face = viewer; who.eyesOn = null; lifted = q ? 9 : 0; if (!q) sfx('pop'); }],
