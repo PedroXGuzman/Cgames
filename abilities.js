@@ -17,8 +17,11 @@ const byTeam = (list, n) => list[Math.max(1, Math.min(4, n | 0 || 1)) - 1];
 /* ---------- difficulty (section 6): the integrator replaces crawl's formulas with these ---------- */
 export const TUNE = {
   floor: {
-    hp: [1.25, 1.5, 1.8, 2.15, 2.5, 2.9, 3.3, 3.75, 4.25], dmg: [1.15, 1.3, 1.45, 1.6, 1.75, 1.9, 2.05, 2.2, 2.4],
-    pack: [5, 5, 6, 6, 7, 7, 8, 8, 9], tokens: [2, 3, 3, 4, 4, 5, 5, 5, 6], elites: [0, 0, 1, 1, 1, 2, 2, 2, 3], cd: [1.2, 1.1, 1, 1, .95, .9, .9, .85, .8]
+    hp: [1, 1.25, 1.6, 2.15, 2.5, 2.9, 3.3, 3.75, 4.25], dmg: [.85, 1, 1.25, 1.6, 1.75, 1.9, 2.05, 2.2, 2.4],
+    pack: [3, 4, 5, 6, 7, 7, 8, 8, 9], tokens: [1, 2, 3, 4, 4, 5, 5, 5, 6], elites: [0, 0, 0, 1, 1, 2, 2, 2, 3], cd: [1.6, 1.35, 1.15, 1, .95, .9, .9, .85, .8],
+    first: [2.2, 1.2, .5, 0, 0, 0, 0, 0, 0],                    // extra seconds before a creature's first trick
+    hard: [.7, .85, 1, 1, 1, 1, 1, 1, 1],                       // how long the helpless statuses last
+    champion: [.85, 1.5, 2.4, 4, 5, 6, 7, 8, 9]                 // champion health, times championHp
   },
   past9: { hp: .5, dmg: .15 },
   team: { hp: [1, 1.6, 2.2, 2.8], dmg: [1, 1.05, 1.1, 1.15], pack: [0, 3, 5, 7], tokens: [0, 1, 2, 2], boss: [1, 1.8, 2.6, 3.4] },
@@ -31,7 +34,9 @@ export const TUNE = {
   pack: (floor, goblins) => at(TUNE.floor.pack, floor) + byTeam(TUNE.team.pack, goblins),
   elites: floor => at(TUNE.floor.elites, floor),
   bossHpMult: goblins => byTeam(TUNE.team.boss, goblins),
-  champion: (floor, goblins) => Math.round(420 * floor * byTeam(TUNE.team.boss, goblins))
+  champion: (floor, goblins) => Math.round(TUNE.championHp * (at(TUNE.floor.champion, floor) + Math.max(0, floor - 9)) * byTeam(TUNE.team.boss, goblins)),
+  firstDelay: floor => at(TUNE.floor.first, floor),
+  hardTime: floor => at(TUNE.floor.hard, floor)
 };
 
 /* ---------- primitives: what each word in `use` means, with its defaults ---------- */
@@ -260,7 +265,7 @@ export function createAbilities(env) {
     if (groupOf(ev, 'shot').length) active = Math.max(active, ...shotPaths(ev).map(s => (s.pts.length - 1) * .02));
     ev.active = active;
     ev.lasting = !!(groupOf(ev, 'zone').length || has(ev, 'disguise'));
-    ev.end = ev.wind + active;
+    ev.end = ev.wind + active + .15;
     events.set(ev.eid, ev);
     telegraph(ev);
     return ev;
@@ -309,7 +314,7 @@ export function createAbilities(env) {
   }
   function hit(ev, o = {}) {
     const key = o.key ?? 'hit';
-    if (ev.done.has(key) || me.dead > 0 || me.ghost > 0 || me.dodgeT > 0 || !passes(ev)) return false;
+    if (ev.orphan || ev.done.has(key) || me.dead > 0 || me.ghost > 0 || me.dodgeT > 0 || !passes(ev)) return false;
     ev.done.add(key);
     const m = mob(ev.mob), from = o.from ?? (alive(m) ? m : ev), dx = me.x - from.x, dz = me.z - from.z, d = Math.hypot(dx, dz), dir = d > .01 ? [dx / d, dz / d] : [0, 1];
     const dmg = o.dmg ?? ev.move.dmg ?? 0, move = ev.move;
@@ -327,13 +332,14 @@ export function createAbilities(env) {
     return true;
   }
   function afflict(ev, chosen) {
+    if (ev.orphan) return false;
     const move = ev.move;
     let s = chosen ?? move.status;
     if (Array.isArray(s)) s = s[Math.floor(hashNum(ev.eid, 7) * s.length)];
     s = String(s ?? '').split('+').filter(k => FAMILY[k]).join('+');
     if (!s) return false;
-    const m = mob(ev.mob), o = { src: ev.mob, dur: move.dur, arg: move.p?.arg ?? 0 };
-    if (ev.mob === 0) o.holder = () => boss;
+    const m = mob(ev.mob), o = { src: ev.deathly ? null : ev.mob, dur: move.dur, arg: move.p?.arg ?? 0 };
+    if (ev.mob === 0) o.holder = () => mob(0);
     const keys = s.split('+');
     if (keys.includes('tether') || keys.includes('magnet')) {
       const others = party().slice(1).filter(q => q.alive !== false).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
@@ -341,7 +347,7 @@ export function createAbilities(env) {
       else if (has(ev, 'trap') || has(ev, 'link') && !m) { o.x = ev.x2; o.z = ev.z2; }
     }
     if (keys.includes('giggle')) { const z = zonesOf(ev)[0]; o.radius = z?.r ?? val(ev, ev.use[0], 'r') ?? 3.5; o.x = z?.x ?? ev.x; o.z = z?.z ?? ev.z; }
-    if (!m && o.x === undefined && (keys.includes('lure') || keys.includes('spooked'))) { o.x = ev.x; o.z = ev.z; }
+    if ((!m || ev.deathly) && o.x === undefined && (keys.includes('lure') || keys.includes('spooked'))) { o.x = ev.x; o.z = ev.z; }
     if (!S.apply(s, o)) return false;
     if (has(ev, 'ride')) rides.push({ mob: ev.mob, key: keys[0], at: clock, hp: m?.hp ?? 0, max: m?.max ?? 1, lost: 0 });
     return true;
@@ -419,7 +425,7 @@ export function createAbilities(env) {
     // grabs, pulls and thefts with nothing else to aim them: their own reach, at the moment they fire
     if (!u && !ev.shots && !groupOf(ev, 'shape').length && !groupOf(ev, 'zone').length && t <= .15) {
       const n = ev.use.find(n => ['hold', 'force', 'theft'].includes(PRIMS[n].group) || n === 'swap' || n === 'rewind');
-      const chosen = n === 'swap' ? ev.tgt === myHash() : n ? inCone(ev.x, ev.z, ev.dir, val(ev, n, 'r'), val(ev, n, 'arc')) || (has(ev, 'link') && ev.tgt === myHash())
+      const chosen = n === 'swap' ? ev.tgt === myHash() : n ? inCone(ev.x, ev.z, ev.dir, val(ev, n, 'r'), val(ev, n, 'arc')) || (has(ev, 'link') && ev.tgt === myHash() && inCircle(ev.x, ev.z, val(ev, 'link', 'r')))
         : (ev.move.dmg > 0 || ev.move.status) && !has(ev, 'disguise', 'mimic') && groupOf(ev, 'ally').length === 0 && !has(ev, 'none', 'decoy', 'flee') && inCircle(ev.x, ev.z, ev.move.p?.r ?? 2);
       if (chosen) hit(ev);
     }
@@ -458,7 +464,7 @@ export function createAbilities(env) {
   }
 
   /* ---------- host only: what the monsters and their friends do ---------- */
-  const state = m => m._ab ??= { cd: [], ev: 0, last: -1, hard: false, stun: 0, first: 1.5 + Math.random() * 1.5, shield: 0, shieldT: 0, reflectT: 0, buffT: 0, grown: false, fleeT: 0, halved: false, hurtCd: 0, mimic: null };
+  const state = m => m._ab ??= { cd: [], idle: [], ev: 0, last: -1, hard: false, stun: 0, first: 1.5 + Math.random() * 1.5 + TUNE.firstDelay(floorNo()), shield: 0, shieldT: 0, reflectT: 0, buffT: 0, grown: false, fleeT: 0, halved: false, hurtCd: 0, mimic: null };
   const near = (m, r) => mobs().filter(o => o !== m && alive(o) && Math.hypot(o.x - m.x, o.z - m.z) < r);
   function summonAt(m, type, x, z, weak) {
     const st = state(m);
@@ -512,13 +518,14 @@ export function createAbilities(env) {
   }
   function remove(ev) {
     if (!events.delete(ev.eid)) return;
+    if (ev.lifted) { const m = mob(ev.mob); if (m) { m.leap = 0; m.air = 0; } }     // never leave one stuck in mid-pounce
     gone.add(ev.eid); if (gone.size > 300) gone.delete(gone.values().next().value);
     clearMeshes(ev);
   }
   const winding = () => [...events.values()].filter(e => !e.fired && e.mob !== undefined);
-  function allowed(m, st, move, prey) {
+  function allowed(m, st, move, prey, idle = 0) {
     const d = Math.hypot(prey.x - m.x, prey.z - m.z), range = move.range ?? [0, 6];
-    if (d < range[0] || d > Math.min(14, range[1])) return false;
+    if ((d < range[0] && idle < 2.5) || d > Math.min(14, range[1])) return false;
     const now = winding();
     if (now.length >= TUNE.tokens(floorNo(), goblins())) return false;
     return hardOk(move) && !(isHard(move) && isChampion(m) && st.hard);
@@ -535,10 +542,10 @@ export function createAbilities(env) {
     let order = moves.map((mv, i) => i).filter(i => ons.includes(moves[i].on ?? 'cd') && (st.cd[i] ?? 0) <= 0 && !usesOf(moves[i]).includes('disguise'));    // step() springs disguises itself
     if (isChampion(m) && order.length > 1) order.sort((a, b) => (a === st.last) - (b === st.last));        // champions take turns
     for (const i of order) {
-      if (!allowed(m, st, moves[i], prey)) continue;
+      if (!allowed(m, st, moves[i], prey, st.idle[i])) continue;
       const ev = begin(m, kit_, i, prey);
       if (!ev) continue;
-      st.cd[i] = cooldown(m, st, moves[i]); st.last = i; st.hard = ev.hard;
+      st.cd[i] = cooldown(m, st, moves[i]); st.idle[i] = 0; st.last = i; st.hard = ev.hard;
       return ev;
     }
     return null;
@@ -553,21 +560,23 @@ export function createAbilities(env) {
     const kit_ = kitOf(m);
     if (!kit_?.moves || !m.awake || !alive(m)) return 'free';
     const st = state(m);
-    if (st.riding) return 'busy';
+    if (st.riding) { m.leap = 0; return 'busy'; }
     st.cd = kit_.moves.map((mv, i) => Math.max(0, (st.cd[i] ?? Math.max(st.first, mv.first ?? 0)) - dt));
+    st.idle = kit_.moves.map((mv, i) => st.cd[i] <= 0 ? (st.idle[i] ?? 0) + dt : 0);
     st.shieldT -= dt; if (st.shieldT <= 0) st.shield = 0;
     st.reflectT -= dt; st.buffT -= dt; st.hurtCd -= dt; st.fleeT -= dt;
     st.stun = m.stun > 0 ? st.stun + dt : 0;                                 // a light flinch does not break a wind-up
     let ev = events.get(st.ev);
-    if (ev && !ev.fired && (m.stun > .2 && st.stun > .1)) { cancel(ev); ev = null; m.wind = 0; }
+    if (!ev && st.wound) { st.wound = false; m.wind = 0; }              // its trick was called off mid wind-up: no free basic attack out of it
+    if (ev && !ev.fired && (m.stun > .2 && st.stun > .1)) { cancel(ev); ev = null; m.wind = 0; st.wound = false; }
     if (ev) {
       const t = ev.t - ev.wind;
-      if (!ev.fired) { m.wind = clamp(ev.t / ev.wind, .001, 1); m.face = ev.dir; return 'busy'; }
-      if (!ev.data.struck) { ev.data.struck = true; m.strike = 1; m.wind = 0; }
+      if (!ev.fired) { m.wind = clamp(ev.t / ev.wind, .001, 1); m.face = ev.dir; st.wound = true; return 'busy'; }
+      if (!ev.data.struck) { ev.data.struck = true; m.strike = 1; m.wind = 0; st.wound = false; }
       const p = motionPos(ev, t), dur = motionTime(ev);
       if (p && t <= dur + .1) {
         m.x = p[0]; m.z = p[1]; m.air = p[2];
-        m.leap = has(ev, 'leap') && t < dur ? dur - t : 0;
+        m.leap = has(ev, 'leap') && t < dur ? dur - t : 0; ev.lifted = true;
         if (has(ev, 'spin')) m.face += dt * 17;
         if (has(ev, 'charge') && t >= dur && ev.run < val(ev, 'charge', 'len') - .3 && !ev.data.wall) { ev.data.wall = true; m.stun = 1.2; }     // ran into something
         return 'busy';
@@ -641,8 +650,9 @@ export function createAbilities(env) {
   function bossStep(b, dt) {                       // host: a crawl boss's extra moves, between its own
     const kit_ = bossKit(b.key);
     if (!kit_?.moves) return;
-    boss ??= { id: 0, type: 'boss' };
-    Object.assign(boss, { key: b.key, x: b.x, y: b.y, z: b.z, face: b.face, hp: b.hp, max: b.max, stun: 0, dead: b.dead ? 1 : 0, d: b.def ?? {}, awake: true, ref: b });
+    const live = env.mob?.(0);
+    if (live) boss = live;
+    else { boss ??= { id: 0, type: 'boss' }; Object.assign(boss, { key: b.key, x: b.x, y: b.y, z: b.z, face: b.face, hp: b.hp, max: b.max, stun: 0, dead: b.dead ? 1 : 0, d: b.def ?? {}, awake: true, ref: b }); }
     if (b.dead || b.intro > 0 || b.invuln > 0) { for (const ev of [...events.values()]) if (ev.mob === 0 && !ev.fired) cancel(ev); return; }
     const st = state(boss);
     st.cd = kit_.moves.map((mv, i) => Math.max(0, (st.cd[i] ?? Math.max(4, mv.first ?? 0)) - dt));
@@ -650,15 +660,15 @@ export function createAbilities(env) {
     if (ev) {
       const t = ev.t - ev.wind, p = ev.fired && motionPos(ev, t);
       if (p && t <= motionTime(ev)) { b.x = p[0]; b.z = p[1]; }
-      return;
+      return !ev.fired || (p && t <= motionTime(ev)) ? 'busy' : 'free';
     }
-    if (b.move || b.wind > 0) return;
+    if (b.wind > 0 || b.casting > 0 || b.breathing > 0 || b.charging > 0 || b.air > 0 || b.fist) return;
     const list = party().filter(q => q.alive !== false);
     const prey = list.sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0];
     if (!prey) return;
     const half = !st.halved && b.hp <= b.max * .5 ? kit_.moves.findIndex(mv => mv.on === 'half') : -1;
     const started = half >= 0 ? (st.halved = true, begin(boss, kit_, half, prey)) : choose(boss, st, kit_, prey, ['cd', 'basic', 'aura']);
-    if (started) st.ev = started.eid;
+    if (started) { st.ev = started.eid; return 'busy'; }
   }
 
   /* ---------- every frame, every device ---------- */
@@ -668,14 +678,24 @@ export function createAbilities(env) {
     for (const ev of [...events.values()]) {
       ev.t += dt;
       const m = mob(ev.mob);
-      if (!ev.deathly && !ev.fired && ev.mob !== 0 && !alive(m) && (m || env.isHost?.())) { cancel(ev); continue; }     // a guest may not have it yet
+      if (m) ev.seen = true;
+      // a guest may not have the monster yet, so only one it has seen counts as gone
+      const beaten = !ev.deathly && !ev.orphan && (ev.mob === 0 ? !!m && !!m.dead : !alive(m) && (!!m || env.isHost?.() || ev.seen));
+      if (beaten) {
+        if (!ev.fired) { cancel(ev); continue; }
+        ev.orphan = true; ev.end = ev.t + .2;            // its hooks get a few frames to give back what they hold
+        for (const w of ev.warns) if (env.unwarn) env.unwarn(w); else w.t = w.time;
+        ev.warns.length = 0; clearMeshes(ev); ev.zones = []; ev.points.length = 0; ev.front = ev.wave = ev.shots = null;
+      }
+      if (ev.orphan) { ev.end = Math.min(ev.end, ev.t + .2); call(ev, 'tick', ev, dt); if (ev.t >= ev.end) remove(ev); continue; }
       call(ev, 'show', ev, dt);
       if (!ev.fired) {
         if (ev.fill) ev.fill.scale.setScalar(Math.max(.05, ev.t / ev.wind));
         if (ev.t >= ev.wind) fire(ev);
       }
       if (ev.fired) live(ev, ev.t - ev.wind, dt);
-      if (ev.t >= ev.end) remove(ev);
+      if (ev.fired && m && ev.mob !== 0 && !env.isHost?.()) { const p = motionPos(ev, ev.t - ev.wind); if (p) m.air = ev.t - ev.wind < motionTime(ev) ? p[2] : 0; }
+      if (ev.t >= ev.end) { if (m && ev.mob !== 0 && !env.isHost?.() && ev.fired && motionTime(ev)) m.air = 0; remove(ev); }
     }
     walls();
     for (let i = shoves.length - 1; i >= 0; i--) { const s = shoves[i], k = Math.min(dt, s.t); s.t -= dt; moveMe(s.x * k, s.z * k); if (s.t <= 0) shoves.splice(i, 1); }
@@ -800,6 +820,16 @@ export function createAbilities(env) {
     }
     if ((b & BIT.hidden) && Math.random() < dt * 14) env.emit?.(m.x, y + .2, m.z, ['#a9895a', '#7a6248'], { n: 3, speed: 2, up: 2 });
   }
+  function interrupt(m) {                          // host: frightened or charmed monsters drop what they were winding up
+    const st = m?._ab, ev = st && events.get(st.ev);
+    if (ev && !ev.fired) { cancel(ev); st.ev = 0; m.wind = 0; st.wound = false; }
+  }
+  function reach(m) {                              // host: how close a ready trick wants its monster (Infinity: none waiting)
+    const kit_ = kitOf(m), st = m?._ab;
+    let best = Infinity;
+    if (st && kit_?.moves) kit_.moves.forEach((mv, i) => { if ((mv.on ?? 'cd') === 'cd' && st.cd[i] <= 0) best = Math.min(best, mv.range?.[1] ?? 6); });
+    return best;
+  }
   function holds(hash) { const id = held.get(hash); const m = id === undefined ? null : mob(id); return alive(m) ? m : null; }
   function clear() {
     for (const ev of [...events.values()]) { for (const w of ev.warns) if (env.unwarn) env.unwarn(w); else w.t = w.time; remove(ev); }
@@ -811,7 +841,7 @@ export function createAbilities(env) {
   // R(eid): the same number on every device. Use it as a number, or call it for a sequence.
   const R = eid => { let i = 0; const next = () => hashNum(eid, ++i); next.valueOf = () => hashNum(eid, 0); return next; };
   const A = {
-    register, step, hurt, death, boss: bossStep, update, pack, apply, bits, show, holds, clear,
+    register, step, hurt, death, boss: bossStep, update, pack, apply, bits, show, holds, clear, interrupt, kitOf, reach,
     // for the catalogs' own hooks
     R, THREE, kit, scene, me, S, env, PRIMS, TUNE, party, mob, mobs, footing, heightAt, moveMe, placeMe, moveMob,
     hit, afflict, inCircle, inCone, inLane, val, own, box, flatMesh, discGeo, rimGeo,

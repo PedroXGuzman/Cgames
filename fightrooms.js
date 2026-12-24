@@ -622,7 +622,7 @@ export function createFightRooms(ctx) {
             }
           }
           m.y = ctx.heightAt(m.x, m.z);
-          if (rider) { rider.x = m.x; rider.z = m.z; rider.face = m.face; rider.rest = 1.2; rider.wind = rider.charging = rider.leap = rider.stun = 0; rider.kx = rider.kz = 0; rider.born = 1; }
+          if (rider) { rider.x = m.x; rider.z = m.z; rider.face = m.face; rider.rest = 1.2; rider.wind = rider.charging = rider.leap = rider.stun = 0; rider.kx = rider.kz = 0; rider.born = 1; rider.seatedAt = ctx.time?.(); }
         }
       },
       tick(dt) {
@@ -681,7 +681,7 @@ export function createFightRooms(ctx) {
           ctx.shake(.6); ctx.boom(to[0], ctx.heightAt(to[0], to[1]), to[1]); ctx.tone(200, 50, .7, 'sawtooth', .18);
           return;
         }
-        if (q) { q.x = m.x; q.z = m.z; q.rest = 1.5; q.wind = q.charging = q.leap = q.stun = 0; q.kx = q.kz = 0; q.born = 1; q.hp = q.max; }
+        if (q) { q.x = m.x; q.z = m.z; q.rest = 1.5; q.wind = q.charging = q.leap = q.stun = 0; q.kx = q.kz = 0; q.born = 1; q.hp = q.max; q.seatedAt = ctx.time?.(); }
         if (t < 0) return;
         if (t - hopAt > 9) {
           hopAt = t; landed = false; from = [m.x, m.z];
@@ -980,7 +980,7 @@ export function createFightRooms(ctx) {
       const type = w === 0 ? a : w === 1 ? (i % 2 ? b : a) : [b, c, a][i % 3];
       const [x, z] = freeSpot(w * 31 + i);
       cur.called = true;
-      cur.queue.push({ wave: true, at: cur.time + 1.1 + i * .12, type: last && i === 0 ? R[0] : type, x, z, elite: last && i === 0 });
+      cur.queue.push({ wave: true, at: cur.time + 1.1 + i * .12, type: last && i === 0 ? R[0] : type, x, z, elite: last && i === 0 && (ctx.elites?.() ?? 1) > 0 });      // the first floors hold no elites
       ctx.warn({ x, z, r: .8, time: 1.1 + i * .12, color: '#ff8ab0' });
     }
   }
