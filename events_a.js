@@ -36,9 +36,28 @@ export function createEventsA(ctx) {
     return a.length ? [x / a.length, z / a.length] : [0, 0];
   }
   const near = (x, z, r, list = alive()) => list.filter(q => Math.hypot(q.x - x, q.z - z) < r);
-  function hurtMe(dmg, dx = 0, dz = 0, knock = 0) {         // failing stings but never knocks anyone out
-    const me = ctx.me, hp = me?.hp ?? 100, d = Math.min(dmg, Math.max(0, Math.floor(hp - 1)));
-    if (d > 0 && !me?.dead) ctx.strike(d, dx, dz, knock);
+  function hurtMe(dmg, dx = 0, dz = 0, knock = 0) {         // failing hurts, and can knock you out
+    if (dmg > 0 && !(ctx.me?.dead > 0)) ctx.strike(dmg, dx, dz, knock);
+  }
+  const EASY = 5;                                             // failed tries before a ride eases off
+
+  /* ---------- something behind the ride ----------
+     It follows along the course, gains whenever the team stalls, slips or misses, and costs ground if it arrives.
+     On screen it is drawn closer than it is, and the camera steps back to show it. */
+  const chaseGap = (S, i) => clamp(S[2] - S[i], 0, 40);
+  const chaseView = gap => Math.max(0, 16 - gap) * .28;
+  function angry(parent, body, trim, s = 1) {
+    return model(parent, (b, l) => {
+      b.box(0, 2 * s, 0, 3.8 * s, 3.2 * s, 3 * s, body, 'plain'); b.box(0, 2 * s, 0, 3.4 * s, 3.6 * s, 2.6 * s, body, 'plain', 0, .785, 0);
+      b.box(0, .2 * s, 0, 3 * s, .5 * s, 2.6 * s, trim, 'metal'); b.box(0, 3.9 * s, 0, 2.2 * s, .5 * s, 1.8 * s, trim, 'metal');
+      for (const e of [-1, 1]) {
+        l.box(e * .9 * s, 2.6 * s, -1.56 * s, 1.1 * s, .9 * s, .12 * s, '#fff2a8'); l.box(e * .75 * s, 2.5 * s, -1.66 * s, .4 * s, .5 * s, .08 * s, '#c8102a');
+        b.box(e * .9 * s, 3.3 * s, -1.66 * s, 1.5 * s, .34 * s, .3 * s, '#201018', 'plain', 0, 0, e * .42);
+        b.box(e * 2.3 * s, 1.9 * s, -.6 * s, .8 * s, .6 * s, 2 * s, body, 'plain', 0, e * -.25, 0); b.box(e * 2.6 * s, 1.9 * s, -2 * s, .9 * s, .9 * s, .9 * s, trim);
+        l.box(e * 1.1 * s, 4.5 * s, 0, .4 * s, 1 * s, .4 * s, '#ff4a2a', 'plain', 0, 0, e * -.35);
+      }
+      l.box(0, 1.2 * s, -1.56 * s, 2.2 * s, .8 * s, .1 * s, '#3a0a14'); for (let i = -2; i <= 2; i++) l.box(i * .42 * s, 1.52 * s, -1.66 * s, .24 * s, .34 * s, .06 * s, '#ffffff');
+    });
   }
 
   /* ---------- models ---------- */
@@ -174,8 +193,8 @@ export function createEventsA(ctx) {
         if (synced) {
           if (P[0] === 0 && S[0] === 1) { ctx.callout(o.go ?? 'GO!'); beep(880); }
           if (S[1] > P[1]) {                            // a failed try: a sting, then carry on
-            ctx.callout(o.failWord); ctx.flash('#ff4d5e'); ctx.shake(.6); thud(); hurtMe(6);
-            if (S[1] >= 2 && P[1] < 2) { ctx.say(o.who, o.easier, GOLD); ctx.toast(o.easier); }
+            ctx.callout(o.failWord); ctx.flash('#ff4d5e'); ctx.shake(.6); thud(); hurtMe(o.sting ?? 22);
+            if (S[1] >= EASY && P[1] < EASY) { ctx.say(o.who, o.easier, GOLD); ctx.toast(o.easier); }
           }
           if (S[FIN] > 0 && !(P[FIN] > 0)) { ctx.callout(o.winWord); ctx.banner(o.winWord, o.winSub, GOLD); ctx.flash('#fff2a8'); ctx.shake(.35); chime(523, .13); chime(784, .08); o.won?.(); }
           o.react?.(P);
@@ -191,6 +210,7 @@ export function createEventsA(ctx) {
       state: () => S.map(v => Number.isFinite(v) ? Math.round(v * 1000) / 1000 : 0),
       apply(a) { for (let i = 0; i < n; i++) if (Number.isFinite(a?.[i])) S[i] = a[i]; },
       done: () => S[0] === 2,
+      setback: o.setback ? () => S[0] === 1 && !(S[FIN] > 0) && o.setback() : undefined,      // the team loses ground
       hud: () => S[FIN] > 0 || S[0] === 2 ? o.winWord : o.hud(),
       target: () => S[0] === 2 || S[FIN] > 0 ? null : o.target?.() ?? null,
       camera: () => o.camera(),
@@ -754,14 +774,16 @@ export function createEventsA(ctx) {
       rings.push({ D: 36 + i * 30, x, alt });
       if (i % 3 === 2) peaks.push({ D: 36 + i * 30 + 15, x: clamp(x + rr(-3, 3), -9, 9), h: rr(3, 6.5) });
     }
-    const S = new Array(14).fill(0);
+    const S = new Array(16).fill(0);      // 13 the storm crow behind us, 15 finale
+    let chaser;
+    S[13] = -30;
     let lit = [0, 0];                                     // burner bonks at the last two hoops (host only)
     const ringViews = [], peakViews = [], clouds = [], rivals = [];
     let basket, envelope, flame, ventFlap, cushion, hint, gauge, needles, vd = 0, vx = 0, va = 6, flare = 0, F = C.frame(0, 0);
 
     const cloudOn = () => !!ctx.has?.('pocket_cloud');
-    const speed = () => S[1] >= 2 ? 3.9 : 4.3;
-    const tol = () => { const help = Math.min(5, Math.max(0, S[8] - 3) * .3); return S[1] >= 2 ? [4.4 + help, 3.5 + help] : [3.4 + help, 2.6 + help]; };
+    const speed = () => S[1] >= EASY ? 5.6 : head() === 1 ? 6.4 : 6.9;
+    const tol = () => { const help = Math.min(5, Math.max(0, S[8] - 3) * .3); return S[1] >= EASY ? [4.4 + help, 3.5 + help] : [3.4 + help, 2.6 + help]; };
     const venting = () => S[9] > 0 || near(0, 2.3, 1.15).length > 0;
 
     function ringModel(p, k) {
@@ -821,6 +843,7 @@ export function createEventsA(ctx) {
         flame = group(basket, 0, 1.9, -3.55);
         model(flame, (b, l) => { l.box(0, .35, 0, .7, .7, .5, '#ff8a2a'); l.box(0, .8, 0, .48, .6, .36, '#ffc23a', 'plain', 0, .785, 0); l.box(0, 1.25, 0, .24, .5, .24, '#fff2a8', 'plain', 0, .4, 0); });
         cushion = model(basket, (b, l) => { cloud(l, -1.6, -4.6, .5, 2.1, 3); cloud(l, 1.8, -4.8, -.4, 2, 8); });
+        chaser = group(root); angry(chaser, '#2a2038', '#54486a', .8);
         envelope = group(root);
         model(envelope, (b, l) => {
           balloonShape(b, l, 7, 15.4, ['#e8484a', '#ffd66a', '#2ab0a8', '#fff2d8']);
@@ -845,9 +868,13 @@ export function createEventsA(ctx) {
           b.box(0, .95, .2, .6, .55, .55, '#5ac84a'); l.box(-.15, 1.02, .5, .13, .1, .03, WHITE); l.box(.15, 1.02, .5, .13, .1, .03, WHITE);
         }));
       },
+      setback() {
+        S[1]++; S[6] = Math.max(0, S[6] - 3); S[4] = 6; S[5] = 0; S[13] = S[2] - 30;
+        return true;
+      },
       host(dt, hits) {
         const [lx] = lean(2.8, 3);
-        S[3] = clamp(S[3] + lx * 4.2 * dt, -11, 11);
+        S[3] = clamp(S[3] + lx * 6.2 * dt, -11, 11);
         // the burner: any attack next to it
         for (const h of hits) if (Math.hypot(h.x, h.z + 3.55) < 3.2 && Math.abs(h.y) < 2) { S[5] = Math.min(4.4, S[5] + 2); S[10]++; }
         if (head() === 1) { if (near(0, 2.3, 1.15).length) S[9] = 4; }
@@ -855,37 +882,43 @@ export function createEventsA(ctx) {
         S[9] = Math.max(0, S[9] - dt);
         S[5] = Math.max(0, S[5] - 1.25 * dt);
         const sink = cloudOn() ? .3 : .65, down = venting() ? 2.8 : 0;
-        S[4] = clamp(S[4] + (Math.min(3.4, S[5]) - sink - down) * dt, 0, BAL.TOP);
+        S[4] = clamp(S[4] + (Math.min(3.4, S[5]) - sink - down) * 1.45 * dt, 0, BAL.TOP);
         S[2] += speed() * dt;
+        S[13] = Math.max(S[13] + speed() * .9 * dt, S[2] - 34);
+        if (S[2] - S[13] < 4) { S[1]++; S[6] = Math.max(0, S[6] - 2); S[13] = S[2] - 28; }      // struck: two hoops blown away
         const r = rings[S[7]];
         if (r && S[2] >= r.D) {
           S[7]++;
           const [tx, ty] = tol();
           const flew = S[10] > lit[1] && S[4] > .5; lit = [S[10], lit[0]];
-          if (flew && Math.abs(r.x - S[3]) < tx && Math.abs(r.alt - S[4]) < ty) S[6]++; else if (++S[8] % 6 === 0) S[1]++;
-          if (S[7] >= rings.length - 1) S[7] = 0, S[2] = 0, S[12] = 0;      // the course loops if need be
+          if (flew && Math.abs(r.x - S[3]) < tx && Math.abs(r.alt - S[4]) < ty) S[6]++; else { S[13] += 8; if (++S[8] % 6 === 0) S[1]++; }
+          if (S[7] >= rings.length - 1) S[13] -= S[2], S[7] = 0, S[2] = 0, S[12] = 0;      // the course loops if need be
         }
         const q = peaks[S[12]];
         if (q && S[2] >= q.D) {
           S[12]++;
-          if (Math.abs(q.x - S[3]) < 4.2 && S[4] < q.h - (S[1] >= 2 ? 1 : 0)) { S[11]++; S[5] = 4; S[4] = Math.min(BAL.TOP, q.h + 1.5); if (S[11] % 2 === 0) S[1]++; }
+          if (Math.abs(q.x - S[3]) < 4.2 && S[4] < q.h - (S[1] >= EASY ? 1 : 0)) { S[13] += 8; S[11]++; S[5] = 4; S[4] = Math.min(BAL.TOP, q.h + 1.5); if (S[11] % 2 === 0) S[1]++; }
           // (a fail only costs a little health, never the hoops already flown)
         }
-        if (S[6] >= BAL.NEED && !S[13]) S[13] = .01;
+        if (S[6] >= BAL.NEED && !S[15]) S[15] = .01;
       },
       react(P) {
         if (S[10] > P[10]) { flare = .55; tone(90, 220, .35, 'sawtooth', .13); puff(0, 2.6, -3.55, ['#ff8a2a', GOLD, '#fff2a8'], 16, 2, 5, .2, .7, -2); }
         if (S[6] > P[6]) { chime(523 * Math.pow(1.06, S[6]), .11); ctx.floatText(0, 3, 0, 'HOOP ' + S[6] + ' OF ' + BAL.NEED, GOLD); puff(0, 2, 0, [GOLD, '#fff2a8', '#5aff8a'], 40, 8, 3, .2, 1, 4); }
-        else if (S[8] > P[8]) { tone(300, 180, .25, 'triangle', .1); ctx.floatText(0, 3, 0, 'MISSED', '#c8d8ff'); }
-        if (S[11] > P[11]) { ctx.shake(.7); thud(); puff(0, -1, 0, ['#ffffff', '#a8a0c0'], 36, 6, 5, .28); if (S[1] === P[1]) { ctx.floatText(0, 3, 0, 'BONK! A PEAK!', RED); hurtMe(3); } }
+        else if (S[8] > P[8]) { tone(300, 180, .25, 'triangle', .1); ctx.floatText(0, 3, 0, 'MISSED: IT GAINS!', '#ff8a8a'); }
+        if (chaseGap(S, 13) < 13 && chaseGap(P, 13) >= 13) { ctx.callout('THE STORM CROW!'); ctx.say('Nib', 'It gains every time we miss. Make the next hoops!', RED); tone(600, 140, .6, 'sawtooth', .12); }
+        if (S[11] > P[11]) { ctx.shake(.7); thud(); puff(0, -1, 0, ['#ffffff', '#a8a0c0'], 36, 6, 5, .28); if (S[1] === P[1]) { ctx.floatText(0, 3, 0, 'BONK! A PEAK!', RED); hurtMe(16); } }
         if (venting() && S[9] > 0 && !(P[9] > 0)) { whoosh(); }
       },
       view(dt, t) {
-        const go = S[0] === 1 && !S[13] ? 1 : 0;
+        const go = S[0] === 1 && !S[15] ? 1 : 0;
         vd = Math.abs(S[2] - vd) > 8 ? S[2] : damp(vd + speed() * dt * go, S[2], 6, dt);
         vx = Math.abs(S[3] - vx) > 6 ? S[3] : damp(vx, S[3], 9, dt); va = Math.abs(S[4] - va) > 8 ? S[4] : damp(va, S[4], 8, dt);
         F = C.frame(vd, vx);
         needles({ ...F, y: va - 2 });
+        const gap = chaseGap(S, 13);
+        C.put(chaser, F, vd - (6 + gap * .36), vx * .3, -1.5 + Math.sin(t * 3) * .8, 120, 40);
+        chaser.visible = S[0] === 1 && !S[15] && gap < 24;
         rings.forEach((r, k) => {
           const v = ringViews[k];
           v.g.visible = k >= S[7] - 1 && r.D - vd < 100 && r.D - vd > -5 && k < S[7] + 3;
@@ -898,7 +931,7 @@ export function createEventsA(ctx) {
           v.g.rotation.z = Math.sin(t + k) * .03;
         });
         const next = rings[S[7]];
-        const show = next && S[0] === 1 && !S[13];
+        const show = next && S[0] === 1 && !S[15];
         hint.up.visible = show && next.alt - S[4] > 1.8; hint.down.visible = show && next.alt - S[4] < -1.8;
         hint.left.visible = show && next.x - S[3] < -2.4; hint.right.visible = show && next.x - S[3] > 2.4;
         for (const key of ['up', 'down', 'left', 'right']) hint[key].scale.setScalar(1 + Math.sin(t * 7) * .12);
@@ -910,17 +943,17 @@ export function createEventsA(ctx) {
         });
         rivals.forEach((g, i) => g.position.set([-21, 19, 8][i] - vx * .5 + Math.sin(t * .3 + i * 2) * 2, [1, -2, -9][i] - va * .5 + Math.sin(t * .7 + i) * .8, [-30, -44, -62][i] + Math.sin(t * .21 + i) * 5));
         // the whole envelope only shows while the camera is stepped back
-        envelope.visible = S[0] === 0 || S[13] > 0;
+        envelope.visible = S[0] === 0 || S[15] > 0;
         flare = Math.max(0, flare - dt);
         flame.scale.set(1, .35 + Math.min(1, S[5] / 2.5) * .75 + flare * 1.6 + Math.sin(t * 23) * .06, 1);
         ventFlap.position.y = venting() ? .02 : .07 + Math.sin(t * 4) * .012;
         cushion.visible = cloudOn();
         basket.rotation.z = -lean(2.8, 3)[0] * .012;
       },
-      hud() { return `Hoops ${S[6]}/${BAL.NEED}  height ${Math.round(S[4])}${S[9] > 0 && head() === 1 ? '  vent open' : S[4] < 1 ? '  BONK the burner!' : ''}`; },
+      hud() { return `Hoops ${S[6]}/${BAL.NEED}  height ${Math.round(S[4])}${S[9] > 0 && head() === 1 ? '  vent open' : S[4] < 1 ? '  BONK the burner!' : ''}${chaseGap(S, 13) < 20 ? '  CROW ' + Math.round(chaseGap(S, 13)) + ' behind' : ''}`; },
       target() { const r = rings[S[7]]; if (!r) return null; const q = C.spot(F, r.D, r.x); return { x: q.x, y: r.alt - S[4] + 1, z: q.z }; },
       centre: () => ({ x: 0, y: 2, z: -5 }),
-      camera: () => S[0] === 0 || S[13] > 0 ? view(0, 6, -1, 34, .18, 0) : view(0, -.2, -2.4, 14, .7, .25)
+      camera: () => S[0] === 0 || S[15] > 0 ? view(0, 6, -1, 34, .18, 0) : view(0, -.2, -2.4 + chaseView(chaseGap(S, 13)) * .6, 14 + chaseView(chaseGap(S, 13)), .7, .25)
     });
     made.peek = { rings };
     return made;
@@ -950,17 +983,20 @@ export function createEventsA(ctx) {
     const C = course([[36], [46, 1.5, -5], [30, -.2, -2], [48, -1.7, -6], [26, 0, -2], [50, 1.9, -6], [38, -1.2, -4], [46, -1.6, -6], [52, 1.6, -5], [38, -1.3, -4], [60, 1.3, -6], [52, -.4, -3], [80]]);
     const lumps = [];
     for (let D = 30; D < END - 20; D += 15) lumps.push({ D, x: clamp(C.bend(D) * 90 + rr(-4, 4), -5, 5) });
-    const S = new Array(15).fill(0);
+    const S = new Array(17).fill(0);      // 14 the teapot behind us, 15 how long we wobble, 16 finale
+    let chaser;
+    S[14] = -30;
     const lumpViews = [], gapViews = [];
     let saucer, track, spoon, rollSign, bendSign, goalView, vd = 0, vx = 0, dust = 0, F = C.frame(0, 0);
 
     const paddle = () => !!ctx.has?.('great_paddle');
-    const speed = () => S[1] >= 2 ? 5.8 : head() === 1 ? 6.4 : 7;
+    const pace = () => S[1] >= EASY ? 9 : head() === 1 ? 9.8 : 10.6;
+    const speed = () => pace() * (S[15] > 0 ? .45 : 1);      // a chipped saucer wobbles, and the teapot gains
     const need = () => Math.max(1, Math.ceil(head() * .6));
     const gapAt = () => CUP.GAPS[S[7]] ?? 1e9;
     const rolled = () => { let n = 0; for (let m = S[8]; m > 0; m = Math.floor(m / 2)) n += m % 2; return n; };
     // the pull toward the outside of a corner, in units a second (+ is right)
-    const fling = D => -C.bend(D) * speed() ** 2 * (S[1] >= 2 ? 1.1 : 1.7);
+    const fling = D => -C.bend(D) * speed() ** 2 * (S[1] >= EASY ? .85 : 1.12);
 
     function pot(b, l, x, y, z, s, c) {                  // a giant teapot
       b.box(x, y + 2.2 * s, z, 4.4 * s, 3.4 * s, 4.4 * s, c, 'plain'); b.box(x, y + 2.2 * s, z, 3.9 * s, 3.9 * s, 3.9 * s, c, 'plain', 0, .785, 0);
@@ -1013,16 +1049,25 @@ export function createEventsA(ctx) {
         })));
         rollSign = group(root, 0, 2.7, -5.6);
         model(rollSign, (b, l) => { loop(l, 0, 0, 0, 1.25, 20, .24, '#fff2a8', 'plain', true, -.3, TAU - 1.1); for (const e of [-1, 1]) l.box(1.02 + e * .28, -.78, 0, .26, .72, .14, '#ff5aa0', 'plain', 0, 0, e * .7); });
+        chaser = group(root); angry(chaser, '#8ac8e8', '#ffd66a', .85);
         goalView = model(root, (b, l) => {                // a doily, a great pot pouring, and a cake waiting
           for (let i = 0; i < 40; i++) { const a = i / 40 * TAU; b.box(Math.sin(a) * 9, Y + .05, Math.cos(a) * 9, 1.6, .1, 1.1, '#ffffff', 'cloth', 0, a, 0); }
           pot(b, l, -12, Y, -9, 1.7, '#8ac8e8'); pot(b, l, 12, Y, -9, 1.5, '#c8a0e8');
           for (let n = 0; n < 3; n++) { const w = 9 - n * 2.4; b.box(0, Y + 1.3 + n * 2.4, -13, w, 2.2, w * .7, ['#f8c890', '#f4a0c0', '#c8a0e8'][n], 'sand'); b.box(0, Y + 2.5 + n * 2.4, -13, w + .4, .34, w * .7 + .4, '#fff8f0', 'snow'); for (let m = -2; m <= 2; m++) { b.box(m * w * .2, Y + 3 + n * 2.4, -13 + w * .34, .16, .7, .16, '#8ac8e8'); l.box(m * w * .2, Y + 3.55 + n * 2.4, -13 + w * .34, .2, .3, .2, '#ffb02e'); } }
         });
       },
+      setback() {
+        rewind([...CUP.CP].reverse().find(q => q <= Math.max(0, S[2] - 60)) ?? 0);
+        S[1]++;
+        return true;
+      },
       host(dt) {
-        const [lx] = lean(3.8, 3.8), helm = paddle() ? 9 : 6.6;
-        const bump = side => { S[4]++; S[5]++; S[12] = side; };
+        const [lx] = lean(3.8, 3.8), helm = paddle() ? 10.2 : 7.8;
+        const bump = side => { S[4]++; S[5]++; S[12] = side; S[15] = 2.2; };
+        if (S[15] > 0) S[15] = Math.max(0, S[15] - dt);
         const was = S[2], v = speed();
+        S[14] = Math.max(S[14] + pace() * .9 * dt, S[2] - 34);      // the teapot never tires
+        if (S[2] - S[14] < 4 && S[2] < END) { S[1]++; rewind(Math.max(0, S[2] - 45)); return; }      // caught: thrown back up the hill
         S[2] = Math.min(END, S[2] + v * dt);
         const d = S[2];
         S[3] += (lx * helm + (S[9] > 0 ? 0 : fling(d))) * dt;
@@ -1032,28 +1077,24 @@ export function createEventsA(ctx) {
         const q = lumps[S[6]];
         if (q && d >= q.D) { S[6]++; if (Math.abs(q.x - S[3]) < 3.4 && ++S[13] % 5 === 0) S[4] = Math.max(0, S[4] - 1); }   // sugar mends chips
         // tea rivers: enough goblins rolling in the window makes the saucer leap
-        const G = gapAt(), ahead = G - d, wide = paddle() || S[1] >= 2 ? 1.3 : 1;
+        const G = gapAt(), ahead = G - d, wide = paddle() || S[1] >= EASY ? 1.3 : 1;
         if (ahead < v * .65 * wide && ahead > -v * .25 && S[9] === 0) {
           const seats = alive().map(q => String(q.peer)).sort();    // one bit per goblin who has rolled
           for (const q of alive()) if (q.dodge) { const bit = 2 ** seats.indexOf(String(q.peer)); if (!(Math.floor(S[8] / bit) % 2)) S[8] += bit; }
           if (rolled() >= need()) { S[9] = .001; S[10]++; S[7]++; S[8] = 0; }
         }
         if (d > gapAt() + v * .25) { S[7]++; S[8] = 0; S[11]++; bump(0); }
-        if (S[4] >= 3 && S[1] >= 4) S[4] = 0;             // after four crashes the china stops breaking
-        if (S[4] >= 3) {
-          const c = [...CUP.CP].reverse().find(q => q <= d) ?? 0;
-          S[1]++; S[2] = c; S[3] = 0; S[4] = 0; S[8] = 0; S[9] = 0;
-          S[6] = lumps.findIndex(q => q.D > c + 4); if (S[6] < 0) S[6] = lumps.length;
-          S[7] = CUP.GAPS.filter(q => q <= c + 2).length;
-        }
-        if (S[2] >= END && !S[14]) {
-          if (S[10] >= 2) S[14] = .01;                     // nobody is carried home: at least two hops are yours
-          else { S[2] = S[3] = S[4] = S[6] = S[7] = S[8] = S[9] = 0; }
+        if (S[4] >= 3 && S[1] >= 9) S[4] = 0;             // after nine crashes the china stops breaking
+        if (S[4] >= 3) { S[1]++; rewind([...CUP.CP].reverse().find(q => q <= d) ?? 0); }
+        if (S[2] >= END && !S[16]) {
+          if (S[10] >= 2) S[16] = .01;                     // nobody is carried home: at least two hops are yours
+          else { S[2] = S[3] = S[4] = S[6] = S[7] = S[8] = S[9] = 0; S[14] = -30; }
         }
       },
       react(P) {
-        if (S[11] > P[11]) { ctx.floatText(0, 2.6, 0, 'SPLOSH! ROLL TOGETHER!', '#ffb870'); puff(0, 0, -2, ['#a8582a', '#e8a860', '#fff2d8'], 70, 8, 8, .26); }
-        if (S[5] > P[5]) { ctx.shake(.55); thud(); tone(1400, 500, .2, 'triangle', .1); puff(S[12] * 4.6, .4, -1, [WHITE, '#ffd8e8', '#e8b84a'], 34, 7, 5, .22); if (S[4] < 3 && S[11] === P[11]) ctx.floatText(S[12] * 3, 2.4, 0, S[4] === 2 ? 'ONE MORE CHIP!' : 'OVER THE EDGE!', RED); }
+        if (S[11] > P[11]) { hurtMe(14); ctx.floatText(0, 2.6, 0, 'SPLOSH! ROLL TOGETHER!', '#ffb870'); puff(0, 0, -2, ['#a8582a', '#e8a860', '#fff2d8'], 70, 8, 8, .26); }
+        if (S[5] > P[5] && S[11] === P[11]) { hurtMe(16); ctx.shake(.55); thud(); tone(1400, 500, .2, 'triangle', .1); puff(S[12] * 4.6, .4, -1, [WHITE, '#ffd8e8', '#e8b84a'], 34, 7, 5, .22); if (S[4] < 3 && S[11] === P[11]) ctx.floatText(S[12] * 3, 2.4, 0, S[4] === 2 ? 'ONE MORE CHIP!' : 'OVER THE EDGE!', RED); }
+        if (chaseGap(S, 14) < 13 && chaseGap(P, 14) >= 13) { ctx.callout('THE TEAPOT IS ON US!'); ctx.say('Nib', 'Stay on the cloth! Every slip lets it catch up!', RED); tone(160, 320, .5, 'sawtooth', .12); }
         if (S[10] > P[10]) { whoosh(); chime(784, .1); ctx.floatText(0, 3, 0, 'WHEEE!', GOLD); puff(0, -.6, 3, [WHITE, '#ffd8e8'], 30, 6, 2, .18); }
         if (P[2] - S[2] > END / 2 && S[1] === P[1]) ctx.callout('ROUND AGAIN! ROLL over 2 tea rivers');
         if (S[13] > P[13]) { beep(700 + (S[13] % 5) * 90); puff(0, .8, -2, [WHITE, '#fff2a8'], 10, 3, 3, .12); }
@@ -1069,6 +1110,10 @@ export function createEventsA(ctx) {
         F = C.frame(vd, vx);
         const G_ = { ...F, y: F.y + hop };                  // hopping drops the whole world a little
         track(G_);
+        const gap = chaseGap(S, 14), back = vd - (5.6 + gap * .36);
+        C.put(chaser, G_, back, vx * .4, Y, 120, 40);
+        chaser.visible = S[0] === 1 && S[2] < END && gap < 24;
+        chaser.position.y += Math.abs(Math.sin(t * 7)) * .5; chaser.rotation.z = Math.sin(t * 7) * .12;
         lumps.forEach((q, k) => { C.put(lumpViews[k], G_, q.D, q.x, Y, 90, 8); lumpViews[k].visible &&= k >= S[6]; lumpViews[k].rotation.y += t * 2; });
         CUP.GAPS.forEach((D, k) => C.put(gapViews[k], G_, D, 0, 0, 120, 24));
         C.put(goalView, G_, END + 1, 0, 0, 150, 40);
@@ -1081,11 +1126,16 @@ export function createEventsA(ctx) {
         dust += dt * go;
         if (dust > .09) { dust = 0; puff((Math.random() - .5) * 7, -1.2 - hop, 5.2, [WHITE, '#ffd8e8'], 2, 1.5, 1.5, .2, .5, 2); }
       },
-      hud() { const ahead = gapAt() - S[2], k = C.bend(S[2] + 5); return ahead < speed() * 2.2 && ahead > 0 ? `ROLL over the tea! (${rolled()}/${need()})` : `${Math.abs(k) > .012 ? (k > 0 ? 'Lean RIGHT >' : '< Lean LEFT') : 'Hold the middle'} - ${Math.round(S[2] / END * 100)}%${S[4] ? '  chips ' + S[4] + '/3' : ''}`; },
+      hud() { const ahead = gapAt() - S[2], k = C.bend(S[2] + 5); return ahead < speed() * 2.2 && ahead > 0 ? `ROLL over the tea! (${rolled()}/${need()})` : `${Math.abs(k) > .012 ? (k > 0 ? 'Lean RIGHT >' : '< Lean LEFT') : 'Hold the middle'} - ${Math.round(S[2] / END * 100)}%${S[4] ? '  chips ' + S[4] + '/3' : ''}${chaseGap(S, 14) < 20 ? '  TEAPOT ' + Math.round(chaseGap(S, 14)) + ' behind' : ''}`; },
       target() { const q = lumps.find(q => q.D > S[2] - 1); return q && q.D - S[2] < 45 ? C.spot(F, q.D, q.x) : { x: 0, y: 0, z: -12 }; },
       centre: () => ({ x: 0, y: 0, z: -7 }),
-      camera: () => view(0, 0, -3.2, 14.8, .84, .28)
+      camera: () => view(0, 0, -3.2 + chaseView(chaseGap(S, 14)) * .6, 14.8 + chaseView(chaseGap(S, 14)), .84, .28)
     });
+    function rewind(c) {
+      S[2] = c; S[3] = 0; S[4] = 0; S[8] = 0; S[9] = 0; S[15] = 0; S[14] = c - 28;
+      S[6] = lumps.findIndex(q => q.D > c + 4); if (S[6] < 0) S[6] = lumps.length;
+      S[7] = CUP.GAPS.filter(q => q <= c + 2).length;
+    }
     made.peek = { C, lumps, fling };
     return made;
   }
@@ -1727,14 +1777,17 @@ export function createEventsA(ctx) {
       for (const s of [-1, 1]) { const x = g + s * rr(6.6, 8); if (Math.abs(x) <= 14) things.push({ D: D + rr(-1.5, 1.5), type: 'salt', x, r: rr(1.3, 1.8), lane: g }); }
     }
     things.sort((a, b) => a.D - b.D);
-    const S = new Array(14).fill(0);
+    const S = new Array(16).fill(0);      // 13 the salt ogre behind us, 15 finale
+    let chaser;
+    S[13] = -28;
     const views = [];
     let snail, head_, stalks = [], rod, lettuce, ground, shell, goalView, raincloud, chevrons, vd = 0, vx = 0, vr = 0, chew = 0, F = C.frame(0, 0);
 
     const cloudOn = () => !!ctx.has?.('pocket_cloud');
-    const speed = () => (S[1] >= 2 ? 2.7 : 3.1) * (cloudOn() ? 1.2 : 1) * (lookout() ? 1.15 : 1);
+    const pace = () => S[1] >= EASY ? 4.2 : head() === 1 ? 4.7 : 5.2;
+    const speed = () => pace() * (cloudOn() ? 1.15 : 1) * (lookout() ? 1.15 : 1);
     // chops needed for a hedge: more goblins, more thorns; the same answer on every device
-    const toughness = () => (cloudOn() || S[1] >= 2 ? 1 : 1 + Math.min(3, head())) + (head() > 1 ? 1 : 0);
+    const toughness = () => (cloudOn() || S[1] >= EASY ? 1 : 1 + Math.min(3, head())) + (head() > 1 ? 1 : 0);
     const hedge = () => { const q = things[S[8]]; return q?.type === 'bramble' ? q : null; };
     const inReach = () => { const q = hedge(); return !!q && q.D - S[2] < 9.5 && S[9] < toughness(); };
 
@@ -1824,6 +1877,7 @@ export function createEventsA(ctx) {
         model(lettuce, (b, l) => { b.box(0, .7, 0, .05, 1.5, .05, '#f4ecd8', 'cloth'); b.box(0, -.4, 0, 1.3, 1.2, 1.3, '#a8e060', 'leaf'); b.box(0, -.4, 0, 1.1, 1.4, 1.1, '#c0ec78', 'leaf', 0, .785, 0); for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; b.box(Math.sin(a) * .8, -.6, Math.cos(a) * .8, .9, 1, .2, '#7ac844', 'leaf', -.4, a, 0); } l.box(0, .4, 0, .3, .16, .3, '#f0ffc8'); });
         raincloud = model(root, (b, l) => { cloud(l, -6.5, 4.6, -7, 1.6, 2, ['#8aa8e0', '#c0d4f8', '#eef4ff']); for (let i = 0; i < 12; i++) l.box(-8 + noise(i, 2) * 3.4, 2.6 - noise(i, 3) * 3, -8 + noise(i, 4) * 2.4, .07, .5, .07, '#8ad8ff'); });
         ground = C.ribbon(root, 12, 15, 45, slice);
+        chaser = group(root); angry(chaser, '#f4f8ff', '#8a9ab0', 2.3);
         model(snail, (b, l) => {                           // the ramp up to the look-out on the tip of the shell
           const tilt = Math.atan2(1.8, 4);
           for (let k = 0; k < 8; k++) b.box(0, -.12 + (k + .5) * 1.8 / 8, 4.1 + (k + .5) * .5, 3, .18, .52, k % 2 ? '#c89454' : '#b8844a', 'wood', -tilt);
@@ -1839,6 +1893,10 @@ export function createEventsA(ctx) {
           for (let i = 0; i < 19; i++) { const x = -13.5 + i * 1.5; b.box(x, G + 11.4 - Math.sin(i / 18 * Math.PI) * 1.4, -2, .9, 1.1, .12, ['#e85a5a', '#ffd23a', '#5ab8e8'][i % 3], 'cloth', 0, 0, .785); }
         });
       },
+      setback() {
+        S[1]++; rewind([...SNAIL.CP].reverse().find(v_ => v_ <= Math.max(0, S[2] - 45)) ?? 0);
+        return true;
+      },
       host(dt, hits) {
         const n = head(), [bx, bz] = SNAIL.BASE;
         for (const h of hits) {
@@ -1847,28 +1905,27 @@ export function createEventsA(ctx) {
         }
         if (n > 1) { if (near(bx, bz, 2.4).length) S[5] = 0; else if ((S[5] += dt) > 3.5) S[4] = 0; }
         const q = things[S[8]], was = S[2];
-        S[3] = clamp(S[3] + S[4] * 2.7 * dt, -SNAIL.HALF, SNAIL.HALF);
+        S[3] = clamp(S[3] + S[4] * 4.5 * dt, -SNAIL.HALF, SNAIL.HALF);
         let v = speed();
         const hp = toughness(), stuck = q?.type === 'bramble' && S[9] < hp && S[2] >= q.D - 3;
         if (stuck) v = 0;                                // it waits until somebody chops
         S[2] = Math.min(END, S[2] + v * dt);
+        S[13] = Math.max(S[13] + pace() * .68 * dt, S[2] - 34);      // it walks while we sit at a hedge
+        if (S[2] - S[13] < 4 && S[2] < END) { S[1]++; rewind(Math.max(0, S[2] - 35)); return; }
         if (SNAIL.CP.some(c => c > 0 && was < c && S[2] >= c)) S[6] = 0;
         if (q) {
-          if (q.type === 'salt' && S[2] >= q.D - 6) { S[8]++; if (Math.abs(q.x - S[3]) < (S[1] >= 2 ? q.r * .5 : q.r) + 3) { S[6]++; S[7]++; } }
+          if (q.type === 'salt' && S[2] >= q.D - 6) { S[8]++; if (Math.abs(q.x - S[3]) < (S[1] >= EASY ? q.r * .5 : q.r) + 3) { S[6]++; S[7]++; S[13] += 4; } }
           else if (q.type === 'bramble' && S[2] >= q.D - 2.9 && S[9] >= hp) { S[8]++; S[9] = 0; S[12] = 0; }
         }
-        if (S[6] >= 3 && S[1] >= 4) S[6] = 0;             // a snail past caring about salt
-        if (S[6] >= 3) {
-          const c = [...SNAIL.CP].reverse().find(v_ => v_ <= S[2]) ?? 0;
-          S[1]++; S[2] = c; S[3] = 0; S[4] = 0; S[6] = 0; S[9] = 0; S[12] = 0;
-          S[8] = things.findIndex(t => t.D > c + 8);
-        }
-        if (S[2] >= END && !S[13]) S[13] = .01;
+        if (S[6] >= 3 && S[1] >= 9) S[6] = 0;             // a snail past caring about salt
+        if (S[6] >= 3) { S[1]++; rewind([...SNAIL.CP].reverse().find(v_ => v_ <= S[2]) ?? 0); }
+        if (S[2] >= END && !S[15]) S[15] = .01;
       },
       react(P) {
         if (S[11] > P[11]) { beep(S[4] > 0 ? 700 : 520); tone(200, 340, .2, 'sine', .1); ctx.floatText(0, 2.8, SNAIL.BASE[1], S[4] > 0 ? 'RIGHT >' : S[4] < 0 ? '< LEFT' : 'AHEAD', '#c8f08a'); puff(vr * 3, 2.4, -9.6, ['#a8e060', '#f0ffc8'], 12, 3, 2, .2); }
         if (S[10] > P[10]) { tone(500, 160, .14, 'sawtooth', .13); ctx.shake(.2); puff(0, 0, -9, ['#6a3a5a', '#3a8a44', '#f4e8d0'], 26, 6, 4, .22); const q = things[S[8]]; if (q && S[9] >= toughness()) { chime(523); ctx.floatText(0, 3.4, -7, 'CHOPPED!', GOLD); puff(0, 1, -8, ['#ff3a6a', '#6a3a5a', '#3a8a44'], 60, 9, 6, .3); } }
-        if (S[7] > P[7]) { ctx.shake(.6); thud(); tone(300, 90, .6, 'triangle', .12); puff(0, -2, -5, [WHITE, '#d8f4d0'], 40, 7, 4, .26); if (S[1] === P[1]) ctx.floatText(0, 3, -2, P[12] > 3 ? 'OUCH, THORNS!' : 'SALT! EEK!', RED); }
+        if (chaseGap(S, 13) < 13 && chaseGap(P, 13) >= 13) { ctx.callout('THE OGRE IS HERE!'); ctx.say('Nib', 'He is right behind! Chop fast and keep her on course!', RED); tone(160, 320, .5, 'sawtooth', .12); }
+        if (S[7] > P[7]) { hurtMe(14); ctx.shake(.6); thud(); tone(300, 90, .6, 'triangle', .12); puff(0, -2, -5, [WHITE, '#d8f4d0'], 40, 7, 4, .26); if (S[1] === P[1]) ctx.floatText(0, 3, -2, P[12] > 3 ? 'OUCH, THORNS!' : 'SALT! EEK!', RED); }
         const q = things[S[8]];
         if (q?.type === 'bramble' && q.D - P[2] > 16 && q.D - S[2] <= 16) { ctx.callout('BRAMBLES AHEAD!'); beep(880); ctx.say('Nib', 'Get to the front and chop!', GOLD); }
       },
@@ -1879,6 +1936,10 @@ export function createEventsA(ctx) {
         vx = Math.abs(S[3] - vx) > 6 ? S[3] : damp(vx, S[3], 8, dt); vr = damp(vr, S[4], 6, dt);
         F = C.frame(vd, vx);
         ground(F);
+        const gap = chaseGap(S, 13);
+        C.put(chaser, F, vd - (8 + gap * .42), vx * .5, G, 120, 40);
+        chaser.visible = S[0] === 1 && S[2] < END && gap < 26;
+        chaser.position.y += Math.abs(Math.sin(t * 5)) * .9; chaser.rotation.z = Math.sin(t * 5) * .08;
         things.forEach((o, i) => {
           const v = o.type === 'salt' ? views[i] : views[i].g;
           C.put(v, F, o.D + (o.type === 'salt' ? 6.5 : 6.1), o.x ?? vx, o.type === 'salt' ? G : -3.4, 115, 14);
@@ -1899,7 +1960,7 @@ export function createEventsA(ctx) {
         raincloud.visible = cloudOn();
         chevrons.visible = S[0] < 2;
       },
-      hud() { const q = hedge(); return inReach() ? `Chop the brambles! (${toughness() - S[9]} left)` : `Rod: ${S[4] > 0 ? 'right >' : S[4] < 0 ? '< left' : 'ahead'} - ${Math.round(S[2] / END * 100)}%${S[6] ? '  sulk ' + S[6] + '/3' : ''}`; },
+      hud() { const q = hedge(); return inReach() ? `Chop the brambles! (${toughness() - S[9]} left)` : `Rod: ${S[4] > 0 ? 'right >' : S[4] < 0 ? '< left' : 'ahead'} - ${Math.round(S[2] / END * 100)}%${S[6] ? '  sulk ' + S[6] + '/3' : ''}${chaseGap(S, 13) < 20 ? '  OGRE ' + Math.round(chaseGap(S, 13)) + ' behind' : ''}`; },
       target() {
         const q = things[S[8]];
         if (!q) return { x: 0, y: 1, z: -12 };
@@ -1907,8 +1968,13 @@ export function createEventsA(ctx) {
         return C.spot(F, q.D + 6, q.lane, G + 1);
       },
       centre: () => ({ x: 0, y: 0, z: -9 }),
-      camera: () => S[13] > 0 ? view(0, 0, -7, 22, .48, 0) : view(0, -.5 + (ctx.me?.y ?? 0) * .4, -3, 17, .76, .28)
+      camera: () => S[15] > 0 ? view(0, 0, -7, 22, .48, 0) : view(0, -.5 + (ctx.me?.y ?? 0) * .4, -3 + chaseView(chaseGap(S, 13)) * .7, 17 + chaseView(chaseGap(S, 13)), .76, .28)
     });
+    function rewind(c) {
+      S[2] = c; S[3] = 0; S[4] = 0; S[6] = 0; S[9] = 0; S[12] = 0; S[13] = c - 26;
+      S[8] = things.findIndex(t => t.D > c + 8);
+      if (S[8] < 0) S[8] = things.length;
+    }
     made.peek = { things };
     return made;
   }
@@ -1970,13 +2036,37 @@ export function createEventsA(ctx) {
     const G = MARB.G, N = MARB.HOOPS;
     const hoops = HOOPS.map(([x, z]) => ({ x, z, y: floorAt(x, z, x < -20 && z > 0 ? 0 : 99).y }));
     const drains = DRAINS.map(([x, z]) => ({ x, z })), bumps = BUMPS.map(([x, z, kind, seg]) => ({ x, z, kind, seg }));
-    // S: 2 x, 3 z, 4 vx, 5 vz, 6 hoops passed, 7 boings, 8 time on this hoop, 9 corner of the way, 10 finale
-    const S = new Array(11).fill(0);
+    // S: 2 x, 3 z, 4 vx, 5 vz, 6 hoops passed, 7 boings, 8 time on this hoop, 9 corner of the way, 10 the cat, 12 finale
+    const S = new Array(13).fill(0);
+    // the way round as one line, so the cat can walk it: how far along each hoop is, and any distance back to a spot
+    const way = [hoops[0]], hoopAt = [0];
+    let long = 0, chaser;
+    const stretch = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
+    for (let k = 1; k <= N; k++) {
+      for (const [x, z] of VIAS[k]) { long += stretch(way.at(-1), { x, z }); way.push({ x, z, y: floorAt(x, z, hoops[k - 1].y)?.y ?? hoops[k - 1].y }); }
+      long += stretch(way.at(-1), hoops[k]); way.push(hoops[k]); hoopAt.push(long);
+    }
+    function onWay(d) {
+      let left = Math.max(0, d);
+      for (let i = 0; i + 1 < way.length; i++) { const a = way[i], b = way[i + 1], len = stretch(a, b); if (left <= len) { const u = left / len; return { x: lerp(a.x, b.x, u), z: lerp(a.z, b.z, u), y: lerp(a.y, b.y, u), h: Math.atan2(b.x - a.x, b.z - a.z) }; } left -= len; }
+      return { ...way.at(-1), h: 0 };
+    }
+    // how far round the marble has come
+    function along() {
+      const k = S[6], leg = k < N ? hoopAt[k + 1] - hoopAt[k] : 0;
+      let at = { x: S[2], z: S[3] }, rest = 0;
+      for (const [x, z] of (VIAS[k + 1] ?? []).slice(S[9])) { rest += stretch(at, { x, z }); at = { x, z }; }
+      if (k < N) rest += stretch(at, hoops[k + 1]);
+      return hoopAt[k] + clamp(leg - rest, 0, leg);
+    }
+    const catGap = () => clamp(along() - S[10], 0, 99);
+    function toHoop(k) { const h = hoops[k]; S[6] = k; S[2] = h.x; S[3] = h.z; S[4] = S[5] = 0; S[8] = 0; S[9] = 0; high = h.y; }
+    S[10] = -34;
     const hoopViews = [], drainViews = [], bumpViews = [], dots = [];
     let marble, saddle, pointer, goalView, world, vx = 0, vz = 0, vh = 0, high = 0, spinX = null;
 
     const loaded = () => !!ctx.has?.('loaded_die');
-    const tol = () => (loaded() ? 6 : 4.4) + (S[1] >= 2 ? 1.4 : 0) + clamp((S[8] - 40) * .1, 0, 5);
+    const tol = () => (loaded() ? 6 : 4.4) + (S[1] >= EASY ? 1.4 : 0) + clamp((S[8] - 60) * .06, 0, 3);
     const next = () => hoops[Math.min(N, S[6] + 1)];
     const waypoint = () => { const v = VIAS[Math.min(N, S[6] + 1)]?.[S[9]]; return v ? { x: v[0], z: v[1] } : next(); };
     // may the marble's middle be at (x, z), coming from height y? Walled floors hold it a little back from their edges.
@@ -2055,6 +2145,7 @@ export function createEventsA(ctx) {
         model(world, playroom);
         marble = group(root, 0, -MARB.R - .3, 0);
         model(marble, (b, l) => sphere(b, l, MARB.R));
+        chaser = group(world); angry(chaser, '#e8943a', '#fff2d8', 1.7);
         saddle = group(root);
         deckModel(saddle, (b, l) => {                     // a level little deck riding on brass rollers
           roundDeck(b, 3.55, 0, .26, ['#d8a864', '#c89454'], 'wood', .71);
@@ -2090,15 +2181,19 @@ export function createEventsA(ctx) {
         });
         goalView.position.set(-57, 0, 24); goalView.scale.setScalar(.8);
       },
+      setback() {
+        S[1]++; toHoop(Math.max(0, S[6] - 2)); S[10] = hoopAt[S[6]] - 30;
+        return true;
+      },
       host(dt) {
         const [lx, lz] = lean(2.5, 2.5);
         const here = floorAt(S[2], S[3], high) ?? floorAt(0, 0, 0);
         high = here.y;
         // lean pushes, ramps pull downhill
         const gx = here.q.axis === 'x' ? (here.q.y1 - here.q.y0) / (here.q.x1 - here.q.x0) : 0, gz = here.q.axis === 'z' ? (here.q.y1 - here.q.y0) / (here.q.z1 - here.q.z0) : 0;
-        S[4] += (lx * 10 - gx * 8) * dt; S[5] += (lz * 10 - gz * 8) * dt;
+        S[4] += (lx * 15 - gx * 9) * dt; S[5] += (lz * 15 - gz * 9) * dt;
         const drag = Math.exp(-1.15 * dt); S[4] *= drag; S[5] *= drag;
-        const v = Math.hypot(S[4], S[5]), top = S[1] >= 2 ? 6 : 7;
+        const v = Math.hypot(S[4], S[5]), top = S[1] >= EASY ? 8.6 : 10.4;
         if (v > top) { S[4] *= top / v; S[5] *= top / v; }
         for (const q of bumps) {
           const dx = S[2] - q.x, dz = S[3] - q.z, d = Math.hypot(dx, dz), min = 5.2;
@@ -2111,18 +2206,23 @@ export function createEventsA(ctx) {
         else if (fits(nx, S[3], high)) { S[2] = nx; S[5] *= -.4; }
         else if (fits(S[2], nz, high)) { S[3] = nz; S[4] *= -.4; }
         else { S[4] *= -.4; S[5] *= -.4; }
-        if (drains.some((q, i) => Math.hypot(S[2] - q.x, S[3] - q.z) < (S[1] >= 2 ? 2.4 : 3.1) && Math.abs(high - drainViews[i].position.y) < 1)) fell = true;
-        if (fell) { const h = hoops[S[6]]; S[1]++; S[2] = h.x; S[3] = h.z; S[4] = S[5] = 0; S[9] = 0; high = h.y; }
+        if (drains.some((q, i) => Math.hypot(S[2] - q.x, S[3] - q.z) < (S[1] >= EASY ? 2.4 : 3.1) && Math.abs(high - drainViews[i].position.y) < 1)) fell = true;
+        if (fell) { S[1]++; toHoop(Math.max(0, S[6] - 1)); S[10] = Math.min(S[10] + 8, hoopAt[S[6]] - 16); }      // a fall costs a hoop, and the cat closes in
+        // the cat pads round the same way, faster if the team dawdles
+        S[10] = Math.max(S[10] + (S[1] >= EASY ? 3 : head() === 1 ? 3.5 : 4.1) * dt, along() - 46);
+        if (catGap() < 5 && !S[12]) { S[1]++; toHoop(Math.max(0, S[6] - 1)); S[10] = hoopAt[S[6]] - 26; }
         const w = waypoint(), h = next();
         S[8] += dt;
         if (w !== h && Math.hypot(S[2] - w.x, S[3] - w.z) < 5) S[9]++;
         if (Math.hypot(S[2] - h.x, S[3] - h.z) < tol() && Math.abs(high - h.y) < 2.5 && S[6] < N) { S[6]++; S[8] = 0; S[9] = 0; }
-        if (S[6] >= N && !S[10]) S[10] = .01;
+        if (S[6] >= N && !S[12]) S[12] = .01;
       },
       react(P) {
         if (S[6] > P[6]) { chime(440 * Math.pow(1.07, S[6]), .11); ctx.floatText(0, 3.2, 0, S[6] + ' OF ' + N, GOLD); puff(0, 1, -3, [GOLD, '#fff2a8', '#8ae8ff', '#ff8ab8'], 50, 9, 6, .22, 1.1, 6); }
         if (S[8] > 40 && P[8] <= 40) ctx.toast('That hoop seems to be getting bigger...');
         if (S[6] === 4 && P[6] === 3) { ctx.callout('THE RULER: NO EDGES!'); beep(440); }
+        const near = hoopAt[S[6]] - S[10], was = hoopAt[P[6]] - P[10];
+        if (near < 14 && was >= 14 && S[1] === P[1]) { ctx.callout('THE CAT IS COMING!'); ctx.say('Nib', 'Do not dawdle! If the cat reaches us we lose a hoop!', RED); tone(700, 420, .5, 'sawtooth', .12); }
         if (S[7] > P[7]) { tone(220, 660, .18, 'square', .12); ctx.shake(.35); puff(0, -3, 0, ['#ffd23a', WHITE], 20, 7, 3, .22); ctx.floatText(0, 2.8, 0, 'BOING!', '#ffd6a0'); }
         if (S[1] > P[1]) { tone(600, 80, .8, 'sine', .14); puff(0, -9, 0, ['#8ae8ff', '#1a1020'], 40, 6, 6, .3); }
       },
@@ -2136,6 +2236,9 @@ export function createEventsA(ctx) {
         const dx = snap ? 0 : vx - ox, dz = snap ? 0 : vz - oz, d = Math.hypot(dx, dz);
         if (d > 1e-4) { spinX ??= new THREE.Vector3(); spinX.set(dz / d, 0, -dx / d); marble.rotateOnWorldAxis(spinX, d / MARB.R); }
         world.position.set(-vx, G - vh, -vz);
+        const cat = onWay(S[10]);
+        chaser.visible = S[0] === 1 && !S[12];
+        chaser.position.set(cat.x, cat.y + Math.abs(Math.sin(t * 8)) * .7, cat.z); chaser.rotation.y = cat.h + Math.PI; chaser.rotation.z = Math.sin(t * 4) * .06;
         hoopViews.forEach((h, i) => {
           const k = i + 1;
           h.g.visible = k >= S[6] - 1 && k <= S[6] + 3;
@@ -2144,17 +2247,17 @@ export function createEventsA(ctx) {
         });
         bumps.forEach((q, i) => { if (q.kind === 'top') bumpViews[i].rotation.y = t * 3; });
         const w = waypoint(), ax = w.x - vx, az = w.z - vz, ad = Math.hypot(ax, az);
-        pointer.visible = S[0] < 2 && S[10] === 0; pointer.rotation.y = Math.atan2(ax, az);
+        pointer.visible = S[0] < 2 && S[12] === 0; pointer.rotation.y = Math.atan2(ax, az);
         dots.forEach((g, i) => {
           const u = (i + (t * 1.6) % 1) * 2.6 + 6.5;
           g.visible = loaded() && u < ad; if (g.visible) { const x = vx + ax / ad * u, z = vz + az / ad * u; g.position.set(x, floorAt(x, z, vh)?.y ?? vh, z); }
         });
         saddle.rotation.set(vz === oz ? 0 : clamp(S[5] * .003, -.02, .02), 0, clamp(-S[4] * .003, -.02, .02));
       },
-      hud() { return `Hoop ${Math.min(N, S[6] + 1)} of ${N} - lean to roll`; },
+      hud() { return `Hoop ${Math.min(N, S[6] + 1)} of ${N} - lean to roll${catGap() < 22 ? '  CAT ' + Math.round(catGap()) + ' behind' : ''}`; },
       target() { const w = waypoint(); return { x: w.x - S[2], y: G + 4 + (floorAt(w.x, w.z, high)?.y ?? high) - high, z: w.z - S[3] }; },
       centre: () => ({ x: 0, y: 1, z: -5 }),
-      camera: () => S[10] > 0 ? view(0, -4, -6, 30, .52, 0) : view(0, -2.4, -3.4, 19.5, .8, .2)
+      camera: () => S[12] > 0 ? view(0, -4, -6, 30, .52, 0) : view(0, -2.4, -3.4, 19.5, .8, .2)
     });
     made.peek = { ROOM, HOOPS, waypoint, floorAt };
     return made;

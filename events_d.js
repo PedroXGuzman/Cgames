@@ -18,6 +18,7 @@ export function createEventsD(ctx) {
   const confetti = (x, y, z, n = 40) => emit(x, y, z, ['#ffd23d', '#ff5a8a', '#4ad8ff', '#8aff8a', '#ffffff'], { n, speed: 6, up: 7, g: 6, life: 1.6, size: .15 });
   const living = party => party.filter(p => p.alive !== false);
   const me = () => ctx.party()[0];
+  const sting = (dmg, dx = 0, dz = 0, knock = 0) => { if (!(ctx.me?.dead > 0)) ctx.strike?.(dmg, dx, dz, knock); };
 
   /* ---------- models ---------- */
   // a group of kit blocks: b lit, l glowing
@@ -76,8 +77,8 @@ export function createEventsD(ctx) {
         if (S[0] === 1 && !warned && prev[0] === 0) { warned = true; ctx.callout?.('GO!'); note(880, .25, 0, 'square', .09); }
         if (S[2] > prev[2]) {                               // a failed try: a little sting, never worse than that
           ctx.callout?.(m.failText ?? 'TRY AGAIN!'); oops(); ctx.shake?.(.3);
-          if (ctx.me && ctx.me.dead <= 0 && ctx.me.hp > 15) ctx.strike?.(6, 0, 0, 0);
-          if (prev[2] < 2 && S[2] >= 2) { ctx.toast?.(m.easier); ctx.banner?.('GOING EASIER', m.easier, '#8affea'); }
+          if (ctx.me && !(ctx.me.dead > 0)) ctx.strike?.(22, 0, 0, 0);
+          if (prev[2] < 5 && S[2] >= 5) { ctx.toast?.(m.easier); ctx.banner?.('GOING EASIER', m.easier, '#8affea'); }
         }
         const done = S[0] === 2 && prev[0] !== 2;
         if (done) { ctx.callout?.(m.winText); ctx.flash?.('#fff2a8'); ctx.shake?.(.5); fanfare(); }
@@ -87,6 +88,8 @@ export function createEventsD(ctx) {
       state: () => S.map(v => Number.isInteger(v) ? v : Math.round(v * 1000) / 1000),
       apply(a) { if (Array.isArray(a)) for (let i = 0; i < S.length; i++) if (Number.isFinite(a[i])) S[i] = a[i]; },
       done: () => S[0] === 2 && ctx.time() >= S[3] + 2.6,
+      setback: m.setback ? () => S[0] === 1 && m.setback(ctx.time()) !== false : undefined,      // the team loses ground
+      peek: m.peek,
       hud: () => S[0] === 0 ? m.short : S[0] === 2 ? m.winText : m.hud(ctx.time(), ctx.party()),
       target: () => S[0] === 1 ? m.target?.(ctx.time(), ctx.party()) ?? null : null,
       camera: () => m.camera?.(ctx.time(), ctx.party()) ?? null,
@@ -205,8 +208,8 @@ export function createEventsD(ctx) {
     const S = new Array(21).fill(0); S[10] = 3; S[14] = 0; S[15] = -6;
     const boots = has('galoshes'), rnd = Array.from({ length: 96 }, () => R()), extra = new THREE.Group();
     let k = 0; const next = () => rnd[(S[19] * 7 + S[4] * 11 + S[5] * 13 + k++) % 96];
-    const solo = () => ctx.party().length < 2, hard = () => solo() || S[2] >= 2;
-    const reachR = () => (boots ? 2.9 : 2.2) + (S[2] >= 2 ? .5 : 0);
+    const solo = () => ctx.party().length < 2, hard = () => solo() || S[2] >= 5;
+    const reachR = () => (boots ? 2.7 : 2) + (S[2] >= 5 ? .5 : 0);
 
     // the ogre
     const ogre = new THREE.Group(), legs = [], arms = [];
@@ -277,14 +280,14 @@ export function createEventsD(ctx) {
       const e = S[16] ? Math.min(1, u * 1.3) : 1;
       return [lerp(S[14], 0, e * .8), lerp(S[15], -6, e * .8), e];
     }
-    const ogreSpeed = () => (hard() ? 1.75 : 2.3) * Math.max(.6, 1 - S[18] * .08);
+    const ogreSpeed = () => (hard() ? 2.7 : 3.5) * Math.max(.6, 1 - S[18] * .08);
     const reaches = () => dist(S[14], S[15], S[11], S[12]) <= (hard() ? 1.3 : 1.7) + ogreSpeed() * (S[7] - .35);
     // every third ball drops onto a ledge: climb up and spike it
     const spot = () => S[19] % 6 >= 4 ? [next() < .5 ? -10.2 : 10.2, 3 + next() * 4] : [(next() - .5) * 9, 2.6 + next() * 5];
     function serve(t) {
       const [x, z] = spot(), ox = S[14], oz = S[15];
       S[18] = 0;
-      launch(t + 1.3, ox, oz + 1.2, 3.6, x, z, 0, (solo() ? 2.9 : 2.6) + (ledgeY(x, z) ? .7 : 0), 0);
+      launch(t + 1.1, ox, oz + 1.2, 3.6, x, z, 0, (solo() ? 2.2 : 1.95) + (ledgeY(x, z) ? .6 : 0), 0);
     }
     function point(t, mine) {
       S[mine ? 4 : 5]++; S[16] = 0; S[20] = t + 1.8;
@@ -297,19 +300,20 @@ export function createEventsD(ctx) {
       winText: 'THE MUDGE CUP IS YOURS!', failText: 'MUDGE TAKES THE SET!', easier: 'Mudge ties one arm behind his back',
       itemLine: boots ? 'Your galoshes splash: much bigger landing rings!' : null,
       begin(t) { serve(t); },
+      setback(t) { S[4] = Math.max(0, S[4] - 2); S[16] = 0; S[20] = t + 2.4; m.fail(); },
       host(dt, t, party, swings) {
         if (!S[16]) { if (t >= S[20]) serve(t); return; }
         const land = S[6] + S[7];
         if (S[13] === 0) {
-          const hit = swings.find(s => t >= land - .6 && t <= land + .4 && dist(s.x, s.z, S[11], S[12]) <= reachR());
+          const hit = swings.find(s => t >= land - .48 && t <= land + .32 && dist(s.x, s.z, S[11], S[12]) <= reachR());
           if (hit) {
             const power = Math.abs(t - land) < .2 || ledgeY(hit.x, hit.z) > 1 ? 1 : 0, [ox, oz] = ogreAt(t);
             const x = clamp(S[11] + (S[11] - hit.x) * 3.6 + (next() - .5) * 2.2, -6, 6), z = clamp(-5.4 - (hit.z - S[12]) * 2.6 + (next() - .5) * 3, -9.4, -2);
             S[14] = ox; S[15] = oz; S[18]++; S[19]++;
-            launch(t, S[11], S[12], 1.3 + ledgeY(S[11], S[12]), x, z, 1, power ? 1.7 : 2.4, power);
-          } else if (t > land + .42) point(t, false);
+            launch(t, S[11], S[12], 1.3 + ledgeY(S[11], S[12]), x, z, 1, power ? 1.3 : 1.85, power);
+          } else if (t > land + .34) point(t, false);
         } else if (t >= land) {
-          if (reaches()) { const [x, z] = spot(); S[14] = S[11]; S[15] = S[12]; S[19]++; launch(t, S[11], S[12], 2.4, x, z, 0, Math.max(hard() ? 2.5 : 2.1, (solo() ? 2.8 : 2.5) - S[18] * .12) + (ledgeY(x, z) ? .9 : 0), 0); }
+          if (reaches()) { const [x, z] = spot(); S[14] = S[11]; S[15] = S[12]; S[19]++; launch(t, S[11], S[12], 2.4, x, z, 0, Math.max(hard() ? 1.75 : 1.5, (solo() ? 2.15 : 1.9) - S[18] * .1) + (ledgeY(x, z) ? .65 : 0), 0); }
           else { S[14] = lerp(S[14], S[11], .7); S[15] = lerp(S[15], S[12], .7); point(t, true); }
         }
       },
@@ -368,6 +372,11 @@ export function createEventsD(ctx) {
           else { swing = .8; note(440, .12); }
         }
         if (S[4] > prev[4]) { sad = 1; confetti(S[11], 1, S[12], 26); note(784, .2); note(1047, .3, .12); ctx.floatText?.(S[11], 2.4, S[12], 'POINT!', '#5affa0'); ctx.say?.('Mudge', ['Sun was in Mudge eyes!', 'That ball cheated!', 'Mudge was not ready!'][S[4] % 3], '#8fae5a'); }
+        if (S[5] > prev[5] && S[13] === 0) {                 // a dropped ball bursts: stand too near and it flings you
+          const q = party[0], d = dist(q.x, q.z, S[11], S[12]);
+          ctx.ring?.(S[11], .1, S[12], '#ff6a5a', 3.4, .4);
+          if (d < 3.4) sting(18, (q.x - S[11]) / (d || 1), (q.z - S[12]) / (d || 1), 16);
+        }
         if (S[5] > prev[5]) { cheer = 1; emit(S[11], .3, S[12], ['#9ff0c0', '#ffffff'], { n: 24, speed: 4, up: 4 }); tone(200, 80, .35, 'sawtooth', .1); ctx.floatText?.(S[11], 1.6, S[12], 'DROPPED!', '#ff6a5a'); }
         if (won) { sad = 1.4; for (let i = 0; i < 5; i++) confetti(-6 + i * 3, 3, -2 + (i % 2) * 4, 30); ctx.say?.('Mudge', 'Fine. Keep the ball. Mudge has a bigger one at home.', '#8fae5a'); }
         if (S[0] === 2) { cheer = 0; sad = 1; }
@@ -458,8 +467,8 @@ export function createEventsD(ctx) {
     const S = new Array(22).fill(0);
     const paddle = has('great_paddle'), rnd = Array.from({ length: 64 }, () => R()), extra = new THREE.Group();
     const stoneOf = n => n % 2 ? n >> 1 : 3 + (n >> 1);
-    const houseR = () => S[2] >= 2 ? 5.4 : 4.4;
-    const meter = t => .5 - .5 * Math.cos(TAU * (t - S[9]) / 3);
+    const houseR = () => S[2] >= 5 ? 5.4 : 4.1;
+    const meter = t => .5 - .5 * Math.cos(TAU * (t - S[9]) / 2.3);
     const speed = p => 2.2 + 2.4 * p;
     const aimDir = (g) => { const dx = clamp((0 - g.x) * .17, -.3, .3), L = Math.hypot(dx, 1); return [dx / L, -1 / L]; };
     const aimer = party => living(party).filter(p => dist(p.x, p.z, 0, HACK) <= 2.6).sort((a, b) => dist(a.x, a.z, 0, HACK) - dist(b.x, b.z, 0, HACK))[0];
@@ -521,6 +530,7 @@ export function createEventsD(ctx) {
       winText: 'THE TROLL TAKES HIS CAP OFF!', failText: 'THE TROLL WINS THAT ONE', easier: 'Bigger rings, wobbly Grunkle: 1 point wins it',
       itemLine: paddle ? 'The Great Paddle sweeps from much farther and curves harder!' : null,
       begin(t) { S[7] = 0; newThrow(t); },
+      setback() { S[4] = Math.max(0, S[4] - 1); S[5] = 0; m.fail(); },
       host(dt, t, party, swings) {
         const idx = S[10], age = t - S[9];
         if (S[8] === 0) {
@@ -529,10 +539,10 @@ export function createEventsD(ctx) {
             if (hit) { thrown = true; bonks++; const [dx, dz] = aimDir(hit); shoot(t, dx, dz, speed(meter(t))); }
             else if (age > 22) shoot(t, 0, -1, speed(.12));              // nobody bonked: a timid shove
           } else if (age > 1.1) {                           // Grunkle's kick
-            const n = (S[6] * 6 + S[7]) * 3, wob = (S[2] >= 2 ? 4.6 : living(party).length > 1 ? 2.9 : 3.3) + Math.min(2, S[6] * .4);   // he tires
+            const n = (S[6] * 6 + S[7]) * 3, wob = (S[2] >= 5 ? 4.6 : living(party).length > 1 ? 1.8 : 2.3) + Math.min(1.4, S[6] * .25);   // he tires, slowly
             let tx = (rnd[n % 64] - .5) * wob * 1.5, tz = HOUSE + (rnd[(n + 1) % 64] - .5) * wob * 2;
             const t0 = stonesIn().find(([i, x, z]) => i < 3 && dist(x, z, 0, HOUSE) < 3);
-            const push = t0 && S[2] < 2 && rnd[(n + 2) % 64] < .4;
+            const push = t0 && S[2] < 5 && rnd[(n + 2) % 64] < .65;
             if (push) { tx = t0[1]; tz = t0[2]; }
             const dx = tx, dz = tz - HACK, d = Math.hypot(dx, dz);
             shoot(t, dx / d, dz / d, speedFor(tz) + (push ? .7 : 0));
@@ -577,7 +587,7 @@ export function createEventsD(ctx) {
           if (r.pts > 0) S[4] += r.pts; else S[5] -= r.pts;
         } else if (age > 2) {
           // first to 2 (1 once eased); then whoever leads after two ends, a tie after three; after four he yawns and concedes
-          if (thrown && bonks >= 2 && S[4] >= 1 && (S[4] >= (S[2] >= 2 ? 1 : 2) || (S[6] >= 1 && S[4] > S[5]) || (S[6] >= 2 && S[4] >= S[5]) || S[6] >= 3)) return m.win();
+          if (thrown && bonks >= 2 && S[4] >= 1 && (S[4] >= (S[2] >= 5 ? 1 : 2) || (S[6] >= 2 && S[4] > S[5]) || S[6] >= 7)) return m.win();
           if (S[5] >= 3) { m.fail(); S[4] = S[5] = 0; }
           for (let i = 0; i < 6; i++) S[13 + i] = 0;
           S[6]++; S[7] = 0; thrown = false; newThrow(t);
@@ -705,11 +715,11 @@ export function createEventsD(ctx) {
     // [9] beats judged [10] last change [11] stake notch
     const S = new Array(12).fill(0); S[11] = -8;
     const conch = has('otter_conch'), extra = new THREE.Group();
-    const fake = []; for (let i = 0; i < 256; i++) fake[i] = i > 2 && !fake[i - 1] && R() < .28;
-    const eased = () => S[2] >= 2 || S[9] >= 45;              // two falls, or a very long struggle
+    const fake = []; for (let i = 0; i < 256; i++) fake[i] = i > 2 && !fake[i - 1] && R() < .36;
+    const eased = () => S[2] >= 5 || S[9] >= 110;             // five falls, or a very long struggle
     const isFake = i => fake[i % 256] && !(eased() && i % 2);
-    const gap = () => [1.6, 1.45, 1.35][Math.min(2, S[5])] + (eased() ? .3 : 0);
-    const early = () => conch ? .46 : .34, late = () => conch ? .62 : .48;
+    const gap = () => [1.2, 1.05, .95][Math.min(2, S[5])] + (eased() ? .35 : 0);
+    const early = () => conch ? .38 : .27, late = () => conch ? .52 : .4;
     const onRope = g => Math.abs(g.x) <= 2.6 && g.z > .2 && g.z < 14;
     const heavers = new Set();
 
@@ -764,18 +774,20 @@ export function createEventsD(ctx) {
       winText: 'POP! WHAT A WHOPPER!', failText: 'DRAGGED TO THE EDGE!', easier: 'Slower drum, fewer tricks, and a stake holds your ground',
       itemLine: conch ? 'The Otter Conch toots before every true beat!' : null,
       begin(t) { S[7] = t + 2.4; },
+      setback(t) { S[4] = Math.max(-6, S[4] - 5); S[11] = -8; S[7] = t + 2; heavers.clear(); m.fail(); },
+      peek: () => ({ isFake, early, late }),
       host(dt, t, party, swings) {
         for (const s of swings) if (onRope(s) && t >= S[7] - early() && t <= S[7] + late()) heavers.add(s.peer);
         S[8] = heavers.size;
         if (t <= S[7] + late()) return;
         const n = living(party).length || 1, frac = Math.min(1, heavers.size / n);
-        const d = isFake(S[6]) ? (frac ? (eased() ? -.5 : -1.3) * frac : .25) : (frac ? .4 + .7 * frac + (eased() ? .4 : 0) : eased() ? -.2 : -.6);
+        const d = isFake(S[6]) ? (frac ? (eased() ? -.5 : -1.3) * frac : .25) : (frac ? .4 + .7 * frac + (eased() ? .4 : 0) : eased() ? -.2 : -.9);
         heavers.clear(); S[8] = 0; S[9]++; S[10] = d;
         S[4] = clamp(S[4] + d, -8, 8);
-        if (party.length < 2 || eased()) { if (S[4] >= 4) S[11] = 4; else if (S[4] >= 0) S[11] = Math.max(S[11], 0); S[4] = Math.max(S[4], S[11]); }
+        if (eased()) { if (S[4] >= 4) S[11] = 4; else if (S[4] >= 0) S[11] = Math.max(S[11], 0); S[4] = Math.max(S[4], S[11]); }
         let wait = gap();
         if (S[4] >= 8) { S[5]++; if (S[5] >= 3) return m.win(); S[4] = 0; S[11] = -8; wait = 3; }
-        else if (S[4] <= -8) { m.fail(); S[4] = 0; S[11] = -8; wait = 3.4; }
+        else if (S[4] <= -8) { m.fail(); S[5] = Math.max(0, S[5] - 1); S[4] = 0; S[11] = -8; wait = 3.4; }
         S[6]++; S[7] += wait;
         if (S[7] < t + .8) S[7] = t + wait;                   // after a host handover, never an instant beat
       },
@@ -811,7 +823,7 @@ export function createEventsD(ctx) {
         }
         rope.instanceMatrix.needsUpdate = true;
         knot.position.set(0, 1.0, kz); knot.rotation.y = t;
-        stake.visible = (party.length < 2 || eased()) && S[0] !== 2; stake.position.set(.9, bluffY(knotAt(Math.max(-8, S[11]))), knotAt(Math.max(-8, S[11])) - (S[11] <= -8 ? -.3 : 0));
+        stake.visible = eased() && S[0] !== 2; stake.position.set(.9, bluffY(knotAt(Math.max(-8, S[11]))), knotAt(Math.max(-8, S[11])) - (S[11] <= -8 ? -.3 : 0));
         stake.visible = stake.visible && S[11] > -8 && stake.position.z > 0;
         // the rope drags whoever holds it
         const p = party[0];
@@ -838,7 +850,7 @@ export function createEventsD(ctx) {
         sticks.forEach((st, i) => st.rotation.x = bang > 0 ? .7 : -.2 - raise * (trick && i ? .3 : 1.5));
         drum.scale.y = 1 - bang * .18; if (shell) shell.scale.setScalar(1 + (live && !trick && left < .7 && left > .4 ? .22 : 0));
         if (S[8] > prev[8]) { ctx.floatText?.(p.x, p.y + 2.2, p.z, 'HEAVE!', '#ffffff'); tone(180, 320, .12, 'sawtooth', .06); emit(0, 1, kz, ['#fff2a8', '#d8b070'], { n: 8, speed: 3 }); }
-        if (S[9] === 45 && prev[9] === 44 && S[2] < 2) { ctx.toast?.(m.easier); ctx.banner?.('GOING EASIER', m.easier, '#8affea'); }
+        if (S[9] === 110 && prev[9] === 109 && S[2] < 5) { ctx.toast?.(m.easier); ctx.banner?.('GOING EASIER', m.easier, '#8affea'); }
         if (S[9] > prev[9]) {
           const d = S[10], was = isFake(prev[6]);
           if (d > .3) { ctx.floatText?.(0, 2, kz, was ? 'NOT FOOLED' : 'PULL!', '#5affa0'); note(440 + S[4] * 30, .14, 0, 'square', .08); }
@@ -923,14 +935,14 @@ export function createEventsD(ctx) {
 
   function board(params, stage, R) {
     // [4] turn [5] turn start [6..9] her pieces (-1 gone) [10..13] where they go next [14,15] pawns (-1 none)
-    // [16] dazed piece [17] captures [18] pawn hops [19] turns since the board was reset
-    const S = new Array(20).fill(0);
+    // [16] dazed piece [17] captures [18] pawn hops [19] turns since the board was reset [20] she has cheated
+    const S = new Array(21).fill(0);
     for (let k = 6; k < 16; k++) S[k] = -1;
     S[16] = -1;
     const notes = has('thimble_notes'), die = has('loaded_die'), rnd = Array.from({ length: 128 }, () => R()), extra = new THREE.Group();
     const HOMES = [cellAt(1, 1), cellAt(5, 1), cellAt(3, 2), cellAt(3, 0)], PAWN_HOME = [cellAt(2, 6), cellAt(4, 6)];
-    const turnLen = () => (living(ctx.party()).length < 2 ? 7.5 : 6.5) + (S[2] >= 2 ? 3 : 0) + (S[19] === 0 ? 3.5 : 0);
-    const need = () => S[2] >= 2 || living(ctx.party()).length < 2 ? 1 : 2;      // a goblin on its own can only be in one place
+    const turnLen = () => (living(ctx.party()).length < 2 ? 5.2 : 4.6) + (S[2] >= 5 ? 3 : 0) + (S[19] === 0 ? 3 : 0);
+    const need = () => S[2] >= 5 || living(ctx.party()).length < 2 ? 1 : 2;      // a goblin on its own can only be in one place
     const dangerNow = () => { const set = new Set(); for (let k = 0; k < 4; k++) if (S[6 + k] >= 0 && k !== S[16]) for (const q of strikes(KINDS[k], S[6 + k], S[4])) set.add(q); return set; };
     const pawnsAt = () => [S[14], S[15]].filter(c => c >= 0);
     const squaresOf = party => living(party).map(p => sqAt(p.x, p.z)).filter(c => c >= 0);
@@ -990,7 +1002,7 @@ export function createEventsD(ctx) {
         if (c < 0 || k === S[16]) continue;
         const i = c % 7, j = Math.floor(c / 7), moves = KINDS[k] === 'tower' ? [...ORTHO, ...ORTHO.map(([a, b]) => [a * 2, b * 2])] : KINDS[k] === 'jester' ? DIAG : LEAP;
         const options = moves.map(([a, b]) => cellAt(i + a, j + b)).filter(q => q >= 0 && Math.floor(q / 7) < 6 && !taken.has(q));
-        if (!options.length || rnd[(S[4] * 4 + k) % 128] < (S[2] >= 2 ? .55 : .25)) continue;
+        if (!options.length || rnd[(S[4] * 4 + k) % 128] < (S[2] >= 5 ? .5 : .1)) continue;
         S[10 + k] = options[Math.floor(rnd[(S[4] * 4 + k + 61) % 128] * options.length)];
         taken.add(S[10 + k]);
       }
@@ -1001,6 +1013,13 @@ export function createEventsD(ctx) {
       winText: 'CHECKMATE, MARCHIONESS!', failText: 'SHE RESETS THE BOARD', easier: 'One piece beside hers is now enough',
       itemLine: [notes && 'Thimble Notes show her next steps', die && 'The Loaded Die freezes one piece a turn'].filter(Boolean).join('. ') || null,
       begin(t) { S[4] = 1; reset(t); },
+      setback(t) {                                  // she stands a broken piece back up
+        const taken = new Set([...squaresOf(ctx.party()), ...pawnsAt(), ...[0, 1, 2, 3].map(k => S[6 + k])]);
+        const k = [0, 1, 2, 3].find(k => S[6 + k] < 0 && !taken.has(HOMES[k]));
+        if (k !== undefined) { S[6 + k] = HOMES[k]; S[17] = Math.max(0, S[17] - 1); }
+        S[19] = 0; S[5] = t; plan(t); m.fail();
+      },
+      peek: () => ({ dangerNow, turnLen, need, sqX, sqZ, beside, sqAt }),
       host(dt, t, party, swings) {
         // bonk a painted pawn to hop it one square away from you
         for (const s of swings) for (let q = 14; q < 16; q++) {
@@ -1017,8 +1036,14 @@ export function createEventsD(ctx) {
         const safe = [...living(party).map(p => sqAt(p.x, p.z)).filter(c => c >= 0 && !danger.has(c)), ...pawnsAt().filter(c => !danger.has(c))];
         for (let k = 0; k < 4; k++) if (S[6 + k] >= 0 && safe.filter(q => beside(S[6 + k], q)).length >= need()) { S[6 + k] = -1; S[10 + k] = -1; S[17]++; }
         if ([0, 1, 2, 3].every(k => S[6 + k] < 0)) return m.win();
+        if (!S[20] && S[17] >= 3) {                       // down to her last: she cheats two back onto the board
+          const used = new Set([...squaresOf(party), ...pawnsAt(), ...[0, 1, 2, 3].map(k => S[6 + k])]);
+          let back = 0;
+          for (let k = 0; k < 4 && back < 2; k++) if (S[6 + k] < 0 && !used.has(HOMES[k])) { S[6 + k] = HOMES[k]; used.add(HOMES[k]); back++; }
+          if (back) { S[20] = 1; S[19] = 0; }
+        }
         S[4]++; S[19]++;
-        if (S[19] >= 12) { m.fail(); reset(t); return; }
+        if (S[19] >= 14) { m.fail(); reset(t); return; }
         const busy = new Set([...squaresOf(party), ...pawnsAt()]);
         for (let k = 0; k < 4; k++) if (S[6 + k] >= 0 && S[10 + k] >= 0 && !busy.has(S[10 + k])) S[6 + k] = S[10 + k];
         S[5] = t; plan(t);
@@ -1035,7 +1060,7 @@ export function createEventsD(ctx) {
           const p = party[0], c = sqAt(p.x, p.z);
           if (c >= 0 && struck.has(c) && p.alive !== false) {
             const x = sqX(cellAt(1 + (hash(p.peer) % 5), 6));
-            emit(p.x, p.y + 1, p.z, '#ff3a5a', { n: 20, speed: 5 }); ctx.place?.(x, 0, sqZ(48), Math.PI); if (ctx.me.hp > 15) ctx.strike?.(5, 0, 0, 0); ctx.floatText?.(x, 2.2, sqZ(48), 'TAKEN!', '#ff6a8a');
+            emit(p.x, p.y + 1, p.z, '#ff3a5a', { n: 20, speed: 5 }); ctx.place?.(x, 0, sqZ(48), Math.PI); sting(30); ctx.floatText?.(x, 2.2, sqZ(48), 'TAKEN!', '#ff6a8a');
           }
         }
         flashT = Math.max(0, flashT - dt); wave = Math.max(0, wave - dt);
@@ -1088,6 +1113,7 @@ export function createEventsD(ctx) {
           g.position.x += (sqX(c) - g.position.x) * k_; g.position.z += (sqZ(c) - g.position.z) * k_; g.position.y = lvlAt(g.position.x, g.position.z) + Math.min(1, d) * .9;
         });
         if (S[18] > prev[18]) { tone(300, 600, .12, 'square', .09); }
+        if (S[20] > prev[20]) { ctx.callout?.('CHEATER!'); ctx.say?.('The Marchioness', 'Two of my fallen stand up again. My board, my rules!', '#c8a0ff'); ctx.shake?.(.5); [200, 260, 330].forEach((f, i) => note(f, .3, i * .12, 'sawtooth', .1)); }
         // the Marchioness: fans herself, and sweeps her wand when the turn ends
         lady.position.y = -.2 + Math.sin(t * 1.4) * .12;
         lh.rotation.y = Math.sin(t * .6) * .22; lh.rotation.x = S[0] === 2 ? .5 : left < 3 && run ? .18 : 0;
@@ -1160,20 +1186,21 @@ export function createEventsD(ctx) {
       return spots;
     });
     const paths = Array.from({ length: 16 }, (_, i) => ({ side: i % 2 ? 1 : -1, z0: -4 + R() * 8, z1: -4 + R() * 8, w: R() * TAU }));
-    const eased = () => S[2] >= 2 || S[7] >= 3;
-    const openFor = () => eased() ? 5.5 : 6.5;
-    const shutFor = () => (ctx.party().length < 2 ? 6 : 5.5) + (S[6] === 0 ? 1.5 : 0) + (eased() ? 1 : 0);
-    const radius = () => eased() ? 3.6 : 4.5;
+    const eased = () => S[2] >= 4 || S[7] >= 12;
+    const openFor = () => eased() ? 5.2 : 5.8;
+    const shutFor = () => (ctx.party().length < 2 ? 4.6 : 4.2) + (S[6] === 0 ? 2 : 0) + (eased() ? 1.2 : 0);
+    const radius = () => eased() ? 4 : 5.2;
     const beam = t => {
       const p = paths[(S[6] + S[2]) % paths.length], u = clamp((t - S[5]) / openFor(), 0, 1);
-      let k = u;
+      const sweep = u * (eased() ? 1 : 1.6);                    // it crosses the table and starts back
+      let k = sweep > 1 ? 2 - sweep : sweep;
       if (joker) k = u < .35 ? u / .35 * .4 : u < .65 ? .4 : .4 + (u - .65) / .35 * .6;       // it stops to admire the card
       return [lerp(p.side * 10, -p.side * 10, k), clamp(lerp(p.z0, p.z1, k) + Math.sin(k * 7 + p.w) * 3, -7, 7)];
     };
     const hidden = (g, speed, t) => {
       if (speed > (eased() ? 1.4 : .7) || g.dodge) return false;
       if (moth) return true;
-      return layouts[S[12]].some(([x, z]) => dist(g.x, g.z, x, z) < (eased() ? 2.1 : 1.7));
+      return layouts[S[12]].some(([x, z]) => dist(g.x, g.z, x, z) < (eased() ? 2.1 : 1.6));
     };
     const seen = new Map();                                   // host memory: where each goblin was, and how long it has been in plain sight
     let nextCatch = 0;
@@ -1233,7 +1260,7 @@ export function createEventsD(ctx) {
       if (hash(p.peer) !== S[8]) { const q = ctx.party().find(x => hash(x.peer) === S[8]); if (q) { ctx.floatText?.(q.x, q.y + 2.3, q.z, 'SPOTTED!', '#ff6a5a'); emit(q.x, q.y + 1, q.z, '#ffe95a', { n: 16, speed: 4 }); } return; }
       emit(p.x, p.y + 1, p.z, ['#ffe95a', '#ff6a5a'], { n: 26, speed: 6 });
       ctx.place?.((hash(p.peer) % 5 - 2) * 1.1, 0, 8.2, Math.PI);
-      if (ctx.me.hp > 15) ctx.strike?.(4, 0, 0, 0);
+      sting(30);
       ctx.floatText?.((hash(p.peer) % 5 - 2) * 1.1, 2.3, 8.2, 'FLICKED!', '#ff6a5a'); tone(900, 200, .3, 'sawtooth', .12); ctx.shake?.(.4);
     };
 
@@ -1241,7 +1268,9 @@ export function createEventsD(ctx) {
       title: 'GIANT HIDE AND SEEK', color: '#ffd23d', S, how: 'When his eyes open: stand STILL beside the wooden goblins!', short: 'Eyes open: freeze by the tokens!',
       winText: 'HOME SAFE! HE NEVER COUNTED YOU!', failText: 'HE SAW EVERYONE!', easier: 'He squints: smaller light, and you may twitch a little',
       itemLine: [moth && 'Moth Cloak: stillness hides you anywhere', joker && 'The Joker Card distracts him'].filter(Boolean).join('. ') || null,
-      begin(t, party) { S[11] = 4; S[5] = t; },
+      begin(t, party) { S[11] = 5; S[5] = t; },
+      setback(t) { S[6] = Math.max(0, S[6] - 2); S[4] = 0; S[5] = t; S[10] = 0; seen.clear(); m.fail(); },
+      peek: () => ({ layouts, radius, beam }),
       host(dt, t, party, swings) {
         const age = t - S[5];
         if (S[4] === 0) { if (age >= shutFor()) { S[4] = 1; S[5] = t; } return; }
@@ -1320,7 +1349,7 @@ export function createEventsD(ctx) {
           else { ctx.callout?.('HE IS ASLEEP: GO HOME!'); tone(120, 60, 1.2, 'sine', .14); ctx.say?.('Giant Ambrose', 'Zzz... sixteen... zzz... and a cheese...', '#e8905a'); }
         }
         if (S[6] > prev[6] && S[6] < S[11]) ctx.toast?.(`Survived ${S[6]} of ${S[11]} looks`);
-        if (S[7] > prev[7]) { caughtFx(); if (S[7] === 3) ctx.toast?.(m.easier); else if (S[7] === 1) ctx.say?.('Giant Ambrose', 'A wobbly one! Back to the box with you.', '#e8905a'); }
+        if (S[7] > prev[7]) { caughtFx(); if (S[7] === 12) ctx.toast?.(m.easier); else if (S[7] === 1) ctx.say?.('Giant Ambrose', 'A wobbly one! Back to the box with you.', '#e8905a'); }
         if (run && ph === 3 && asleep && Math.random() < dt * 3) emit(1.5, 5 + Math.random(), -11.5, '#bfe8ff', { n: 1, speed: .3, up: 2, g: -1, life: 1.6, size: .3 });
         if (run && ph === 0 && t - S[5] > shutFor() - 1.6 && Math.ceil(t * 2.5) !== last) { last = Math.ceil(t * 2.5); note(1400, .03, 0, 'square', .03); }
         dustT -= dt;
@@ -1394,7 +1423,7 @@ export function createEventsD(ctx) {
     const level = (v, i) => (v >> (2 * i)) & 3, ALL = 0xaaa, full = (v, i) => level(v, i) >= 2;
     const total = v => [0, 1, 2, 3, 4, 5].reduce((n, i) => n + level(v, i), 0);
     const die = has('loaded_die'), rnd = Array.from({ length: 64 }, () => R()), extra = new THREE.Group();
-    const eased = () => S[2] >= 2;
+    const eased = () => S[2] >= 5;
     const tipX = () => eased() ? 1.05 : 1.35;
     const flipper = e => ({ ax: e * 4.5, az: 3.3, bx: e * tipX(), bz: 4.85 });
     const on = [false, false, false];
@@ -1430,10 +1459,13 @@ export function createEventsD(ctx) {
 
     function launch(t, rider, charge) {
       S[4] = 1; S[10] = rider; S[6] = simX = 5.7; S[7] = simZ = 2;
-      S[8] = -1.2 - rnd[(S[14] + S[16] * 5) % 64] * 2; S[9] = -12.6; S[12] = S[13] = 0; S[17] = charge;                 // a ball nobody launched is dull until flipped
+      S[8] = -1.2 - rnd[(S[14] + S[16] * 5) % 64] * 2; S[9] = -15; S[12] = S[13] = 0; S[17] = charge;                 // a ball nobody launched is dull until flipped
+    }
+    function dim(n) {                                   // lights go out: ground lost
+      for (let k = 0; k < n; k++) { const i = [0, 1, 2, 3, 4, 5].reverse().find(i => level(S[11], i) > 0); if (i !== undefined) S[11] -= 1 << (2 * i); }
     }
     function drain(t) {
-      S[4] = 0; S[5] = t; S[10] = 0; S[16]++;
+      S[4] = 0; S[5] = t; S[10] = 0; S[16]++; dim(1);
       if (S[16] % 2 === 0) m.fail();
     }
     function fire(side, t) {
@@ -1443,12 +1475,12 @@ export function createEventsD(ctx) {
       if (!S[4]) return;
       const f = flipper(side), dx = f.bx - f.ax, dz = f.bz - f.az, u = clamp(((simX - f.ax) * dx + (simZ - f.az) * dz) / (dx * dx + dz * dz), 0, 1.05);
       const px = f.ax + dx * u, pz = f.az + dz * u;
-      if (dist(simX, simZ, px, pz) < 2 && simZ < pz + .5) { S[17] = 3; S[9] = -11.4 - u * 1.6; S[8] = -side * (-1.1 + u * 5.4) + (rnd[S[14] % 64] - .5) * 1.6; S[7] = simZ = Math.min(simZ, pz - .9); }
+      if (dist(simX, simZ, px, pz) < 1.85 && simZ < pz + .5) { S[17] = 3; S[9] = -11.4 - u * 1.6; S[8] = -side * (-1.1 + u * 5.4) + (rnd[S[14] % 64] - .5) * 1.6; S[7] = simZ = Math.min(simZ, pz - .9); }
     }
     function physics(dt, t) {
       if (Math.abs(S[6] - simX) > .1 || Math.abs(S[7] - simZ) > .1) { simX = S[6]; simZ = S[7]; }
       let x = simX, z = simZ, vx = S[8], vz = S[9];
-      const g = eased() ? 3.6 : 4.6, magnet = (die ? 3.2 : 0) + (eased() ? 3 : 0) + Math.min(3.5, Math.max(0, age - 45) * .08);
+      const g = eased() ? 4.6 : 7, magnet = (die ? 3.2 : 0) + (eased() ? 3 : 0) + Math.min(3.5, Math.max(0, age - 100) * .08);
       const n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
       for (let q = 0; q < n; q++) {
         vz += g * h;
@@ -1474,7 +1506,7 @@ export function createEventsD(ctx) {
           if (S[17] > 0 && !full(S[11], i) && t - (hitAt[i] ?? -9) > .5) { hitAt[i] = t; S[11] += 1 << (2 * i); S[17]--; }
           S[14]++; S[15] = i;
         });
-        const v = Math.hypot(vx, vz); if (v > 15) { vx *= 15 / v; vz *= 15 / v; }
+        const v = Math.hypot(vx, vz); if (v > 19) { vx *= 19 / v; vz *= 19 / v; }
         if (z > 5.7) break;
       }
       still = Math.hypot(vx, vz) < .5 ? still + dt : 0;
@@ -1489,6 +1521,7 @@ export function createEventsD(ctx) {
       winText: 'JACKPOT! ALL SIX GEMS!', failText: 'DOWN THE DRAIN!', easier: 'Longer flippers, floatier ball, hungrier gems',
       itemLine: die ? 'The Loaded Die nudges the ball toward dark gems!' : null,
       begin(t) { S[5] = t - 3; },
+      setback(t) { dim(3); S[4] = 0; S[10] = 0; S[5] = t; m.fail(); },
       host(dt, t, party, swings) {
         const live = living(party);
         PADS.forEach(([x, z], i) => {
@@ -1567,7 +1600,7 @@ export function createEventsD(ctx) {
         if (S[4] !== prev[4] && S[0] === 1) {
           if (S[4]) { tone(100, 900, .35, 'sawtooth', .13); ctx.callout?.(S[10] ? 'GOBLIN BALL!' : 'LAUNCH!'); emit(5.7, TY + .5, 2.6, ['#ffd23d', '#ffffff'], { n: 24, speed: 5 }); if (mine) ctx.toast?.('You are the ball! Bonk to lean toward a dark gem.'); }
         }
-        if (S[16] > prev[16]) { emit(S[6], TY + .5, 5.4, ['#ff3a5a', '#ffb0c0'], { n: 30, speed: 5, up: 4 }); tone(300, 60, .5, 'sawtooth', .12); ctx.floatText?.(0, 1, 6, 'DRAIN!', '#ff5a7a'); if (S[16] === 1) ctx.say?.('Barker Bolt', 'Ooh, straight down the middle! The ball is free of charge.', '#4af0ff'); }
+        if (S[16] > prev[16]) { sting(14); emit(S[6], TY + .5, 5.4, ['#ff3a5a', '#ffb0c0'], { n: 30, speed: 5, up: 4 }); tone(300, 60, .5, 'sawtooth', .12); ctx.floatText?.(0, 1, 6, 'DRAIN!', '#ff5a7a'); if (S[16] === 1) ctx.say?.('Barker Bolt', 'Ooh, straight down the middle! The ball is free of charge.', '#4af0ff'); }
         if (won) { for (let i = 0; i < 6; i++) { const [x, z] = BUMPERS[i]; confetti(x, 1.5, z, 30); ctx.boom?.(x, TY, z); } ctx.say?.('Barker Bolt', 'JACKPOT! Nobody has ever... I shall need a bigger hat.', '#4af0ff'); ctx.pin?.(null); if (rode) { rode = false; ctx.place?.(0, 0, 8.3, Math.PI); } }
       },
       hud: (t, party) => { const n = total(S[11]); return S[4] ? `Lights ${n}/12 · ${S[17] > 0 ? 'left or right pad flips' : 'ball is dull: flip it!'}` : `Lights ${n}/12 · ${party.length > 1 ? 'stand on the arrow to be the ball' : 'step on the arrow to launch'}`; },
@@ -1638,7 +1671,7 @@ export function createEventsD(ctx) {
     const cloud = has('pocket_cloud'), extra = new THREE.Group();
     const hush = Array.from({ length: 64 }, () => false); for (let i = 2; i < 64; i++) hush[i] = !hush[i - 1] && R() < .3;
     const turn0 = R() * 4 | 0;
-    const early = () => cloud ? .46 : S[2] >= 2 ? .44 : .32, late = () => cloud ? .6 : S[2] >= 2 ? .58 : .44;
+    const early = () => cloud ? .38 : S[2] >= 5 ? .38 : .26, late = () => cloud ? .5 : S[2] >= 5 ? .5 : .36;
     const beatAt = (k, n) => S[5] + k * S[6] / 4 + n * S[6];
     const nextBeat = (k, t) => Math.max(0, Math.ceil((t - late() - S[5] - k * S[6] / 4) / S[6]));
     const isHush = n => S[4] === 1 && hush[n % 64];
@@ -1653,7 +1686,7 @@ export function createEventsD(ctx) {
     const TUNE = [523, 659, 784, 880, 784, 659, 587, 523, 587, 659, 784, 1047, 988, 880, 784, 1047];
     function verse(t, party) {
       const n = Math.max(1, party.length);
-      S[5] = t + 1.6; S[6] = n < 2 ? 3 : 2.5; S[7] = 0; S[12] = 0; S[13] = n < 2 ? 6 : 3 + n * 3;
+      S[5] = t + 1.6; S[6] = n < 2 ? 2.2 : 1.8; S[7] = 0; S[12] = 0; S[13] = n < 2 ? 6 : 3 + n * 3;
       for (let k = 0; k < 4; k++) S[8 + k] = 0;
     }
 
@@ -1697,6 +1730,8 @@ export function createEventsD(ctx) {
       winText: 'A STANDING OVATION!', failText: 'THE FROGS ARE SULKING', easier: 'Kinder timing, and sour notes forgiven',
       itemLine: cloud ? 'Your Pocket Cloud drums the beat: much kinder timing!' : null,
       begin(t, party) { S[4] = 0; verse(t, party); },
+      setback(t) { S[4] = Math.max(0, S[4] - 1); S[14] = Math.max(0, S[14] - S[7]); verse(t + 1.5, ctx.party()); m.fail(); },
+      peek: () => ({ beatAt, nextBeat, isHush, awake, padOf, PADS_AT }),
       host(dt, t, party, swings) {
         for (const s of swings) {
           const k = padOf(s);
@@ -1705,13 +1740,13 @@ export function createEventsD(ctx) {
           if (d >= -early() && d <= late() && !isHush(n) && awake(k, n)) {
             if (S[8 + k] === n + 1) continue;                 // that beat already has its voice
             S[8 + k] = n + 1; S[7]++; S[14]++; S[15]++; S[16] = k;
-          } else { S[12]++; S[16] = k; if (S[2] < 2 && S[7] > 0) { S[7]--; S[14]--; } }
+          } else { S[12]++; S[16] = k; if (S[2] < 5 && S[7] > 0) { S[7]--; S[14]--; } }
           if (S[7] >= S[13]) {
             S[4]++;
             if (S[4] >= 3) return m.win();
             verse(t + 2, party); return;
           }
-          if (S[12] >= 7 && S[2] < 2) { m.fail(); S[14] -= S[7]; verse(t + 1.5, party); return; }
+          if (S[12] >= 5 && S[2] < 5) { m.fail(); S[14] -= S[7]; S[14] = Math.max(0, S[14] - (S[4] ? 3 + party.length * 3 : 0)); S[4] = Math.max(0, S[4] - 1); verse(t + 1.5, party); return; }
         }
       },
       draw(dt, t, party, prev, won) {

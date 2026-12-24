@@ -116,7 +116,7 @@ export function createEventsB(ctx) {
       });
     }
     const J = {
-      S, K, ease: () => S[2] >= 2, running: () => S[0] === 1,
+      S, K, ease: () => S[2] >= 5, running: () => S[0] === 1,
       // true once `bad` has lasted `grace` seconds; then a short truce
       caught(key, bad, dt, grace, truce = 2.2) {
         let w = marks.get(key); if (!w) marks.set(key, w = { t: 0, safe: 0 });
@@ -133,7 +133,7 @@ export function createEventsB(ctx) {
         emit(me.x, me.y + 1, me.z, ['#ff5a6a', '#fff2a8'], { n: 22, speed: 4, up: 4, life: .6, size: .16 });
         ctx.place(spot[0] + off, spot[1], spot[2], PI); ctx.hold(.8); ctx.flash?.('#ff3b4f'); ctx.callout?.(msg);
         tone(900, 220, .4, 'square', .1); ctx.shake?.(.3);
-        if (dmg && (ctx.me.hp ?? 100) > dmg * 3) ctx.strike?.(dmg, 0, 0, 0);
+        if (dmg && !(ctx.me?.dead > 0)) ctx.strike?.(dmg, 0, 0, 0);
       },
       finish() { if (S[0] !== 1) return; S[0] = 2; S[3] = ctx.time(); },
       fail() { S[2] = Math.min(99, S[2] + 1); }
@@ -159,7 +159,7 @@ export function createEventsB(ctx) {
           if (S[0] === 2) { spec.finish?.(J, crew); ctx.flash?.('#fff2c8'); ctx.shake?.(.45); tune([523, 659, 784, 1046, 784, 1046, 1318], 'square', .1, .13, .24); party = 0; }
           phase = S[0];
         }
-        if (!eased && S[2] >= 2 && S[0] === 1) { eased = true; ctx.toast?.(spec.easeLine); ctx.callout?.('IT GETS EASIER'); tune([523, 440, 392], 'triangle', .1); }
+        if (!eased && S[2] >= 5 && S[0] === 1) { eased = true; ctx.toast?.(spec.easeLine); ctx.callout?.('IT GETS EASIER'); tune([523, 440, 392], 'triangle', .1); }
         spec.step(dt, tau, crew, J);
         if (S[0] === 2) {
           party += dt; burst -= dt;
@@ -174,6 +174,7 @@ export function createEventsB(ctx) {
       state: () => S.map(r2),
       apply(a) { for (let i = 0; i < S.length && i < a.length; i++) if (Number.isFinite(a[i])) S[i] = a[i]; },
       done: () => S[0] === 2 && ctx.time() - S[3] >= spec.finale,
+      setback: spec.setback ? () => S[0] === 1 && spec.setback(J) !== false : undefined,      // the team loses ground
       hud: () => S[0] === 0 ? def.hint : S[0] === 2 ? spec.won : spec.hud(J),
       target: () => S[0] === 2 ? null : spec.target(J),
       camera: () => spec.camera(J),
@@ -672,7 +673,7 @@ export function createEventsB(ctx) {
   const tcFloor = (x, z) => { for (const [x0, x1, z0, z1, a, b] of TC_FLOORS) if (x >= x0 && x <= x1 && z >= z0 && z <= z1) return lerp(a, b, (z1 - z) / (z1 - z0)); return null; };
   // snack towers stand just off the floors, at the height you have to be to reach them: [x, z, floor]
   const TC_STANDS = [[-15, 12, 0], [15.2, 4, 0], [-15, -1, 0], [15.4, -12, 3.5], [0, -11, 3.5], [-15.4, -24, 7], [-6, -31.6, 7], [15.4, -24, 7]];
-  const TC_WAITERS = [[-11, 6, 11, 6, 15, 0], [-11, -22, 11, -22, 17, 5], [8.5, -5, 8.5, -19, 19, 8]];
+  const TC_WAITERS = [[-11, 6, 11, 6, 9.5, 0], [-11, -22, 11, -22, 11, 5], [8.5, -5, 8.5, -19, 12.5, 8]];
   const TC_FOOD = ['cake', 'ham', 'cheese', 'jelly', 'drumstick', 'melon', 'cake', 'ham'];
   defs.trench_coat = {
     name: 'One Very Tall Gentleman', hint: 'Stand where you want to walk. Climb the stairs for snacks.', items: ['borrowed_face'], seconds: 120,
@@ -703,7 +704,7 @@ export function createEventsB(ctx) {
       const limit = () => face ? 5 : 3;
       // now and then a guest says good evening from one side, and the whole gentleman must bow that way
       const greeting = (tau, J) => {
-        const P = J.ease() ? 15 : 11, len = face ? 5 : 4, q = (tau + 3) % P, n = Math.floor((tau + 3) / P);
+        const P = J.ease() ? 13 : 8.5, len = face ? 4.2 : 3.2, q = (tau + 3) % P, n = Math.floor((tau + 3) / P);
         return q > P - len && n > 0 ? { n, side: (n * 7 + 3) % 5 < 2 ? -1 : 1, left: P - q } : null;
       };
       const waiterAt = (i, tau) => { const [x0, z0, x1, z1, per, ph] = TC_WAITERS[i], u = shuttle(tau, per, .8, ph), u2 = shuttle(tau + .2, per, .8, ph); return { x: lerp(x0, x1, u), z: lerp(z0, z1, u), y: tcFloor(lerp(x0, x1, u), lerp(z0, z1, u)) ?? 0, dx: lerp(x0, x1, u2) - lerp(x0, x1, u), dz: lerp(z0, z1, u2) - lerp(z0, z1, u) }; };
@@ -838,7 +839,7 @@ export function createEventsB(ctx) {
           for (const q of steering) { ax += q.x / 3.3; az += q.z / 3.3; }
           ax /= steering.length || 1; az /= steering.length || 1;
           const lean = hyp(ax, az), dead = .2, k = lean > dead ? Math.min(1, (lean - dead) / .55) / lean : 0;
-          let vx = ax * k * 3.4, vz = az * k * 3.4;
+          let vx = ax * k * 4.1, vz = az * k * 4.1;
           if (up.length === 1) { vx += Math.sin(tau * 2.3) * .35 * (lean > dead ? 1 : 0); vz += Math.cos(tau * 1.7) * .2 * (lean > dead ? 1 : 0); }
           S[8] = lerp(S[8], vx, Math.min(1, dt * 3)); S[9] = lerp(S[9], vz, Math.min(1, dt * 3));
           // a greeting stops him in his tracks: run to that side of the hat and he bows
@@ -858,7 +859,7 @@ export function createEventsB(ctx) {
           TC_WAITERS.forEach((p, i) => {
             if (J.ease() && i === 2) return;
             const w = waiterAt(i, tau);
-            if (J.caught('w' + i, hyp(w.x - S[4], w.z - S[5]) < 4.2 && Math.abs(w.y - y) < 2, dt, .08, 3.5)) { S[7]++; S[12]++; }
+            if (J.caught('w' + i, hyp(w.x - S[4], w.z - S[5]) < 4.2 && Math.abs(w.y - y) < 2, dt, .08, 2.4)) { S[7]++; S[12]++; }
           });
           // grabbing
           for (const s of ctx.swings()) {
@@ -866,12 +867,17 @@ export function createEventsB(ctx) {
             TC_STANDS.forEach(([x, z, sy], i) => { const d = hyp(x - S[4], z - S[5]); if (!(S[6] >> i & 1) && d < near && Math.abs(sy - y) < 2.6) { near = d; best = i; } });
             if (best >= 0) S[6] |= 1 << best;
           }
-          if (S[7] >= limit()) {                          // unmasked: one snack goes back, start again at the door
+          if (S[7] >= limit()) {                          // unmasked: two cakes go back, start again at the door
             S[10]++; S[7] = 0; J.fail();
-            for (let i = 7; i >= 0; i--) if (S[6] >> i & 1) { S[6] &= ~(1 << i); break; }
+            for (let n = 0; n < 2; n++) for (let i = 7; i >= 0; i--) if (S[6] >> i & 1) { S[6] &= ~(1 << i); break; }
             S[4] = 0; S[5] = 17; S[8] = S[9] = 0;
           }
           if (bits(S[6]) >= want(J) && S[5] < -25 && Math.abs(S[4]) < 4) J.finish();
+        },
+        setback(J) {
+          const S = J.S;
+          for (let n = 0; n < 2; n++) for (let i = 7; i >= 0; i--) if (S[6] >> i & 1) { S[6] &= ~(1 << i); break; }
+          S[4] = 0; S[5] = 17; S[7] = 0; S[8] = S[9] = 0; J.fail();
         },
         step(dt, tau, crew, J) {
           const S = J.S, me = crew[0];
@@ -886,10 +892,10 @@ export function createEventsB(ctx) {
           boots.forEach((b, i) => { const p = step + i * PI; b.position.set((i ? 1 : -1) * 2.4, HALL + Math.max(0, Math.sin(p)) * 1.1 * Math.min(1, sp), -Math.cos(p) * 1.4 * Math.min(1, sp) * -Math.sign(S[9] || -1)); });
           if (sp > .5 && Math.floor(step / PI) !== Math.floor((step - dt * sp * 1.6) / PI)) { tone(70, 40, .18, 'triangle', .13); ctx.shake?.(.06); }
           wobble = Math.max(0, wobble - dt);
-          if (S[12] !== seenBump) { seenBump = S[12]; wobble = .9; ctx.callout?.('OOF! A WAITER!'); tone(300, 90, .3, 'sawtooth', .13); ctx.shake?.(.35); }
+          if (S[12] !== seenBump) { if (me.alive) ctx.strike?.(8, 0, 0, 0); seenBump = S[12]; wobble = .9; ctx.callout?.('OOF! A WAITER!'); tone(300, 90, .3, 'sawtooth', .13); ctx.shake?.(.35); }
           if (S[7] > seenSus) { tone(600, 300, .4, 'square', .09); ctx.floatText?.(0, 2.6, 0, 'Hmm...?', '#ff8a8a'); }
           seenSus = S[7];
-          if (S[10] !== seenMask) { seenMask = S[10]; ctx.callout?.('"THAT IS NOT ONE MAN!"'); ctx.flash?.('#ff3b4f'); tune([500, 400, 300, 200], 'sawtooth', .12); hx = S[4]; hz = S[5]; }
+          if (S[10] !== seenMask) { if (me.alive) ctx.strike?.(24, 0, 0, 0); seenMask = S[10]; ctx.callout?.('"THAT IS NOT ONE MAN!"'); ctx.flash?.('#ff3b4f'); tune([500, 400, 300, 200], 'sawtooth', .12); hx = S[4]; hz = S[5]; }
           if (wobble > 0 && me.alive) ctx.push(Math.sin(wobble * 22) * wobble * 1.6, Math.cos(wobble * 17) * wobble);
           giant.rotation.z = Math.sin(step) * .012 * Math.min(1, sp) + Math.sin(wobble * 20) * wobble * .02;
           coat.position.y = Math.abs(Math.sin(step)) * .05 * Math.min(1, sp);
@@ -948,8 +954,9 @@ export function createEventsB(ctx) {
           else TC_STANDS.forEach(([x, z, y], i) => { const d = hyp(x - J.S[4], z - J.S[5]) + Math.abs(y - at) * 3; if (!(J.S[6] >> i & 1) && d < near) { near = d; best = [x, z, y]; } });
           if (!best) return null;
           // other floors are reached by the stairs
-          const [, , want_] = best, sx = J.S[4] < 0 ? -8.5 : 8.5;
-          if (want_ > at + 2) best = J.S[5] > -5 && Math.abs(J.S[4] - sx) > 2.5 ? [sx, -4] : [sx, Math.max(-20, J.S[5] - 5)];
+          const [bx, , want_] = best, sx = (at < 1 && Math.abs(bx) > 4 ? bx : J.S[4]) < 0 ? -8.5 : 8.5;
+          if (at > 1 && at < 6 && Math.abs(want_ - at) <= 2 && Math.abs(bx) > 4 && (bx < 0) !== (J.S[4] < 0)) best = [sx, -3];      // the other stair: down and across
+          else if (want_ > at + 2) best = J.S[5] > -5 && Math.abs(J.S[4] - sx) > 2.5 ? [sx, -4] : [sx, Math.max(-20, J.S[5] - 5)];
           else if (want_ < at - 2) best = J.S[5] < -19 && Math.abs(J.S[4] - sx) > 2.5 ? [sx, -20] : [sx, Math.min(-3, J.S[5] + 5)];
           const dx = best[0] - J.S[4], dz = best[1] - J.S[5], d = hyp(dx, dz) || 1;
           return { x: dx / d * 3.6, y: 0, z: dz / d * 3.6 };
@@ -1289,27 +1296,34 @@ export function createEventsB(ctx) {
           K.model(b => { for (let i = 0; i < 10; i++) b.box(-4.05 + i * .9, .2, -10.4, .62, .4, .5, '#2c2444', 'metal'); });
           lamps = K.meter(l => { for (let i = 0; i < 10; i++) l.box(-4.05 + i * .9, .58, -10.4, .5, .4, .4, i < 5 ? '#8affb0' : i < 8 ? '#ffd23d' : '#ff4a4a'); });
         },
+        setback(J) {                                        // two idols roll back to their cushions
+          for (let n = 0; n < 2; n++) for (let i = SV_IDOLS.length - 1; i >= 0; i--) if (J.S[4] >> i & 1) { J.S[4] &= ~(1 << i); break; }
+          J.S[5] = .3; J.fail();
+        },
         host(dt, tau, crew, J) {
-          const S = J.S, up = crew.filter(q => q.alive), hush = 1 - snoreAt(tau) * .8;
+          const S = J.S, up = crew.filter(q => q.alive), hush = 1 - snoreAt(tau) * .65;
           let noise = 0, rocking = false;
           for (const q of up) {
-            if (tileAt(q) >= 0 && q.sp > .6 && !q.dodge) noise += cloak ? .16 : .32;
+            if (tileAt(q) >= 0 && q.sp > .6 && !q.dodge) noise += cloak ? .3 : .6;
             if (hyp(q.x - SV_SPRING[0], q.z - SV_SPRING[2]) < 1.5 && level(q, SV_SPRING[1], 1)) rocking = true;
           }
           if (rocking) S[7] = up.length === 1 ? 4 : 1.2; else S[7] = Math.max(0, S[7] - dt);
-          const calm = S[7] > 0 ? .34 : .05;
+          const calm = S[7] > 0 ? .3 : .035;
           S[5] = clamp(S[5] + (noise ? noise * hush * (J.ease() ? .6 : 1) : -calm * (J.ease() ? 2 : 1)) * dt, 0, 1);
           for (const q of up) {
             SV_IDOLS.forEach(([x, y, z], i) => { if (i < S[6] && !(S[4] >> i & 1) && hyp(q.x - x, q.z - z) < 1.05 && level(q, y, 1)) S[4] |= 1 << i; });
             if (bits(S[4]) >= S[6] && hyp(q.x - SV_DOOR[0], q.z - SV_DOOR[2]) < 2 && level(q, 0, 1)) J.finish();
           }
-          if (S[5] >= 1) { S[5] = 0; J.fail(); }
+          if (S[5] >= 1) {                                    // awake: an idol goes back under his pillow
+            S[5] = 0; J.fail();
+            for (let i = SV_IDOLS.length - 1; i >= 0; i--) if (S[4] >> i & 1) { S[4] &= ~(1 << i); break; }
+          }
         },
         step(dt, tau, crew, J) {
           const S = J.S, me = crew[0], wake = S[5], snore = S[0] === 2 ? Math.max(0, Math.sin(tau * 2)) : snoreAt(tau);
           if (S[2] !== wakeSeen) {
             wakeSeen = S[2]; woke = 2.6;
-            if (J.running()) { ctx.shake?.(.9); tune([110, 98, 82], 'sawtooth', .2, .16, .5); ctx.say?.('Bursar Grumwold', 'WHO SQUEAKS?! ...oh, five more minutes.', '#ffb0c8'); if (me.alive) J.back(SV_DOOR, 'HE\'S AWAKE!'); ctx.ring?.(0, .1, -6, '#ff5a6a', 26, .9); }
+            if (J.running()) { ctx.shake?.(.9); tune([110, 98, 82], 'sawtooth', .2, .16, .5); ctx.say?.('Bursar Grumwold', 'WHO SQUEAKS?! ...oh, five more minutes.', '#ffb0c8'); if (me.alive) J.back(SV_DOOR, 'HE\'S AWAKE!', 28); ctx.ring?.(0, .1, -6, '#ff5a6a', 26, .9); }
           }
           woke = Math.max(0, woke - dt);
           const up = Math.min(1, woke);

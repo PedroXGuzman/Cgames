@@ -146,7 +146,7 @@ export function createEventsC(ctx) {
     const root = new THREE.Group(), seen = new Map(), own = [];
     const M = { S, root, own, info, hud: () => '', target: () => null, camera: () => null };
     M.solo = () => ctx.party().length < 2;
-    M.easy = () => S[2] >= 2;
+    M.easy = () => S[2] >= 5;                  // five failed tries before anything eases
     M.watch = (key, v, fn, first = 0) => { const o = seen.has(key) ? seen.get(key) : first; if (o !== v) { seen.set(key, v); fn(v, o); } };
     M.win = () => { if (!S[3]) S[3] = ctx.time(); };
     M.fail = () => { S[2]++; };
@@ -181,13 +181,15 @@ export function createEventsC(ctx) {
         }, -1);
       }
       M.watch('fails', S[2], (v, o) => {
-        if (v > o && v === 2) { ctx.toast?.(info.easier); ctx.say?.(info.speaker, info.easier, '#8affea'); }
+        if (v > o && v === 5) { ctx.toast?.(info.easier); ctx.say?.(info.speaker, info.easier, '#8affea'); }
       });
       M.watch('finale', S[3] ? 1 : 0, v => {
         if (!v) return;
         ctx.callout?.(info.cheer); ctx.flash?.('#fff4c0'); shake(.4);
         tune([523, 659, 784, 1046, 784, 1046], 'square', .11, .1);
       });
+      M.revived = P[0].alive && M.wasDown;            // just back from a knock-out
+      M.wasDown = !P[0].alive;
       M.view?.(dt, t, P, swings);
     };
     M.state = () => S.map(v => Math.round(num(v) * 100) / 100);
@@ -202,8 +204,8 @@ export function createEventsC(ctx) {
     return M;
   }
 
-  // HP loss for the local goblin only; an event mistake never knocks anyone out
-  const hurt = dmg => { const hp = ctx.me?.hp, d = Number.isFinite(hp) ? Math.min(dmg, Math.max(0, Math.ceil(hp) - 1)) : dmg; if (d > 0) ctx.strike?.(d, 0, 0, 0); };
+  // HP loss for the local goblin only. A mistake can knock a goblin out: that is what a full knocks meter costs ground for
+  const hurt = (dmg, dx = 0, dz = 0, knock = 0) => { if (dmg > 0 && !(ctx.me?.dead > 0)) ctx.strike?.(dmg, dx, dz, knock); };
   const view3 = (dist, pitch, yaw, x, y, z) => ({ dist, pitch, yaw, focus: { x, y, z } });
   // lean the view toward something, but never so far that a phone held upright loses your goblin
   const lean = (me, x, z, k) => [me.x + clamp((x - me.x) * k, -3.2, 3.2), me.z + clamp((z - me.z) * k, -6, 6)];
@@ -306,10 +308,12 @@ export function createEventsC(ctx) {
     const info = { name: 'The Great Cheese Chase', hint: 'Run! Bonk barrels back into the cheese', color: '#ffd23d', speaker: 'Dairy Farmer Mo', intro: 4, finale: 4.5,
       line: 'My prize wheel is loose! Run down the hill and bowl barrels back at it!', easier: 'The cheese is getting soft. It rolls slower now!', cheer: 'INTO THE FONDUE!' };
     const RAD = 2.35, LEN = LANE.path.len;
-    return mission(info, 18, M => {
-      const S = M.S;            // 4 cheese s, 5 stalled until, 6..14 barrels, 15 last squash, 16 first goblin down, 17 shoves at the rim
+    const CPS = [16, 60, 105, 150, 190];
+    return mission(info, 20, M => {
+      const S = M.S;            // 4 cheese s, 5 stalled until, 6..14 barrels, 15 last squash, 16 first goblin down, 17 shoves at the rim, 18 road lost (times), 19 back to where
+      let lost = 0, pushedAt = 0, was = 0;
       let cs = 1.5, spin = 0, camYaw = null, invuln = 0, seenSquash = 0, jokerOn = false, splashed = false;
-      const shoved = new Map(), shoves = () => (M.solo() ? 8 : 12) - (M.easy() ? 3 : 0);
+      const shoved = new Map(), shoves = () => (M.solo() ? 10 : 15) - (M.easy() ? 3 : 0);
       /* the wheel: a fat rind drum, two waxed faces and a face that stays upright */
       const wheel = new THREE.Group(); M.root.add(wheel);
       const roll = new THREE.Group(); wheel.add(roll);
@@ -364,16 +368,25 @@ export function createEventsC(ctx) {
       M.begin = () => { S[4] = 1.5; };
       const prog = p => LANE.path.near(p.x, p.y, p.z).s;
       const down = p => hyp(p.x, p.z - 37) < 8.2 && p.z > 29;          // safe on the bottom plaza
+      // the team loses ground: back up the road to the last lantern, with the wheel close behind
+      M.setback = () => {
+        if (S[0] !== 1 || S[3]) return false;
+        const c = [...CPS].reverse().find(v => v <= S[4] - 8) ?? CPS[0], t = ctx.time();
+        S[4] = Math.max(1.5, c - 13); S[5] = t + 2.6; S[16] = 0; S[17] = 0; S[19] = c; S[18]++;
+        BARRELS.forEach((d, i) => { if (d.s > S[4] + 3) S[6 + i] = 0; });
+        M.fail();
+        return true;
+      };
       M.host = (dt, t, P, swings) => {
         const alive = M.alive();
         if (!alive.length) return;
         const gap = Math.min(...alive.map(p => down(p) ? 99 : prog(p) - S[4]));
-        let v = M.solo() ? 3.15 : 3.45;
-        if (M.easy()) v *= .84;
-        if (gap > 10) v = 5.8; else if (gap < 5.5) v *= .8;
+        let v = (M.solo() ? 4.5 : 4.8) + 1.25 * clamp(S[4] / LEN, 0, 1);      // it gathers speed all the way down
+        if (M.easy()) v *= .86;
+        if (gap > 11) v = 8.4; else if (gap < 4) v *= .9;
         if (t < S[5]) v = 0;
         S[4] = Math.min(LEN - 2, S[4] + v * dt);
-        if (gap < RAD + .5 && t - S[15] > 3) { S[15] = t; M.fail(); S[4] = Math.max(1.5, S[4] - 5); S[5] = t + 1.3; }
+        if (gap < RAD + .5 && t - S[15] > 2.2) { S[15] = t; S[5] = t + .9; }      // squashed: only road lost counts as a failed try
         // bonks
         for (const w of swings) BARRELS.forEach((d, i) => {
           if (S[6 + i] !== 0 || d.s < S[4] + 3) return;
@@ -381,7 +394,7 @@ export function createEventsC(ctx) {
           if (hyp(w.x - at.x, w.z - at.z) < 2.4 && Math.abs(w.y - at.y) < 2) S[6 + i] = t;
         });
         BARRELS.forEach((d, i) => {
-          if (S[6 + i] > 0 && d.s - 11 * (t - S[6 + i]) <= S[4] + RAD) { S[6 + i] = -1; S[5] = t + 2.4; }
+          if (S[6 + i] > 0 && d.s - 11 * (t - S[6 + i]) <= S[4] + RAD) { S[6 + i] = -1; S[5] = t + 2; S[4] = Math.max(1.5, S[4] - 2.5); }
           else if (S[6 + i] === 0 && d.s < S[4] + .5) S[6 + i] = -2;
         });
         const landed = alive.filter(down).length;
@@ -389,7 +402,11 @@ export function createEventsC(ctx) {
         // the wheel balks at the rim: shove it in, all together
         const rim = lanePos(S[4]);
         if (S[4] > LEN - 3) for (const w of swings) if (hyp(w.x - rim.x, w.z - rim.z) < RAD + 2.6 && t - (shoved.get(w.peer) ?? -9) > .4) { shoved.set(w.peer, t); S[17]++; }
-        if (S[17] >= shoves() || (S[16] && t - S[16] > 45)) M.win();
+        // left alone at the rim, it rolls back
+        if (S[17] > was) pushedAt = t;
+        else if (S[17] > 0 && S[4] > LEN - 3 && t - pushedAt > 2.5) { S[17]--; pushedAt = t; }
+        was = S[17];
+        if (S[17] >= shoves() || (S[16] && t - S[16] > 100)) M.win();
       };
 
       M.view = (dt, t, P) => {
@@ -431,12 +448,16 @@ export function createEventsC(ctx) {
           // squashed (the host saw it, or you are somehow behind the wheel): tossed ahead, never lost
           const s = prog(me), hit = S[15] !== seenSquash;
           seenSquash = S[15];
-          const where = hit ? S[4] + 5 : cs;
-          if (t > S[1] && me.alive && t > invuln && !down(me) && (hit ? s < where + RAD + 1.6 : s < cs - 1 && s > cs - 40)) {
-            invuln = t + 2.5;
-            const to = lanePos(Math.min(LEN - 3, where + 8.5));
-            ctx.place?.(to.x, to.y, to.z, Math.atan2(to.dx, to.dz)); hurt(S[2] > 4 ? 2 : 9);
-            float(to.x, to.y + 2.6, to.z, 'SQUELCH!', '#ffd23d'); ring(to.x, to.y, to.z, '#ffd23d', 3, .5); shake(.6); thud();
+          const where = hit ? S[4] : cs;
+          if (S[18] !== lost) {                            // road lost: everybody back to the lantern
+            if (S[18] > lost) { const ids = P.map(p => p.peer).sort(), k = ids.indexOf(me.peer), to = lanePos(S[19] + 1, (k - (ids.length - 1) / 2) * 1.2); ctx.place?.(to.x, to.y, to.z, Math.atan2(to.dx, to.dz)); ctx.say?.(info.speaker, 'It got past you! Back up the hill, and RUN!', info.color); invuln = t + 2; }
+            lost = S[18];
+          } else if (t > S[1] && me.alive && !down(me) && (M.revived && s < cs + RAD + 3 || t > invuln && (hit ? s < where + RAD + 1.3 : s < cs - 1 && s > cs - 40))) {
+            const back = M.revived;                        // squashed: flattened, thrown just clear of it, and it is still coming
+            invuln = t + 1.9;
+            const to = lanePos(Math.min(LEN - 3, where + RAD + 3.6));
+            ctx.place?.(to.x, to.y, to.z, Math.atan2(to.dx, to.dz));
+            if (!back) { hurt(34); ctx.hold?.(.55); float(to.x, to.y + 2.6, to.z, 'SQUELCH!', '#ffd23d'); ring(to.x, to.y, to.z, '#ffd23d', 3, .5); shake(.6); thud(); }
           }
         }
         M.watch('stall', S[5], v => { if (v > t + 1.8) { shake(.35); thud(); float(p.x, p.y + 5.4, p.z, 'DOINK!', '#ffffff'); emit(p.x + p.dx * 2.4, p.y + 1.4, p.z + p.dz * 2.4, ['#a86a34', '#c89858', '#ffd23d'], { n: 40, speed: 6, up: 5, size: .26 }); } });
@@ -549,7 +570,7 @@ export function createEventsC(ctx) {
       const S = M.S;            // 4,5 position, 6 facing, 7 mode, 8 mode until, 9 hits, 10 trips, 11 next egg, 12 boarding, 13 next rest, 14 hits needed, 15 trips needed, 16,17 golden egg, 18 egg: 0 none, 1 whole, else cracked at
       const view = { x: 0, y: 1.6, z: -4, yaw: 0 };
       const lastHit = new Map();
-      let sprint = -9;
+      let sprint = -9, hitAt = 0, trodden = 0;
       let gait = 0, boots = [], last = null;
       const house = new THREE.Group(); M.root.add(house);
       const body = new THREE.Group(); house.add(body);
@@ -604,13 +625,20 @@ export function createEventsC(ctx) {
 
       const spot = (x, z, yaw, lx, lz) => [x + Math.cos(yaw) * lx + Math.sin(yaw) * lz, z - Math.sin(yaw) * lx + Math.cos(yaw) * lz];
       const inMud = (x, z) => MUD.some(([a, b, m]) => hyp(x - a, z - b) < m);
-      M.begin = (t, P) => { S[4] = 0; S[5] = -4; S[13] = t + 10; S[14] = P.length > 1 ? 6 : 4; S[15] = P.length > 1 ? 5 : 4; S[11] = t + 6; };
+      M.begin = (t, P) => { S[4] = 0; S[5] = -4; S[13] = t + 8; S[14] = P.length > 1 ? 6 : 3; S[15] = P.length > 1 ? 4 : 3; S[11] = t + 6; hitAt = t; };
+      M.setback = () => {                            // it gets back on its feet
+        if (S[0] !== 1 || S[3]) return false;
+        S[10] = Math.max(0, S[10] - 1); S[9] = 0; S[12] = 0; S[7] = 0; S[18] = 0; S[13] = ctx.time() + 6;
+        M.fail();
+        return true;
+      };
       M.host = (dt, t, P, swings) => {
         const alive = M.alive();
-        if (S[7] === 1 && t >= S[8]) { S[7] = 0; S[13] = t + 7; }
+        if (S[7] === 1 && t >= S[8]) { S[7] = 0; S[13] = t + 6; hitAt = t; }
         if (S[7] === 0) {
+          if (S[9] > 0 && t - hitAt > 7) { S[9]--; hitAt = t - 3; }      // it shakes off old bruises
           const resting = t >= S[13];
-          if (t >= S[13] + 1.8) S[13] = t + (M.easy() ? 4.5 : 6.5);
+          if (t >= S[13] + 1.35) S[13] = t + (M.easy() ? 4.5 : 6);
           if (!resting) {
             let vx = 0, vz = 0;
             for (const p of alive) { const dx = S[4] - p.x, dz = S[5] - p.z, d = Math.max(.8, hyp(dx, dz)); vx += dx / d / d; vz += dz / d / d; }
@@ -621,8 +649,8 @@ export function createEventsC(ctx) {
               vx = lerp(vx, side * nz - nx * .35, k); vz = lerp(vz, -side * nx - nz * .35, k);
               m = hyp(vx, vz) || 1; vx /= m; vz /= m;
             }
-            let v = [3.4, 3.7, 3.9, 4.05][Math.min(3, S[10])];
-            if (t - sprint < .9) v = 6.2;
+            let v = [4.7, 5.1, 5.5, 5.8][Math.min(3, S[10])];
+            if (t - sprint < .7) v = 7.6;
             if (M.easy()) v *= .82;
             if (inMud(S[4], S[5])) v *= ctx.has?.('galoshes') ? .45 : .7;
             S[4] += vx * v * dt; S[5] += vz * v * dt;
@@ -643,7 +671,7 @@ export function createEventsC(ctx) {
             const near = [-1.15, 1.15].some(x => { const [a, b] = spot(S[4], S[5], S[6], x, .3); return hyp(w.x - a, w.z - b) < 2.5 && w.y < hillY(S[4], S[5]) + 2; });
             if (!near && hyp(w.x - S[4], w.z - S[5]) > 2.4) continue;
             lastHit.set(w.peer, t);
-            S[9]++; sprint = t; S[13] = Math.max(S[13], t + 3);
+            S[9]++; sprint = t; hitAt = t; S[13] = Math.max(S[13], t + 2.4);
             if (S[9] >= (M.easy() ? Math.max(1, S[14] - 1) : S[14])) {
               S[9] = 0; S[10]++;
               if (S[10] >= S[15]) { S[7] = 2; S[12] = 0; } else { S[7] = 1; S[8] = t + 3.4; }
@@ -656,7 +684,7 @@ export function createEventsC(ctx) {
           S[12] = clamp(S[12] + (there ? dt : -dt), 0, 1);
           if (S[12] >= .8) { S[7] = 3; M.win(); }
         }
-        if (t - S[1] > 70 * (S[2] + 1)) M.fail();                    // a long chase tires it out
+        if (t - S[1] > 100 * (S[2] + 1)) M.fail();                   // only a very long chase tires it out
       };
       M.view = (dt, t, P) => {
         const me = P[0];
@@ -713,6 +741,13 @@ export function createEventsC(ctx) {
           if (v >= S[15]) { ctx.say?.(info.speaker, 'It gave up! Quick, climb aboard by the door.', info.color); ctx.callout?.('BOARD BY THE DOOR'); }
           
         });
+        // get under its feet while it is running and you are trodden on
+        const under = hyp(me.x - view.x, me.z - view.z);
+        if (running && mode === 0 && !S[3] && me.alive && under < 1.9 && Math.abs(me.y - view.y) < 1.4 && ctx.time() > trodden) {
+          trodden = ctx.time() + 2;
+          hurt(18, (me.x - view.x) / (under || 1), (me.z - view.z) / (under || 1), 17);
+          float(me.x, me.y + 2.4, me.z, 'TRAMPLED!', '#ff6a5a'); shake(.4);
+        }
         // mud: slow going, unless somebody brought galoshes
         const shod = !!ctx.has?.('galoshes');
         if (last && me.alive && !S[3]) {
@@ -830,7 +865,8 @@ export function createEventsC(ctx) {
     const spots = Array.from({ length: 24 }, () => [(R() - .5) * 24, (R() - .5) * 20]);
     return mission(info, 23, M => {
       const S = M.S;            // 4 caught mask, 5 how many thieves, 6 last escape, 7..16 positions, 17..21 stunned until, 22 the cousins are out
-      const view = [];
+      const view = [], bit = new Map();
+      let alone = 0;
       let jackOn = false, jackPunch = 0;
       const clothes = ['#c83a4a', '#3a6ac8', '#4a9a4a', '#8a4ab8', '#d88a2a'];
       const thieves = clothes.map((c, i) => {
@@ -884,8 +920,21 @@ export function createEventsC(ctx) {
         for (let i = 0; i < 5; i++) { const a = (i - (S[5] - 1) / 2) * .75; S[7 + i * 2] = Math.sin(a) * 9; S[8 + i * 2] = 2 - Math.cos(a) * 3; }
       };
       const count = () => { let c = 0; for (let i = 0; i < n(); i++) c += caught(i); return c; };
+      // one climbs out of the basket
+      function climbOut(t) {
+        for (let i = n() - 1; i >= 0; i--) if (caught(i)) { S[4] &= ~(1 << i); S[7 + i * 2] = PEN.x + (i % 2 ? 3.6 : -3.6); S[8 + i * 2] = PEN.z + 2.5; S[17 + i] = t + .8; return true; }
+        return false;
+      }
+      M.setback = () => {
+        if (S[0] !== 1 || S[3]) return false;
+        const t = ctx.time(); climbOut(t); climbOut(t); S[6] = t; M.fail();
+        return true;
+      };
       M.host = (dt, t, P, swings) => {
         const alive = M.alive(), rolls = alive.filter(p => M.rolled(p)), lead = carrier();
+        // leave the basket unwatched and they help each other out of it
+        if (count() > 0 && !alive.some(p => hyp(p.x - PEN.x, p.z - PEN.z) < 7)) { if ((alone += dt) > (M.easy() ? 14 : 8)) { alone = 0; climbOut(t); S[6] = t; } }
+        else alone = 0;
         for (let i = 0; i < n(); i++) {
           if (caught(i)) continue;
           let x = S[7 + i * 2], z = S[8 + i * 2];
@@ -900,9 +949,9 @@ export function createEventsC(ctx) {
           let speed = 0;
           const pd = hyp(x - PEN.x, z - PEN.z);
           if (fear > 0 && pd < 7) { const k = (7 - pd) / 7 * 1.6 + .35; vx += (PEN.x - x) / Math.max(.5, pd) * k; vz += (PEN.z - z) / Math.max(.5, pd) * k; }
-          if (fear > 0) { speed = 2.2 + fear * 1.3; }
-          else if (i === lead && !M.easy()) { const h = HOLES[(Math.floor(t / 11) + i) % 2]; vx = h[0] - x; vz = h[1] - z; speed = .85; }
-          else { const s = spots[(Math.floor(t / 4 + i * 1.7) * 5 + i * 7) % 24]; vx = s[0] - x; vz = s[1] - z; speed = hyp(vx, vz) > .6 ? 1.1 : 0; }
+          if (fear > 0) { speed = 3.3 + fear * 1.9; }
+          else if (i === lead && !M.easy()) { const h = HOLES[(Math.floor(t / 8) + i) % 2]; vx = h[0] - x; vz = h[1] - z; speed = 1.6; }
+          else { const s = spots[(Math.floor(t / 3 + i * 1.7) * 5 + i * 7) % 24]; vx = s[0] - x; vz = s[1] - z; speed = hyp(vx, vz) > .6 ? 1.7 : 0; }
           let m = hyp(vx, vz) || 1; vx /= m; vz /= m;
           if (fear < .05) { const d = hyp(x - PEN.x, z - PEN.z); if (d < 5) { vx += (x - PEN.x) / d * 1.5; vz += (z - PEN.z) / d * 1.5; speed = Math.max(speed, 1.2); } }
           // walls: slide along them and drift back toward the middle
@@ -911,16 +960,16 @@ export function createEventsC(ctx) {
           for (let j = 0; j < n(); j++) if (j !== i && !caught(j)) { const dx = x - S[7 + j * 2], dz = z - S[8 + j * 2], d = hyp(dx, dz); if (d < 1.4 && d > .01) { vx += dx / d * .6; vz += dz / d * .6; } }
           m = hyp(vx, vz) || 1;
           if (M.easy()) speed *= .72;
-          if (t - S[1] > 45) speed *= clamp(1 - (t - S[1] - 45) / 110, .55, 1);      // little legs tire
+          if (t - S[1] > 110) speed *= clamp(1 - (t - S[1] - 110) / 180, .65, 1);    // little legs tire
           if (alive.length > 1) speed *= 1.1;
           if (t < S[17 + i]) speed = 0;
           // cornered: one dash back out between your ankles
           if (fear > 0 && Math.abs(x) > 11.5 && Math.abs(z) > 10.5 && -S[17 + i] < t && t >= S[17 + i]) S[17 + i] = -(t + 1.1);
-          if (-S[17 + i] > t) { vx = -x; vz = -z * 1.15; m = hyp(vx, vz) || 1; speed = 4.1; }
+          if (-S[17 + i] > t) { vx = -x; vz = -z * 1.15; m = hyp(vx, vz) || 1; speed = 6.2; }
           x = clamp(x + vx / m * speed * dt, -15, 15); z = clamp(z + vz / m * speed * dt, -14, 14);
           S[7 + i * 2] = x; S[8 + i * 2] = z;
           if (hyp(x - PEN.x, z - PEN.z) < 2.45) { S[4] |= 1 << i; }
-          else if (i === lead && fear < .05 && !M.easy() && t - S[6] > 6 && HOLES.some(h => hyp(x - h[0], z - h[1]) < 1.2)) {
+          else if (i === lead && fear < .05 && !M.easy() && t - S[6] > 4 && HOLES.some(h => hyp(x - h[0], z - h[1]) < 1.2)) {
             S[6] = t; M.fail();                            // out one hole, in the other
             const other = x < 0 ? HOLES[1] : HOLES[0]; S[7 + i * 2] = other[0] * .9; S[8 + i * 2] = other[1];
           }
@@ -954,6 +1003,11 @@ export function createEventsC(ctx) {
           q.pot.rotation.z = Math.sin(q.gait) * .12;
           q.stars.visible = !got && t < S[17 + i]; q.stars.rotation.y = t * 6;
           q.spotlight.visible = !got;
+          // they bite ankles and shove past
+          if (!got && S[0] === 1 && !S[3] && me.alive && t >= S[17 + i] && t > (bit.get(i) ?? 0)) {
+            const d = hyp(me.x - v.x, me.z - v.z);
+            if (d < .95 && Math.abs(me.y - townY(v.z)) < 1.2) { bit.set(i, t + 2); hurt(11, (me.x - v.x) / (d || 1), (me.z - v.z) / (d || 1), 13); float(me.x, me.y + 2.2, me.z, 'BITTEN!', '#ff6a5a'); }
+          }
           if (speed > 2.4 && Math.random() < dt * .8) float(v.x, townY(v.z) + 1.9, v.z, i % 2 ? 'eek!' : 'help!', '#ffffff');
           if (speed > 1.5 && Math.random() < dt * 9) emit(v.x, townY(v.z) + .1, v.z, ['#ffffff', '#e8d8b0'], { n: 2, speed: 1, up: .8, life: .4, size: .1 });
         });
@@ -970,7 +1024,7 @@ export function createEventsC(ctx) {
         M.watch('cousins', S[22], v => { if (v) { ctx.callout?.('THEIR COUSINS!'); ctx.say?.(info.speaker, 'Their cousins! Out of the mouse holes! Once more, big ones!', info.color); tune([400, 500, 400, 600], 'square', .1); } });
         M.watch('tired', S[0] === 1 && !S[3] && t > S[1] + 60 ? 1 : 0, v => { if (v) ctx.toast?.('The little thieves are getting tired!'); });
         M.watch('tip', S[0] === 1 && t > S[1] + 7 ? 1 : 0, v => { if (v) ctx.say?.(info.speaker, 'Scared crooks dive for cover. Chase them toward my basket!', info.color); });
-        M.watch('escape', S[6], v => { if (!v) return; ctx.say?.(info.speaker, 'One slipped through a mouse hole and out the other side!', info.color); tune([400, 300, 200], 'sawtooth', .1); shake(.3); hurt(4); });
+        M.watch('escape', S[6], v => { if (!v) return; ctx.say?.(info.speaker, 'One got away! Keep somebody by the basket!', info.color); tune([400, 300, 200], 'sawtooth', .1); shake(.3); });
         if (M.easy()) M.watch('cork', 1, () => { for (const [x, z] of HOLES) { model(M.root, b => { for (let k = 0; k < 2; k++) b.box(0, .6, 0, .9, 1.3, 1.6 - k * .3, '#c89060', 'sand', k * PI / 4); b.box(.02, .6, 0, 1.0, .2, 1.7, '#8a5c34', 'wood'); }, false, x + (x < 0 ? -.3 : .3), 0, z); emit(x, 1, z, '#c89060', { n: 20, speed: 3 }); } });
         if (M.rolled({ peer: 'me-stomp', dodge: me.dodge }) && S[0] === 1) { ring(me.x, me.y, me.z, '#fff4c0', 4.2, .4); shake(.3); tone(90, 40, .25, 'sawtooth', .14); emit(me.x, .15, me.z, ['#e8d8b0', '#ffffff'], { n: 22, speed: 7, up: 1, life: .4 }); }
         if (!jackOn && ctx.has?.('joker_card')) { jackOn = true; jack.visible = true; ctx.toast?.('The Joker Card: a giant jack-in-the-box helps out!'); tune([523, 494, 523, 784], 'triangle'); confetti(JACK.x, 3, JACK.z, 60); }
@@ -1438,9 +1492,16 @@ export function createEventsC(ctx) {
   function drainEvent(params) {
     const info = { name: 'Bath Time Escape', hint: 'Open grates, pump water, ride the soap', color: '#6ae8ff', speaker: 'Drip the Plumber', intro: 4, finale: 4.5,
       line: 'The stairs stop halfway! Hop on the soap and whack its tap to float up.', easier: 'I fitted a bigger tap. Every whack pumps more water now.', cheer: 'PLUG PULLED!' };
-    return mission(info, 13, M => {
-      const S = M.S;            // 4 water height, 5,6 valve bonks, 7 plug bonks, 8 needed, 9,10 soap pumps, 11 straggler waiting since, 12 last progress
-      let water = -3.5, washed = -9;
+    return mission(info, 14, M => {
+      const S = M.S;            // 4 water height, 5,6 valve bonks, 7 plug bonks, 8 needed, 9,10 soap pumps, 11 straggler waiting since, 12 last progress, 13 the rising tide
+      let water = -3.5, washed = -9, warned = false;
+      // a spot on the stairs just above the tide
+      const above = tide => {
+        const y = tide + 1.7, on = (h, yy) => { const th = h.a0 + .25 + clamp((yy - h.y0) / (h.y1 - h.y0), 0, 1) * (h.sweep - .5); return around(10, th, helixY(h, th)); };
+        if (y <= HELIX[0].y1) return on(HELIX[0], Math.max(.3, y));
+        if (y <= HELIX[1].y1) return on(HELIX[1], Math.max(HELIX[1].y0 + .2, y));
+        return [0, 22, 4];
+      };
       const soapY = [7, 17.5], soapSet = [7, 17.5];
       const pumps = () => Math.max(2, (M.solo() ? 6 : 7) - (M.easy() ? 1 : 0) - (ctx.has?.('pocket_cloud') ? 2 : 0));
       const aboard = (p, i) => { const [x, y, z] = soapAt(i, soapY[i]); return Math.abs(p.x - x) < 2.8 && Math.abs(p.z - z) < 2.8 && Math.abs(p.y - y) < 1.4; };
@@ -1497,7 +1558,12 @@ export function createEventsC(ctx) {
       });
       const tapAt = (i, y) => { const q = SOAP[i], u = clamp((y - q.y0) / (q.y1 - q.y0), 0, 1), th = lerp(q.a0, q.a1, u), [x, , z] = soapAt(i, y); return [x + Math.sin(th) * 1.7, y, z + Math.cos(th) * 1.7]; };
 
-      M.begin = (t, P) => { S[4] = -3.5; S[8] = P.length > 1 ? 4 : 3; S[11] = 0; S[12] = t; };
+      M.begin = (t, P) => { S[4] = -3.5; S[8] = P.length > 1 ? 4 : 3; S[11] = 0; S[12] = t; S[13] = -3.5; };
+      M.setback = () => {                            // the pumps slip; the tide falls back far enough to start again
+        if (S[0] !== 1 || S[3]) return false;
+        S[13] = Math.max(-3.5, S[13] - 8); S[9] = Math.max(0, S[9] - 3); S[10] = Math.max(0, S[10] - 3); S[7] = 0; M.fail();
+        return true;
+      };
       M.host = (dt, t, P, swings) => {
         const alive = M.alive(), need = pumps();
         if (t - S[12] > 55 * (S[2] + 1)) M.fail();
@@ -1510,6 +1576,8 @@ export function createEventsC(ctx) {
           });
           if (hyp(w.x, w.z + 1.5) < 2.8 && Math.abs(w.y - 22) < 1.6) { lastHit.set(w.peer, t); if (++S[7] >= S[8]) M.win(); }
         }
+        // the tide never stops coming
+        if (t > S[1] + 9) S[13] = Math.min(20.6, S[13] + (M.easy() ? .2 : M.solo() ? .27 : .31) * dt);
         // the water stands where the pumps put it: never higher
         S[4] = S[10] > 0 ? lerp(17.2, 21.7, Math.min(1, S[10] / need)) : S[9] > 0 ? lerp(6.7, 10.2, Math.min(1, S[9] / need)) : -3.5;
         // a friend left at the foot of a raised raft: it drains back for them
@@ -1524,6 +1592,7 @@ export function createEventsC(ctx) {
         const me = P[0];
         const goal = S[0] ? num(S[4], -3.5) : -3.5;
         water += clamp(goal - water, -dt * 6, dt * (goal - water > 4 ? 7 : 1.6));
+        const tide = S[0] ? num(S[13], -3.5) : -3.5;
         SOAP.forEach((q, i) => {
           soapY[i] = clamp(water + .3, q.y0, q.y1);
           const [x, y, z] = soapAt(i, soapY[i]), [tx, ty, tz] = tapAt(i, soapY[i]);
@@ -1541,8 +1610,8 @@ export function createEventsC(ctx) {
           M.watch('glug', Math.floor(u * 5), () => { tone(220 - u * 30, 60, .25, 'sine', .16); shake(.25); });
           ducks.forEach(d => d.rotation.y += dt * 5);
         } else chain.position.y = 0;
-        sea.position.y = water; sea.rotation.y = S[3] ? t * 1.6 : Math.sin(t * .2) * .05;
-        foam.position.y = water + .05 + Math.sin(t * 2) * .03; foam.rotation.y = t * .25;
+        sea.position.y = S[3] ? water : Math.max(water, tide); sea.rotation.y = S[3] ? t * 1.6 : Math.sin(t * .2) * .05;
+        foam.position.y = sea.position.y + .05 + Math.sin(t * 2) * .03; foam.rotation.y = t * .25;
         whirl.visible = !!S[3]; whirl.position.y = water + .12; whirl.rotation.y = -t * 5;
         ducks.forEach((d, i) => { const th = i * 2.2 + t * (S[3] ? 1.8 : .09), r = S[3] ? 15 - (t - S[3]) * 2 : 17 + i; d.position.set(Math.sin(th) * r, water + Math.sin(t * 1.7 + i) * .12, Math.cos(th) * r); if (!S[3]) d.rotation.set(Math.sin(t * 1.3 + i) * .08, th + PI / 2, 0); });
         if (Math.random() < dt * 9 && !S[3]) { const th = Math.random() * TAU, r = 4 + Math.random() * 14; emit(Math.sin(th) * r, water + .2, Math.cos(th) * r, ['#ffffff', '#d0fcff'], { n: 1, speed: .2, up: 1.6, g: -.5, life: 1.2, size: .2 }); }
@@ -1562,12 +1631,18 @@ export function createEventsC(ctx) {
         pointer.visible = !S[3] && S[0] === 1;
         pointer.position.set(next.x, next.y + 3.2 + Math.sin(t * 5) * .2, next.z);
         M.watch('cloud', ctx.has?.('pocket_cloud') ? 1 : 0, v => { if (v) { ctx.toast?.('The Pocket Cloud: each whack pumps more water!'); tune([659, 880, 1318], 'sine'); } });
-        // a friend pumped the bath over your head: you simply bob up beside the soap, no harm done
-        if (S[0] === 1 && !S[3] && me.alive && t > S[1] && me.y < water - .8 && t - washed > 3) {
-          washed = t;
-          const i = S[10] > 0 ? 1 : 0, [x, y, z] = soapAt(i, soapY[i]);
-          ctx.place?.(x, y, z, PI);
-          float(x, y + 2.6, z, 'BOB!', '#6ae8ff'); emit(x, y + .4, z, ['#ffffff', '#6ae8ff'], { n: 30, speed: 4, up: 4 }); tone(600, 150, .4, 'sine', .14);
+        // caught by the tide: a mouthful of it, and thrown a little way up the stairs
+        const surface = sea.position.y, gap = me.y - surface;
+        if (S[0] === 1 && !S[3] && t > S[1] && me.alive) {
+          if (gap > 3.5) warned = false;
+          else if (gap < 2 && !warned && tide > water) { warned = true; ctx.callout?.(params?.choco ? 'THE CHOCOLATE!' : 'THE TIDE!'); tone(200, 500, .4, 'sawtooth', .1); }
+          if (M.revived && gap < .2 || gap < -.45 && t - washed > 2.6) {
+            const back = M.revived; washed = t;
+            const [x, y, z] = above(surface);
+            ctx.place?.(x, y, z, PI);
+            if (!back) { hurt(26); float(x, y + 2.6, z, 'GLUG!', '#ff6a5a'); shake(.4); }
+            emit(x, y + .4, z, params?.choco ? ['#7a4420', '#c8905a'] : ['#ffffff', '#6ae8ff'], { n: 30, speed: 4, up: 4 }); tone(600, 150, .4, 'sine', .14);
+          }
         }
         if (top) pointer.visible = !S[3];
       };
@@ -1885,12 +1960,12 @@ export function createEventsC(ctx) {
       pieces: [
         { k: 'deck', x: 0, y: 0, z: 21, w: 12, d: 8 },
         // a crate raft she sucks toward the tin roof with every breath
-        { k: 'deck', x: 0, y: 0, z: 14.5, w: 5, d: 5, skin: 'crate', move: { to: [0, 0, -6.5], period: 8, hold: 2.4 } },
+        { k: 'deck', x: 0, y: 0, z: 14.5, w: 5, d: 5, skin: 'crate', move: { to: [0, 0, -6.5], period: 6, hold: 1.6 } },
         { k: 'deck', x: -4, y: 0, z: 1.5, w: 10, d: 8, skin: 'tin' },
         // oars up to the lid of a swallowed teapot, a box raft across, then her teeth up to the ledge
         { k: 'ramp', a: [-7, 0, -2], b: [-10, 3, -10.5], w: 3.6, flatA: .8, flatB: .8, look: 'plank' },
         { k: 'deck', x: -10, y: 3, z: -13, w: 8, d: 6, skin: 'tin' },
-        { k: 'deck', x: -3.5, y: 3, z: -13, w: 5, d: 5, skin: 'box', move: { to: [7, 0, 0], period: 8, hold: 2.4, phase: 4 } },
+        { k: 'deck', x: -3.5, y: 3, z: -13, w: 5, d: 5, skin: 'box', move: { to: [7, 0, 0], period: 6, hold: 1.6, phase: 3 } },
         { k: 'deck', x: 10, y: 3, z: -13, w: 8, d: 6, skin: 'crate' },
         { k: 'ramp', a: [10, 3, -16], b: [4.5, 6, -24], w: 3.6, flatA: .8, flatB: .8, look: 'stairs' },
         { k: 'deck', x: -1.5, y: 6, z: -24, w: 10, d: 8, skin: 'tongue' },
@@ -1935,7 +2010,9 @@ export function createEventsC(ctx) {
       line: 'Gulped! Ride her breaths, climb the junk, and whack that dangly thing!', easier: 'She is ticklish now. It takes fewer whacks!', cheer: 'AAAH-CHOOO!' };
     return mission(info, 8, M => {
       const S = M.S;            // 4 tickles, 5 needed, 7 uvula hidden until
-      const gulpU = t => (((t % 8) + 8) % 8 - 2.4) / 1.6;       // 0..1 while the crate raft is being sucked in
+      const gulpU = t => (((t % 5.6) + 5.6) % 5.6 - 1.6) / 1.35;  // 0..1 while a gulp sweeps through
+      const sway = t => S[4] ? Math.sin(t * 2.2) * 2.6 : 0;        // once tickled it swings about
+      let swept = -1;
       let wig = 0, otter = false, sneezed = false;
       const lastHit = new Map();
       // the sea she swallowed
@@ -1976,12 +2053,17 @@ export function createEventsC(ctx) {
       friend.visible = false;
       M.begin = (t, P) => { S[4] = 0; S[5] = P.length > 1 ? Math.min(9, 6 + P.length) : 7; };
       const hidden = t => t < S[7];
+      M.setback = () => {                            // she gets her breath back
+        if (S[0] !== 1 || S[3]) return false;
+        S[4] = Math.max(0, S[4] - 2); S[7] = ctx.time() + 2; M.fail();
+        return true;
+      };
       M.host = (dt, t, P, swings) => {
-        if (t - S[1] > 80 * (S[2] + 1)) M.fail();
+        if (t - S[1] > 110 * (S[2] + 1)) M.fail();
         for (const w of swings) {
           if (hidden(t) || t - (lastHit.get(w.peer) ?? -9) < .4) continue;
-          if (hyp(w.x, w.z + 27) > 3.4 || Math.abs(w.y - 6) > 1.6) continue;
-          lastHit.set(w.peer, t); S[4]++; S[7] = t + (S[4] % 2 ? 1.6 : 5);      // two quick hees, then she needs a breath
+          if (hyp(w.x - sway(t), w.z + 27) > 3 || Math.abs(w.y - 6) > 1.6) continue;
+          lastHit.set(w.peer, t); S[4]++; S[7] = t + (S[4] % 2 ? 2.2 : 5);      // two quick hees, then she needs a breath
           if (S[4] >= S[5] - (M.easy() ? 2 : 0)) M.win();
           break;
         }
@@ -1995,15 +2077,21 @@ export function createEventsC(ctx) {
         M.watch('gulp', gulping ? 1 : 0, v => { if (v) { tone(300, 40, 1.2, 'sawtooth', .12); shake(.25); if (me.y < 1 && me.z > 6) float(me.x, me.y + 3, me.z, 'GULP!', '#ffb04a'); } });
         wave.visible = gulping;
         if (gulping) { const u = u0; wave.position.set(0, -.5 + Math.sin(u * PI) * .5, 28 - u * 58); wave.scale.y = .5 + Math.sin(u * PI) * .8; if (Math.random() < dt * 30) emit(Math.random() * 24 - 12, .2, 28 - u * 58, ['#ffffff', '#a8e8f0'], { n: 3, speed: 2, up: 3 }); }
+        // the gulp sweeps the low decks: roll through it or be washed down her throat
+        if (gulping && me.alive && me.y < 1.3 && swept !== Math.floor(t / 5.6) && Math.abs(me.z - wave.position.z) < 1.2) {
+          swept = Math.floor(t / 5.6);
+          hurt(18, 0, -1, 20); float(me.x, me.y + 2.4, me.z, 'SWEPT!', '#ff6a5a');
+        }
         sea.position.y = -.8 + Math.sin(t * 1.7) * .06 + (soon ? -.3 : 0);
         sea.position.z = Math.sin(t * .6) * .4;
         wig = Math.max(0, wig - dt * .8);
         const up = hidden(t) && !S[3];
         uvula.position.y = lerp(uvula.position.y, up ? 18.5 : 13.5, Math.min(1, dt * 5));
+        uvula.position.x = S[3] ? 0 : sway(t); uvMark.position.x = pointer.position.x = uvula.position.x;
         uvula.rotation.z = Math.sin(t * 14) * wig * .5 + Math.sin(t * 1.4) * .05; uvula.rotation.x = Math.sin(t * 11) * wig * .25;
         uvula.scale.setScalar(1 + wig * .18);
         uvMark.visible = pointer.visible = !up && !S[3] && S[0] === 1; uvMark.rotation.y = t;
-        pointer.position.set(0, 10.2 + Math.sin(t * 5) * .2, -26.8);
+        pointer.position.set(uvula.position.x, 10.2 + Math.sin(t * 5) * .2, -26.8);
         friend.position.set(-3.6 + Math.sin(t * .7) * .3, -.55 + Math.sin(t * 2) * .1, 27); friend.rotation.y = PI - .4;
         if (otter && soon && Math.random() < dt * 10) emit(-3.3, .9, 26, ['#ff9aa8', '#ffffff'], { n: 1, speed: .3, up: 1.4, g: -.6, life: 1, size: .14 });
         M.watch('tickle', S[4], (v, o) => {
@@ -2035,7 +2123,7 @@ export function createEventsC(ctx) {
       };
       M.target = () => {
         const me = M.me(), at = (x, y, z) => ({ x, y, z });
-        if (me.y > 5) return at(0, 6, -26.6);
+        if (me.y > 5) return at(sway(ctx.time()), 6, -26.6);
         if (me.y > 2) return me.x > 5 ? (me.z > -16.5 && me.y < 3.5 ? at(10, 3, -16) : at(4.5, 6, -24)) : at(-3.5, 3, -13);
         if (me.z > 6) return me.z < 11.5 ? at(-4, 0, 1.5) : at(0, 0, 14.5);      // aboard the raft at its far end, the way is onward
         return me.z < -2 ? at(-10, 3, -12) : at(-7, 0, -2);

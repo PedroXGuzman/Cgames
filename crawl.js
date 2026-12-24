@@ -2443,7 +2443,13 @@ export function createCrawl(api) {
   const bar = document.createElement('div'); bar.id = 'advBar';
   const button = (label, press) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.hidden = true; b.onclick = () => { b.blur(); press(); }; bar.append(b); return b; };
   const mapButton = button('Map', () => saga.map.show({ isHost: true }));
-  const helpButton = button('Gran helps', () => H.finishNow());
+  // a last resort, and always a choice: one tap asks, a second within a few seconds skips the part
+  let asked = 0;
+  const helpButton = button('Ask Gran to skip this', () => {
+    if (performance.now() - asked < 4000) { asked = 0; helpButton.textContent = 'Ask Gran to skip this'; H.finishNow(); return; }
+    asked = performance.now(); helpButton.textContent = 'Skip it? Tap again';
+    setTimeout(() => { if (asked) helpButton.textContent = 'Ask Gran to skip this'; asked = 0; }, 4000);
+  });
   const homeButton = button('Back to camp', () => { if (run.host && run.beat === 'home') goTo('camp', 'camp'); });
   document.body.append(bar);
   function drawBar() {
