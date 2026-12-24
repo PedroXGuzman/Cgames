@@ -500,6 +500,8 @@ const gorge = (() => {
     lm: site(0, 14, -12, 4, 2), hide: site(0, 4, 22, 7, 6), npc: site(-31, 12, 28, 2, 2), s0: site(-29, 12, 31.6, 1, 1), s1: site(-12.6, 12, 38, 1, 1)
   };
   const slot = [[-9, -46], [-10, -26], [-12.5, -8], [-11.5, 8], [-7, 22], [7, 32], [14, 46]];
+  // three rocks where a ramp's side rose about knee high: a goblin stepping on there dropped down inside the stone for good
+  for (const [x, z, w, d] of [[-36.6, 7.8, 1.8, 2], [15.8, -21.3, 1.8, 2], [-32.9, -9, 2, 1.6]]) P.add({ k: 'block', x, z, w, d, y0: 3.4, y1: 5.7, skin: 'cliff' });
   const ledge = (x, z, w, d, y) => [{ op: 'level', shape: { rect: [x, z, w, d] }, y }];       // the bands colour them by height
   const map = {
     id: 'river_gorge', name: 'The Red Gorge', line: 'The log gate is shut and the egg is getting chilly. Climb.', cast: 'titanwalk',
@@ -575,9 +577,9 @@ const gorge = (() => {
         ...ledge(2, -35.5, 12, 11, 22),
         // nooks: a cave behind the winch, one in the west wall, one under the hawk
         { op: 'cave', pts: [[2, 22, -40], [3, 22, -44]], w: 4.2, h: 4 },
-        { op: 'cave', pts: [[-36, 0, 17], [-41.5, 0, 19]], w: 4.6, h: 4 },
-        { op: 'cave', shape: { at: [-41, 19], r: 3.4 }, y: 0, h: 4.6 },
-        { op: 'cave', pts: [[24, 0, 29], [27, 0, 37]], w: 4.4, h: 3.8 }
+        { op: 'cave', pts: [[-36, 0, 17], [-41.5, 0, 19]], w: 4.6, h: 5.4 },     // (tall: the risen river floats you in them)
+        { op: 'cave', shape: { at: [-41, 19], r: 3.4 }, y: 0, h: 5.4 },
+        { op: 'cave', pts: [[24, 0, 29], [27, 0, 37]], w: 4.4, h: 5.4 }
       ]
     },
     pieces: P.pieces,
@@ -781,7 +783,9 @@ const mint = (() => {
         tunnel([[33, 14, -33], [25, 14, -37.5]], 4.8, 4.6),                     // iris to the jar (barred)
         // odd corners
         chamber(-30, -39.6, 6, 4.4, 5, 4, 'den'),
-        { op: 'raise', shape: { rect: [38, -2, 4, 5] }, y: 12.5 }
+        { op: 'raise', shape: { rect: [38, -2, 4, 5] }, y: 12.5 },
+        // a buttress out of the pit beside g3: the tunnel has no west wall there, and a turning roll went round the doors
+        { op: 'raise', shape: { rect: [20.5, -27.8, 4, 3.6] }, y: 16.8 }, { op: 'paint', shape: { rect: [20.5, -27.8, 4, 3.6] }, walk: false }
       ]
     },
     pieces: P.pieces,
@@ -793,7 +797,11 @@ const mint = (() => {
     sites, graph: 'a+b > c > top',
     gates: [
       { id: 'g1', x: -8.9, y: .15, z: 15.4, w: 7.8, yaw: Math.atan2(6.8, -1.6), needs: ['a', 'b'] }, { id: 'g2', x: 10.4, y: 1.3, z: 16.9, w: 7.8, yaw: Math.atan2(-8.8, -1.8), needs: ['a', 'b'] },
-      { id: 'g3', x: 25.3, y: 12.4, z: -27.8, w: 5.8, yaw: Math.atan2(-2.5, -10), needs: ['c'] }, { id: 'g4', x: 29.6, y: 14, z: -35, w: 5.4, yaw: Math.atan2(-8, -4.5), needs: ['c'] }
+      { id: 'g3', x: 25.3, y: 12.4, z: -27.8, w: 5.8, yaw: Math.atan2(-2.5, -10), needs: ['c'] }, { id: 'g4', x: 29.6, y: 14, z: -35, w: 5.4, yaw: Math.atan2(-8, -4.5), needs: ['c'] },
+      // the three ways on from the counting house (the chute, the gallery, the west tunnel): a goblin already out on the
+      // rings or a chamber floor can leap down to the vault past g1 and g2, so nobody gets out there before room a is won
+      { id: 'g5', x: 35.6, y: 16, z: 22.4, w: 7, yaw: Math.atan2(5, -8), needs: ['a'] }, { id: 'g6', x: 28, y: 18, z: 22.4, w: 6, yaw: Math.atan2(-2.4, -9), needs: ['a'] },
+      { id: 'g7', x: -14.6, y: 10.8, z: 26.8, w: 6.4, yaw: Math.atan2(-13, -5), needs: ['a'] }
     ],
     zones: [{ x: 31, y: 18, z: 29, r: 5, yaw: PI / 6, pitch: .55, dist: 8 }, { x: 0, y: -4, z: 2, r: 8, yaw: 0, pitch: .42, dist: 10.5 }, { x: 0, y: 8, z: -36, r: 3, yaw: PI, pitch: .6, dist: 8 }],
     secrets: [[0, 8, -37], [15, 2.35, -16], [-31, 5, -40]],

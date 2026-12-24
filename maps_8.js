@@ -796,7 +796,9 @@ const game_ladders = (() => {
     sites, graph: 'a|b > c > top',
     flags: ['backslide'],
     switches: [{ flag: 'backslide', k: 'plate', at: [-7.5, 4, 22.4], mode: 'hold' }],
-    gates: [{ id: 'g1', x: -1.5, y: 18, z: 1.5, w: 6, yaw: 0, needs: ['a', 'b'], any: true }, { id: 'g2', x: 1.5, y: 28, z: -29.25, w: 4.5, yaw: PI / 2, needs: ['c'] }],
+    gates: [{ id: 'g1', x: -1.5, y: 18, z: 1.5, w: 6, yaw: 0, needs: ['a', 'b'], any: true }, { id: 'g2', x: 1.5, y: 28, z: -29.25, w: 4.5, yaw: PI / 2, needs: ['c'] },
+      // across the green snake: its rider would otherwise roll all the way up it, round g1
+      { id: 'g3', x: -26.5, y: 14.3, z: -2.55, w: 8.4, yaw: -1.42, needs: ['a', 'b'], any: true }],
     zones: [{ x: 10, y: 28, z: -28, r: 6, yaw: 0, pitch: .4, dist: 9.4 }, { x: -1.5, y: 18, z: 7.5, w: 12, d: 7, h: 6, yaw: 0, pitch: .5, dist: 8.6 }, { x: -34, y: 0, z: 32, r: 5, yaw: -.5, pitch: .5, dist: 8.6 }],
     secrets: [[-26, 12, 40], [29, 0, -13], [-36.6, 10, -23.6]],
     nooks: [[-25.5, 12, 37.6], [33.4, 0, -12.8], [-37.4, 0, 27.8], [-37, 10, -23], [-33, 9, -36], [34, 6, -26]],
@@ -1235,6 +1237,7 @@ const jelly = (() => {
   G.lv(22.5, -9, 34.5, 4.5, 4);                      // wreck mast
   G.lv(25.5, 28.5, 36, 39, 6);                       // diving cradle
   G.knob(-24, -34, 5, 2); G.knob(38, -24, 4, 4);   // reef heads
+  P.add({ k: 'block', x: 42, z: -24.75, w: 6, d: 10.5, y0: -9, y1: 4, top: true, skin: 'reef' });   // the sea bed behind the east reef head, filled: no way back out of it
   // the mother bell's doorstep, the throat that leads under her, and her own floor
   G.lv(-6, -7.5, 6, 1.5, 14); G.lv(-3, -12, 3, -7.5, 14);
   G.up(-6, -13.5, -3, -7.5, 22); G.up(3, -13.5, 6, -7.5, 22);
