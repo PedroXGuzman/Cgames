@@ -6,24 +6,29 @@
 import { planOrder } from './layers.js';
 
 export const FLOORS_3D = {
-  'maps_1.js': ['birthday', 'blades', 'anvil'],
-  'maps_2.js': ['kitchen', 'titanwalk', 'origami'],
-  'maps_3.js': ['sleeper', 'charge', 'mirror'],
-  'maps_4.js': ['choco', 'leviathan', 'hoard', 'wedding'],
-  'maps_5.js': ['toybox', 'cathedral', 'hourglass', 'pinball'],
-  'maps_6.js': ['shrine', 'clock', 'eyes', 'mammoth'],
-  'maps_7.js': ['rave', 'chess', 'boneyard', 'stairs'],
-  'maps_8.js': ['hive', 'library', 'jelly', 'seed']
-  // still being rebuilt: maps_9.js (carnival, lighthouse, railway, volcano) and maps_10.js (moon, kites)
+  'maps_1.js': ['birthday', 'blades', 'anvil', 'sky_stalk', 'river_sea', 'game_dice'],
+  'maps_2.js': ['kitchen', 'titanwalk', 'origami', 'sky_pastures', 'shadow_roofs', 'game_orrery'],
+  'maps_3.js': ['sleeper', 'charge', 'mirror', 'sky_works', 'shadow_locks', 'game_table'],
+  'maps_4.js': ['choco', 'leviathan', 'hoard', 'wedding', 'sky_castle', 'shadow_gala'],
+  'maps_5.js': ['toybox', 'cathedral', 'hourglass', 'pinball', 'sky_spire', 'shadow_archive'],
+  'maps_6.js': ['shrine', 'clock', 'eyes', 'mammoth', 'river_falls', 'shadow_citadel'],
+  'maps_7.js': ['rave', 'chess', 'boneyard', 'stairs', 'river_gorge', 'shadow_mint'],
+  'maps_8.js': ['hive', 'library', 'jelly', 'seed', 'river_market', 'game_ladders'],
+  // maps_9.js and maps_10.js: only their road maps yet (carnival, lighthouse, railway, volcano, moon and kites are
+  // still being rebuilt)
+  'maps_9.js': ['river_wheels', 'game_marbles'],
+  'maps_10.js': ['sky_farm', 'river_caves', 'game_cards']
 };
 
-const MAPS = {};
-await Promise.all(Object.entries(FLOORS_3D).map(async ([file, ids]) => {
-  try {
-    const all = (await import('./' + file)).MAPS;
-    for (const id of ids) if (all?.[id]) MAPS[id] = all[id];
-  } catch (e) { console.warn('3D maps missing', file, e); }
+const MAPS = {}, FILES = {};
+await Promise.all(Object.keys(FLOORS_3D).map(async file => {
+  try { FILES[file] = (await import('./' + file)).MAPS ?? {}; } catch (e) { console.warn('3D maps missing', file, e); }
 }));
+// a listed map is taken from its own file, or from whichever other file has it now (maps move between rebuilds)
+for (const [file, ids] of Object.entries(FLOORS_3D)) for (const id of ids) {
+  const map = FILES[file]?.[id] ?? Object.values(FILES).find(f => f[id])?.[id];
+  if (map) MAPS[id] = map;
+}
 export const map3d = id => MAPS[id] ?? null;
 export const listed3d = () => Object.keys(MAPS);
 
@@ -55,7 +60,9 @@ export function plan3d(map, specs) {
     rooms.push({ spec, site: id, x: s.x, y: s.y, z: s.z, w: s.w, d: s.d, R: Math.max(5.8, Math.min(8.6, Math.min(s.w, s.d) / 2 + .4)) });
   };
   const late = ['c', 'b', 'a'], early = ['a', 'b', 'c'];
-  if (specs.length === 1) take(specs[0], specs[0].area === 0 ? st[0] : st[st.length - 1], specs[0].area === 0 ? early : late);
+  // a road map's plan names the area of each room itself
+  if (specs.every(q => q.site)) for (const spec of specs) take(spec, { ids: [spec.site] }, [spec.site]);
+  else if (specs.length === 1) take(specs[0], specs[0].area === 0 ? st[0] : st[st.length - 1], specs[0].area === 0 ? early : late);
   else if (specs.length) {
     // the later room claims its barrier first, so a map with one barrier keeps it for the livelier fight
     const [first, ...rest] = [...specs].sort((a, b) => a.area - b.area);

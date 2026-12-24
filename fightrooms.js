@@ -32,6 +32,7 @@ const smooth = v => { const t = clamp(v, 0, 1); return t * t * (3 - 2 * t); };
 const GRACE = 3.5;                      // seconds of plain fighting before a room's twist begins
 
 /* ================= the plan: what every floor holds ================= */
+// (the road maps of Act II keep their rooms in roads.js)
 // area: 0 = first arena (its gate is gate 0), 1 = second (gate 1). No twist = a plain good fight. [] = a calm walk.
 const P = (area, twist, look, title, how) => ({ area, twist, look, title, how });
 const F = area => P(area);

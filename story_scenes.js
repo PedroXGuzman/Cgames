@@ -12,6 +12,7 @@
 import { PEOPLE, CINES, MAP_IDS } from './saga.js';
 import { folk as folkDefault, babble as babbleDefault } from './questkit.js';
 import { createPortals } from './portals.js';
+import * as ROAD from './roads.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -59,6 +60,7 @@ export const WORDS = {
   seed: W('Everyone\'s scared. I\'m NOT coming out.', 'Then we\'ll play until you aren\'t.', 'Skipping roots! Roll when they come round!', 'Hee! I grew! I\'ll drop fruit all along your table.', 'Pudding is going to love fruit.'),
   volcano: W('Mordax sits on my fire with your chairs round him!', 'Those chairs are promises. Get every one.', 'Waiters on the run! Knock the chairs free!', 'Chairs home, fire\'s mine. Light the supper fire!', 'Now for him. Budge up, Mordax.')
 };
+Object.assign(WORDS, ROAD.WORDS);                    // the road maps of Act II
 export const FLOOR_IDS = Object.keys(WORDS);
 export const actOf = id => { const i = MAP_IDS.indexOf(id); return i < 9 ? 1 : i < 33 ? 2 : i < 49 ? 3 : 4; };
 const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V'];
@@ -123,6 +125,8 @@ const LOOK = {
   pinball: ['visor', '#d8b05a', '#2a6a5a', 1, 'sad', 'cheer'], mammoth: ['hood', '#ffb0c8', '#8a5a7a', 1.15, 'cheer', 'cheer'], stairs: ['timer', '#d8c8a0', '#8a7a5a', 1, 'sad', 'nod'],
   seed: ['sprout', '#c8b890', '#8a6a3a', .7, 'shiver', 'cheer'], volcano: ['ash', '#b090e0', '#8a3a2a', 1.05, 'angry', 'cheer']
 };
+
+Object.assign(LOOK, ROAD.LOOK);
 
 function goblinParts(skin, robe, extra = {}) {
   return {
@@ -193,6 +197,7 @@ const THING = {
   seed: (v, g, ok) => { v(0, .24, 0, .8, .48, .8, '#c86a3a', 'sand'); v(0, .52, 0, .94, .12, .94, '#d8784a', 'sand'); v(0, .6, 0, .7, .05, .7, '#4a3020', 'sand'); if (ok) { v(0, 1.3, 0, .16, 1.4, .16, '#8a5a2b', 'bark'); for (const [x, y, s] of [[0, 2.15, .9], [-.45, 1.85, .6], [.45, 1.9, .6]]) v(x, y, 0, s, s * .7, s * .8, '#6ac84a', 'leaf', 0, x); for (const [x, y] of [[-.55, 1.65], [.4, 1.62], [.1, 1.9]]) g(x, y, .42, .18, .2, .16, '#ff5a7a'); } else { v(0, .74, 0, .34, .26, .34, '#8a6a3a', 'bone'); for (const s of [-1, 1]) g(s * .08, .76, .18, .06, .08, .02, '#fff6c8'); for (let i = 0; i < 4; i++) v(Math.sin(i * 1.57) * .42, .72, Math.cos(i * 1.57) * .42, .22, .08, .22, '#4a7a3a', 'leaf', 0, i); } },
   volcano: (v, g, ok) => { for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; v(Math.cos(a) * .85, .14, Math.sin(a) * .65, .42, .28, .42, '#4a3a4a', 'stone', 0, a); } for (let i = 0; i < 3; i++) v(0, .12, 0, 1.2, .16, .2, '#3a2018', 'bark', 0, i * 1.05); if (ok) { flame(g, 0, .7, 0, 4); flame(g, -.4, .42, .2, 2.4); flame(g, .4, .42, -.1, 2.4); flame(g, .1, .36, .4, 1.6); } else { g(0, .24, 0, .6, .07, .5, '#8a2a1a'); chairAt(v, -.1, .2, 0, .8, .3); chairAt(v, .2, 1.02, -.1, .6, -.5); chairAt(v, -.1, 1.55, 0, .45, 1.2); } }
 };
+Object.assign(THING, ROAD.THING);
 const QUAKE = ['sleeper', 'leviathan', 'lighthouse', 'titanwalk', 'origami', 'volcano', 'charge'];
 // the sparks each thing gives off: [colours, trouble rate, mended rate, height]
 const AIR = {
@@ -201,6 +206,7 @@ const AIR = {
   lighthouse: [['#fff2a8', '#ffffff'], 0, 10, 2.1], volcano: [['#ff8a2a', '#ffd23d', '#ff4a2a'], 3, 30, .8], charge: [['#e8f8ff', '#ff8a2a'], 6, 14, .6], jelly: [['#8ad8ff', '#ff9ae0'], 1, 14, 1.4],
   eyes: [['#ffe86a'], 2, 4, 1.4], clock: [['#ffd27a', '#ff7a3a'], 8, 4, 1.3], railway: [['#ffd23d', '#f4f4f4'], 14, 6, .4], hoard: [['#ffe27a', '#ffffff'], 8, 4, .8]
 };
+Object.assign(AIR, ROAD.AIR);
 
 /* ================= bosses, for the moment before the fight ================= */
 // a stand-in shown only while the scene talks (the real one arrives with its own entrance)
@@ -658,7 +664,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
       dispose() { scrap(thing); },
       shots: [
         {   // where are we: a crane down over the floor, the far sight, and somebody waving
-          dur: 2.9, card: { small: 'ACT ' + ROMAN[stage.act ?? actOf(id)], big: P.name, sub: 'Ask them to supper  ·  ' + (!stage.chairs ? 'no chairs yet' : stage.chairs === 1 ? '1 chair so far' : stage.chairs + ' chairs so far') }, sfx: 'chime',
+          dur: 2.9, card: { small: 'ACT ' + ROMAN[stage.act ?? actOf(id)], big: P.name, sub: (stage.sub || 'Ask them to supper') + '  ·  ' + (!stage.chairs ? 'no chairs yet' : stage.chairs === 1 ? '1 chair so far' : stage.chairs + ' chairs so far') }, sfx: 'chime',
           cam: () => {
             const up = (p, h) => ({ x: p.x, y: p.y + h, z: p.z });
             const eye = (back_, h, side = 0) => up({ x: R.start.x - R.fx * back_ + R.rx * side, y: R.start.y, z: R.start.z - R.fz * back_ + R.rz * side }, h);

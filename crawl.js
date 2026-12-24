@@ -25,8 +25,11 @@ import { createSaga, setShipped, progress, allies, BOSS_GATES, MAP_IDS, PEOPLE }
 import { createStoryScenes } from './story_scenes.js';
 import { createPortals } from './portals.js';
 import { SAGA } from './loot.js';
+import { ROAD_OF, ROAD_TITAN, MAP_BOSS, ROOMS as ROAD_ROOMS, LIKE, stopOf } from './roads.js';
 import { STATUSES } from './statuses.js';
 
+// the road maps' own boss fights; a missing file only means those maps end at their way out
+const fightMods = await Promise.all(['a', 'b'].map(k => import(`./bosses_${k}.js`).catch(e => { console.warn('bosses', k, e); return null; })));
 // the colossal fights; a missing file only means the plain boss stands at that gate
 const TITAN_IDS = ['gloop', 'headwaiter', 'mordax', 'tallyho', 'baron', 'undertow', 'vell'];
 const titanMods = await Promise.all(TITAN_IDS.map(id => import(`./titan_${id}.js`).catch(e => { console.warn('titan', id, e); return null; })));
@@ -199,8 +202,9 @@ export function createCrawl(api) {
   // which monsters live on a floor, weighted: the place's own creatures, a few base mobs that fit, the old foes
   function cast(sk, floor, R) {
     const times = (list, n) => list.flatMap(k => Array(n).fill(k));
-    if (THEMED[sk]) {
-      const themed = THEMED[sk], base = shuffled(Object.keys(FITS).filter(k => FITS[k].includes(sk)), R).slice(0, 3), foes = SCENE[sk].foes.filter(k => TYPES[k]);
+    const key = LIKE[sk] ?? sk;                 // a road map borrows the creatures of a place like it
+    if (THEMED[key]) {
+      const themed = THEMED[key], base = shuffled(Object.keys(FITS).filter(k => FITS[k].includes(key)), R).slice(0, 3), foes = SCENE[key].foes.filter(k => TYPES[k]);
       return { themed, base, foes, list: [...times(themed, 3), ...times(base, 2), ...foes] };
     }
     const base = shuffled(Object.keys(FITS).filter(k => FITS[k].includes('dungeon')), R).slice(0, 5), foes = ROSTER[Math.min(ROSTER.length - 1, floor - 1)];
@@ -1148,6 +1152,7 @@ export function createCrawl(api) {
     const n = b.net;
     if (!run.host && n) { b.hp = n.hp; b.max = n.max; b.invuln = n.invuln; if (Math.abs(b.intro - n.intro) > .6) b.intro = n.intro; }
     b.custom.update(b, dt, run.host);
+    if (run.host && b.custom.map && b.hp <= 0 && b.intro <= 0) return killBoss();
     const words = b.custom.hud?.(b); b.words = typeof words === 'string' ? words : '';
     if (bossWords.textContent !== b.words) bossWords.textContent = b.words;
     $('bossFill').style.width = Math.max(0, b.hp / b.max * 100) + '%';
@@ -1417,8 +1422,9 @@ export function createCrawl(api) {
   }
 
   /* ---------- the story: the save, the camp, floor scenes, set pieces and fight rooms ---------- */
-  const shipped = id => !!SCENE[id] && !!SET_PIECES[id];
-  setShipped(shipped, Object.fromEntries(Object.entries(SET_PIECES).map(([k, r]) => [k, r.title])));
+  // a floor is in the game with its set piece; a road map with its 3D map (no set piece: the climb is the thing)
+  const shipped = id => ROAD_OF[id] ? !!map3d(id) : !!SCENE[id] && !!SET_PIECES[id];
+  setShipped(shipped, Object.fromEntries([...Object.entries(SET_PIECES).map(([k, r]) => [k, r.title]), ...Object.keys(ROAD_OF).map(k => [k, stopOf(k)])]));
   const portals = createPortals(THREE, kit, { tone, renderer: api.renderer });
   const saga = createSaga({ THREE, kit, tone, say: (who, text, color) => api.say(who, text, color), portals });
   const stories = createStoryScenes({ THREE, kit, tone, stage: want => stageFor(want) });
@@ -1456,13 +1462,18 @@ export function createCrawl(api) {
   // the big fights: Old Bottomless, and the colossal ones at the act gates
   BOSSES.finale = createFinale(shared);
   TITAN_IDS.forEach((id, k) => { const def = titanMods[k] && attempt('titan ' + id, () => titanMods[k].createTitan(shared), null); if (def) BOSSES['tn_' + id] = def; });
-  const cueOf = key => key.startsWith('tn_') ? 'boss:titan:' + key.slice(3) : 'boss:' + key;
+  // the road maps' bosses (mb_<map>) and the titan at the end of each road (rd_<road>; its older small fight if the
+  // titan's file is missing)
+  const roadFights = Object.assign({}, ...fightMods.map((m, i) => m && attempt('bosses', () => (i ? m.createBossesB : m.createBossesA)(shared), {})));
+  for (const [map, id] of Object.entries(MAP_BOSS)) if (roadFights[id]) BOSSES['mb_' + map] = roadFights[id];
+  for (const [r, id] of Object.entries(ROAD_TITAN)) { const def = BOSSES['tn_' + id] ?? roadFights[id]; if (def) BOSSES['rd_' + r] = def; }
+  const cueOf = key => key.startsWith('tn_') ? 'boss:titan:' + key.slice(3) : key.startsWith('rd_') ? 'boss:titan:' + ROAD_TITAN[key.slice(3)] : key.startsWith('mb_') ? 'boss:' + MAP_BOSS[key.slice(3)] : 'boss:' + key;
   for (const [key, def] of Object.entries(BOSSES)) if (def.custom?.song) api.addSong?.(cueOf(key), def.custom.song);
-  const GATE_BOSS = { slimeking: 'tn_gloop', wyrm: 'wyrm', colossus: 'tn_headwaiter', titan: 'titan', voidking: 'tn_mordax', finale: 'finale' };
+  const GATE_BOSS = { slimeking: 'tn_gloop', wyrm: 'wyrm', colossus: 'tn_headwaiter', titan: 'titan', voidking: 'tn_mordax', finale: 'finale', road_sky: 'rd_sky', road_river: 'rd_river', road_shadow: 'rd_shadow', road_parlour: 'rd_parlour' };
   const PLAIN = { slimeking: 'slimeking', colossus: 'colossus', voidking: 'voidking', finale: 'finale' };
   // the last supper has two possible guests of honour: Old Bottomless, or the game mistress
   function bossKey(gate) {
-    const key = gate === 'finale' && BOSSES.tn_tallyho && seeded(run.seed + 77)() < .5 ? 'tn_tallyho' : GATE_BOSS[gate];
+    const key = gate === 'finale' && BOSSES.tn_tallyho && !allies(saga.save).reroll && seeded(run.seed + 77)() < .5 ? 'tn_tallyho' : GATE_BOSS[gate];      // not twice: her own road ends with her
     return BOSSES[key] ? key : PLAIN[gate];
   }
   // which fights get a story scene first (Gloop and Mordax say those lines themselves as they arrive)
@@ -1474,7 +1485,7 @@ export function createCrawl(api) {
   const voters = () => api.mates().map(q => q.peer);
   const castStage = anchors => ({ scene, camera: api.camera, anchors, heightAt: api.heightAt, chairs: partyChairs(), party: api.sceneParty(), hide: [...api.sceneHide(), ...run.mobs.map(m => m.rig.root), ...(run.boss ? [run.boss.rig.root] : [])], host: () => run.host, voters });
   // on a 3D floor the walls a camera must not look through can be further off
-  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {});
+  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {}, { sub: stopOf(run.sk) });
   const campStage = () => ({ saga, scene: saga.camp.scene, camera: saga.camp.camera, host: () => run.host, voters });
   const arenaStage = () => castStage({ start: at3(me.x, me.z), door: at3(api.toWorld(run.exit[0]), api.toWorld(run.exit[1])) });
   // a guest is told which scene the host is in, and asks where to play it
@@ -1534,7 +1545,7 @@ export function createCrawl(api) {
     if (api.layers && map3d(id)) try { return loadDeep(id, cleared, map3d(id)); } catch (e) { console.warn('3D floor', id, e); clearFloor(); }
     clearFloor(); clearScenery(); world.clear(); leaveCamp();
     N = 61; api.setSize(N);
-    const index = MAP_IDS.indexOf(id), biome = REALMS.find(r => r.key === id), place = SCENE[id];
+    const index = MAP_IDS.indexOf(id), biome = REALMS.find(r => r.key === (LIKE[id] ?? id)), place = SCENE[LIKE[id] ?? id];
     const layout = world.plan(biome, seeded(run.seed + index * 7919), N), crew = cast(id, hard(), seeded(run.seed * 13 + index * 101));
     Object.assign(run, { biome, open: true, temple: false, layout, exit: layout.exit, ftime: 0, scene: place, roster: crew.list, themed: crew.themed, base: crew.base, foes: crew.foes, tint: place?.tint ?? null, bossDone: false, lastPlace: id });
     run.seen.clear();
@@ -1566,15 +1577,16 @@ export function createCrawl(api) {
   function loadDeep(id, cleared, map) {
     clearFloor(); clearScenery(); world.clear(); leaveCamp();
     N = 61; api.setSize(N);
-    const L = api.layers, index = MAP_IDS.indexOf(id), biome = REALMS.find(r => r.key === id), place = SCENE[id], crew = cast(id, hard(), seeded(run.seed * 13 + index * 101));
+    const L = api.layers, index = MAP_IDS.indexOf(id), biome = REALMS.find(r => r.key === (LIKE[id] ?? id)), place = SCENE[LIKE[id] ?? id], crew = cast(id, hard(), seeded(run.seed * 13 + index * 101));
     const exit = [api.toCell(map.exit[0]), api.toCell(map.exit[2])];
     Object.assign(run, { biome, open: true, temple: false, layout: null, exit, ftime: 0, scene: place, roster: crew.list, themed: crew.themed, base: crew.base, foes: crew.foes, tint: place?.tint ?? null, bossDone: false, lastPlace: id });
     run.seen.clear(); run.decoy = null; lootFloor();
     api.loadLevel(underneath(biome), N);
     L.load(map, seeded(run.seed + index * 7919));
     L.host(run.host);
-    const rooms3 = cleared ? [] : plan3d(map, ROOM_PLAN[id] ?? [{ area: 1 }]);
-    const D = run.deep = { map, id, rooms: rooms3, cleared: new Set(), signs: [], told: 0, gating: new Set(rooms3.filter(r => (map.gates ?? []).some(g => g.needs?.includes(r.site))).map(r => r.site)) };
+    const rooms3 = cleared ? [] : plan3d(map, ROAD_ROOMS[id] ?? ROOM_PLAN[id] ?? [{ area: 1 }]);
+    // on a road map the way out waits for every arena, so no climb ends by walking past them all
+    const D = run.deep = { map, id, rooms: rooms3, cleared: new Set(), signs: [], told: 0, gating: new Set(rooms3.filter(r => ROAD_OF[id] || (map.gates ?? []).some(g => g.needs?.includes(r.site))).map(r => r.site)) };
     run.layout = { deep: true, map, rooms: rooms3, nooks: [] };
     for (const r of rooms3) L.doze(r.site, true);
     for (const g of map.gates ?? []) if (gateOpen(g, rooms3, D.cleared)) L.openGate(g.id, true); else D.signs.push(gateSign(g));
@@ -1601,6 +1613,7 @@ export function createCrawl(api) {
     rooms.start(id, run.layout, { seed: run.seed + index * 7919, roster: run.roster, cleared });
     buildExit();
     if (!D.gating.size) openExit();                       // otherwise it stands shut until the arenas that bar the way are won
+    else if (ROAD_OF[id]) run.out.ex.group.visible = true;      // a road's goal can be seen from the start, dark until then
     run.at = { start: spotOf(start), npc: spotOf(keeper), door: spotOf(map.exit) };
     L.route(run.at.start, run.at.npc, 2);                 // the walking graph is drawn now, not in the middle of the first fight
     if (!cleared) sideNooks(map, chest, R);
@@ -1754,6 +1767,7 @@ export function createCrawl(api) {
     clearFloor(); clearScenery(); world.clear(); leaveCamp();
     N = 41; api.setSize(N);
     const def = BOSSES[key];
+    if (def.custom?.map) return loadBossMap(key, def);
     let layout, biome = BIOMES[0];
     if (def.custom) {
       const plate = def.custom.layout(N);
@@ -1765,6 +1779,27 @@ export function createCrawl(api) {
     Object.assign(run, { biome, open: false, temple: false, exit: layout.exit, ftime: 0, bossDone: false, roster: crew.list, themed: [], base: crew.base, foes: crew.foes, tint: null, scene: null });
     run.seen.clear(); run.start = null; lootFloor();
     api.loadLevel(floorDef(layout, biome), N); api.setChests(0, run.floor); api.place(layout.start, layout.exit); api.horizon(false);
+    api.music(cueOf(key));
+  }
+
+  // a road map's boss brings a layered arena of its own (bosses_a.js, bosses_b.js)
+  function loadBossMap(key, def) {
+    const L = api.layers, map = def.custom.map({}), biome = REALMS.find(r => r.key === LIKE[key.slice(3)]) ?? BIOMES[0], crew = cast('crypt', 4, seeded(run.seed + 3));
+    N = 61; api.setSize(N);
+    Object.assign(run, { biome, open: true, temple: false, layout: null, exit: [30, 30], ftime: 0, bossDone: false, roster: crew.list, themed: [], base: crew.base, foes: crew.foes, tint: null, scene: null });
+    run.seen.clear(); run.start = null; lootFloor();
+    api.loadLevel(underneath(biome), N);
+    L.load(map, seeded(run.seed + 9));
+    L.host(run.host);
+    run.deep = { map, id: key, rooms: [], cleared: new Set(), signs: [], told: 0, gating: new Set() };
+    run.layout = { deep: true, map, rooms: [], nooks: [] };
+    api.setChests(0, run.floor);
+    const mates = party().map(q => q.peer).sort(), k = Math.max(0, mates.indexOf(api.myPeer())), side = (k - (mates.length - 1) / 2) * 1.1;
+    const [x, y, z] = map.start, sx = L.footing(x + side, z, y) === null ? x : x + side;
+    api.place(sx, y, z, Math.PI);
+    level(y);
+    const own = L.exit(); if (own) own.ex.group.visible = false;
+    rooms.start(key, run.layout, { seed: run.seed, roster: run.roster, cleared: true });
     api.music(cueOf(key));
   }
 
@@ -1862,8 +1897,10 @@ export function createCrawl(api) {
   }
   function enterGate(id) {
     if (id.startsWith('boss_')) return goTo('boss', 'boss:' + bossKey(id.slice(5)));
-    if (shipped(id)) goTo('arrive', id);
+    if (shipped(id) && !saga.roadFilm(id, () => goTo('arrive', id))) goTo('arrive', id);      // a new road has its own film first
   }
+  // the top of a road map: its own boss if it has one, else straight to the payoff
+  const roadEnd = id => BOSSES['mb_' + id] && api.layers ? goTo('boss', 'boss:mb_' + id) : goTo('payoff', id);
 
   // the camp: lessons for the newcomer, a hello for the guests, and the gates
   function stepCamp(dt) {
@@ -1893,18 +1930,21 @@ export function createCrawl(api) {
       if (run.rune && run.beatT > 2 && party().some(q => q.alive && Math.hypot(q.x - run.rune.x, q.z - run.rune.z) < 1.5)) { run.from = run.sk; run.forceTemple = false; return goTo('temple', 'temple'); }
       if (!run.count) { if (run.beatT > 1 && !rooms.busy() && run.out?.open && inDoor()) { run.count = 3; tone(440, 880, .3, 'triangle', .1); } }
       else if ((run.count -= dt) <= 0) { run.count = 0; run.beat = 'board'; run.beatT = 0; api.send?.(); }
-    } else if (b === 'board') { if (run.ride && run.ride.t >= rideTime() + .25) goTo('piece', run.sk); }
+    } else if (b === 'board') { if (run.ride && run.ride.t >= rideTime() + .25) ROAD_OF[run.sk] ? roadEnd(run.sk) : goTo('piece', run.sk); }
     else if (b === 'piece') { if (run.skipPiece || H.done()) goTo('payoff', run.sk); }
     else if (b === 'payoff') { if (!stories.active && run.beatT > .5) step('home'); }
     else if (b === 'home') {
-      if (run.layout) {
+      if (run.layout && run.out) {
         if (!run.count) { if (run.beatT > 4 && inDoor()) run.count = 3; }
         else if ((run.count -= dt) <= 0) return goTo('camp', 'camp');
         if (run.beatT > 60) goTo('camp', 'camp');
       } else if (run.beatT > 25) goTo('camp', 'camp');
     } else if (b === 'spoils') {
       const all = party();
-      if (run.beatT > 5 && (all.every(q => q.picked === run.gen) || run.beatT > run.wait)) step('home');
+      if (run.beatT > 5 && (all.every(q => q.picked === run.gen) || run.beatT > run.wait)) {
+        const k = bossOf(run.sk);
+        if (k?.startsWith('mb_')) goTo('payoff', k.slice(3)); else step('home');       // a map's boss leads back to its host
+      }
     } else if (b === 'temple') {
       if (run.shrine?.done) {
         if (!run.tleft) { run.tleft = 30; toast('The god will let you go soon'); }
@@ -2494,7 +2534,7 @@ export function createCrawl(api) {
     const b = run.beat, out = run.out?.def;
     if (b === 'camp') { const gate = progress(saga.save).gate; if (run.lesson) return '';      // the lesson has its own big prompt
       return (gate ? `${BOSS_GATES[gate].name} is waiting` : run.host ? 'Walk into a gate' : 'The host picks a gate'); }
-    if (run.deep && b === 'calm') return run.count > 0 ? `Boarding in ${Math.ceil(run.count)}` : rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : run.out?.open ? `Find your way to ${out?.name ?? 'the way out'}` : 'Find the ringed arena and win to open the way');
+    if (run.deep && b === 'calm') return run.count > 0 ? `${ROAD_OF[run.sk] ? 'Up and on' : 'Boarding'} in ${Math.ceil(run.count)}` : rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : run.out?.open ? `Find your way to ${out?.name ?? 'the way out'}` : 'Find the ringed arena and win to open the way');
     const next = rooms.rooms().find(r => !r.done), close = next && me.z < next.z + next.R + 12;      // a shut gate is only news once you are near it
     if (b === 'calm') return run.count > 0 ? `Boarding in ${Math.ceil(run.count)}` : (rooms.busy() || close) && rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : `Follow the road to ${out?.name ?? 'the way out'}`);
     if (b === 'board') return out?.name ?? '';
