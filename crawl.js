@@ -30,6 +30,8 @@ import { STATUSES } from './statuses.js';
 
 // the road maps' own boss fights; a missing file only means those maps end at their way out
 const fightMods = await Promise.all(['a', 'b'].map(k => import(`./bosses_${k}.js`).catch(e => { console.warn('bosses', k, e); return null; })));
+// the small bosses (and the rebuilt Wyrm and Titan); a missing file only means those places end as they did
+const smallMods = await Promise.all(['c', 'd'].map(k => import(`./bosses_${k}.js`).catch(e => { console.warn('bosses', k, e); return null; })));
 // the colossal fights; a missing file only means the plain boss stands at that gate
 const TITAN_IDS = ['gloop', 'headwaiter', 'mordax', 'tallyho', 'baron', 'undertow', 'vell'];
 const titanMods = await Promise.all(TITAN_IDS.map(id => import(`./titan_${id}.js`).catch(e => { console.warn('titan', id, e); return null; })));
@@ -1472,7 +1474,12 @@ export function createCrawl(api) {
   const roadFights = Object.assign({}, ...fightMods.map((m, i) => m && attempt('bosses', () => (i ? m.createBossesB : m.createBossesA)(shared), {})));
   for (const [map, id] of Object.entries(MAP_BOSS)) if (roadFights[id]) BOSSES['mb_' + map] = roadFights[id];
   for (const [r, id] of Object.entries(ROAD_TITAN)) { const def = BOSSES['tn_' + id] ?? roadFights[id]; if (def) BOSSES['rd_' + r] = def; }
-  const cueOf = key => key.startsWith('tn_') ? 'boss:titan:' + key.slice(3) : key.startsWith('rd_') ? 'boss:titan:' + ROAD_TITAN[key.slice(3)] : key.startsWith('mb_') ? 'boss:' + MAP_BOSS[key.slice(3)] : 'boss:' + key;
+  // the small bosses wait on their own maps and floors (the same 'mb_' key); the Wyrm and the Titan are games now
+  const PLACE_BOSS = smallMods[0]?.PLACE_BOSS ?? {};
+  const smallFights = Object.assign({}, ...smallMods.map((m, i) => m && attempt('bosses', () => (i ? m.createBossesD : m.createBossesC)(shared), {})));
+  for (const [map, id] of Object.entries(PLACE_BOSS)) if (smallFights[id]) BOSSES['mb_' + map] = smallFights[id];
+  for (const k of ['wyrm', 'titan']) if (smallFights[k]) BOSSES[k] = smallFights[k];
+  const cueOf = key => key.startsWith('tn_') ? 'boss:titan:' + key.slice(3) : key.startsWith('rd_') ? 'boss:titan:' + ROAD_TITAN[key.slice(3)] : key.startsWith('mb_') ? 'boss:' + (MAP_BOSS[key.slice(3)] ?? PLACE_BOSS[key.slice(3)]) : 'boss:' + key;
   for (const [key, def] of Object.entries(BOSSES)) if (def.custom?.song) api.addSong?.(cueOf(key), def.custom.song);
   const GATE_BOSS = { slimeking: 'tn_gloop', wyrm: 'wyrm', colossus: 'tn_headwaiter', titan: 'titan', voidking: 'tn_mordax', finale: 'finale', road_sky: 'rd_sky', road_river: 'rd_river', road_shadow: 'rd_shadow', road_parlour: 'rd_parlour' };
   const PLAIN = { slimeking: 'slimeking', colossus: 'colossus', voidking: 'voidking', finale: 'finale' };
@@ -1790,7 +1797,7 @@ export function createCrawl(api) {
 
   // a road map's boss brings a layered arena of its own (bosses_a.js, bosses_b.js)
   function loadBossMap(key, def) {
-    const L = api.layers, map = def.custom.map({}), biome = REALMS.find(r => r.key === LIKE[key.slice(3)]) ?? BIOMES[0], crew = cast('crypt', 4, seeded(run.seed + 3));
+    const L = api.layers, map = def.custom.map({}), biome = REALMS.find(r => r.key === (LIKE[key.slice(3)] ?? key.slice(3))) ?? BIOMES[0], crew = cast('crypt', 4, seeded(run.seed + 3));
     N = 61; api.setSize(N);
     Object.assign(run, { biome, open: true, temple: false, layout: null, exit: [30, 30], ftime: 0, bossDone: false, roster: crew.list, themed: [], base: crew.base, foes: crew.foes, tint: null, scene: null });
     run.seen.clear(); run.start = null; lootFloor();
@@ -1931,7 +1938,7 @@ export function createCrawl(api) {
       if (!run.count) { if (run.beatT > 1 && !rooms.busy() && run.out?.open && inDoor()) { run.count = 3; tone(440, 880, .3, 'triangle', .1); } }
       else if ((run.count -= dt) <= 0) { run.count = 0; run.beat = 'board'; run.beatT = 0; api.send?.(); }
     } else if (b === 'board') { if (run.ride && run.ride.t >= rideTime() + .25) ROAD_OF[run.sk] ? roadEnd(run.sk) : goTo('piece', run.sk); }
-    else if (b === 'piece') { if (run.skipPiece || H.done()) goTo('payoff', run.sk); }
+    else if (b === 'piece') { if (run.skipPiece || H.done()) roadEnd(run.sk); }
     else if (b === 'payoff') { if (!stories.active && run.beatT > .5) step('home'); }
     else if (b === 'home') {
       if (run.layout && run.out) {

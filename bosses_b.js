@@ -2,6 +2,8 @@
 // prop and danger is drawn from a short list of numbers, so guests see exactly what the host plays.
 // Part way through every fight the arena itself changes. Each device rebuilds it from the same numbers and
 // moves only its own goblin; hazards that sweep, spin or open are judged by each device for itself.
+// The road's mid bosses come in three stages: at each one the boss morphs into something else (nobody can hurt
+// it meanwhile), plays by a new rule, and fights back while you work. Opening it up buys a short combo of hits.
 
 export function createBossesB(ctx) {
   const { THREE, kit } = ctx, M = kit.MATS, TAU = Math.PI * 2, HALF = Math.PI / 2;
@@ -62,7 +64,8 @@ export function createBossesB(ctx) {
   const farB = a => ({ box: (x, y, z, w, h, d, c, k, rx, ry, rz) => a.far(x, y, z, w, h, d, c, k, rx, ry, rz) });
 
   /* ================= the shared fight frame ================= */
-  const BASE = ['t', 'pips', 'mv', 'mt', 'seq', 'out', 'st', 'stt'];
+  const BASE = ['t', 'pips', 'mv', 'mt', 'seq', 'out', 'st', 'stt', 'mo', 'hits'];
+  const MORPH = 2.8;                            // how long a change of stage takes
   const FAST = 1e6;                              // a very large max so one lucky crit never skips a fight
 
   function makeFight(spec, b, params) {
@@ -135,16 +138,30 @@ export function createBossesB(ctx) {
     };
     F.move = () => F.S.mv ? spec.order[F.S.mv - 1] : null;
     F.drop = n => { if (F.host) F.S.pips = clamp(F.S.pips - (n ?? 1), 0, F.spec.pips); };
+    // which of the three stages this is, and how far the look of stage n has grown in (0 to 1, the same everywhere)
+    F.stage = () => spec.stages ? (F.S.pips > spec.stages[0] ? 1 : F.S.pips > spec.stages[1] ? 2 : 3) : 1;
+    F.grow = n => { const s = F.stage(); return s < n ? 0 : s > n || !(F.S.mo > 0) ? 1 : ease(1 - F.S.mo / MORPH); };
+    // open it up: the next few blows each count
+    F.open = st => { F.go(st); F.S.hits = 0; };
+    F.combo = max => {
+      const S = F.S;
+      if (!F.hit || S.pips <= 0 || S.t - (F.lastHit ?? -9) < .2) return false;
+      F.lastHit = S.t;
+      const was = F.stage(); F.drop(1); S.hits++;
+      return S.hits >= max || S.pips <= 0 || F.stage() !== was;
+    };
     spec.build(F);
     buildPips(F);
     return F;
   }
 
   // the big pips over a boss: what is left of the fight
+  const pipX = (spec, i) => (i - (spec.pips - 1) / 2) * (spec.stages ? .78 : 1.2) + (spec.stages ? (Math.floor(i * 3 / spec.pips) - 1) * .55 : 0);
   function buildPips(F) {
-    const g = F.pipRow = group(F.root), n = F.spec.pips, gap = 1.2;
+    const g = F.pipRow = group(F.root), n = F.spec.pips;
     F.pipGems = Array.from({ length: n }, (_, i) => {
-      const at = group(g, (i - (n - 1) / 2) * gap, 0, 0);
+      const at = group(g, pipX(F.spec, i), 0, 0);
+      if (F.spec.stages) at.scale.setScalar(.66);
       const full = model(at, (b, l) => { l.box(0, 0, 0, .66, .66, .3, F.spec.color, 'plain', 0, 0, .785); l.box(0, 0, .18, .3, .3, .06, '#ffffff', 'plain', 0, 0, .785); b.box(0, 0, -.12, .92, .92, .2, '#1c1028', 'metal', 0, 0, .785); }, { shadow: false });
       const empty = model(at, b => { b.box(0, 0, -.05, .92, .92, .2, '#1c1028', 'metal', 0, 0, .785); b.box(0, 0, .08, .42, .42, .08, '#5a4a6a', 'metal', 0, 0, .785); }, { shadow: false });
       empty.visible = false;
@@ -162,13 +179,14 @@ export function createBossesB(ctx) {
     const had = F.seen.pips;
     if (F.changed('pips', S.pips) && S.pips < had) {
       for (let i = S.pips; i < had; i++) {
-        const x = at[0] + (i - (F.spec.pips - 1) / 2) * 1.2;
+        const x = at[0] + pipX(F.spec, i);
         F.emit(x, at[1], at[2], [F.spec.color, '#ffffff', '#ffd23d'], { n: 36, speed: 7, up: 4, life: 1, size: .24 });
         F.ring(x, at[1], at[2], '#ffffff', 2.4, .35);
       }
       F.shake(.55); ctx.flash?.(F.spec.color);
       F.tone(880, 220, .35, 'square', .15); F.tone(523, 1046, .45, 'triangle', .14, .12); F.tone(110, 50, .6, 'sawtooth', .15);
-      F.callout(S.pips ? F.spec.cheer[(F.spec.pips - S.pips - 1) % F.spec.cheer.length] : F.spec.finish);
+      if (!S.pips || S.hits <= 1) F.callout(S.pips ? F.spec.cheer[(F.spec.pips - S.pips - 1) % F.spec.cheer.length] : F.spec.finish);
+      if (S.hits > 1) { F.float(at[0], at[1] - 1.6, at[2], 'COMBO x' + Math.round(S.hits) + '!', '#ffe14d'); F.tone(500 + S.hits * 220, 900 + S.hits * 320, .2, 'square', .14); }
     }
   }
 
@@ -186,7 +204,7 @@ export function createBossesB(ctx) {
   function boss(spec) {
     let F = null;
     spec.order = Object.keys(spec.moves ?? {});
-    const keys = [...BASE, ...spec.keys], clocks = new Set(['t', 'mt', 'stt']);
+    const keys = [...BASE, ...spec.keys], clocks = new Set(['t', 'mt', 'stt', 'mo']);
     const def = {
       name: spec.name, title: spec.title, color: spec.color, hp: 1000, radius: spec.radius, height: spec.height, speed: 0, final: !!spec.final, moves: [], deathTime: 4.6,
       outcomes: spec.outcomes ?? ['down'],
@@ -239,7 +257,12 @@ export function createBossesB(ctx) {
               }
               // a hit on the weak point shows up as lost health; count it, then give it back
               F.hit = F.weakOpen && b.hp < F.lastHp - .5;
-              spec.host(F, dt);
+              if (S.mo > 0) { S.mo = Math.max(0, S.mo - dt); S.stt = 0; S.mv = 0; }
+              else {
+                const was = F.stage();
+                spec.host(F, dt);
+                if (S.pips > 0 && F.stage() !== was) { S.mo = MORPH; S.mv = 0; S.hits = 0; spec.morph(F); }
+              }
               const k = F.move();
               if (k) {
                 while (F.marks && F.fired < F.marks.length && F.marks[F.fired][0] <= S.mt) F.warn(F.marks[F.fired++][1]);
@@ -251,7 +274,7 @@ export function createBossesB(ctx) {
             } else { F.wasHost = false; F.lastHp = b.hp; }
             if (F.changed('seq', S.seq) && F.move()) spec.moves[F.move()].cue?.(F);
           }
-          const weak = !(b.intro > 0) ? spec.weak(F) : null;
+          const weak = !(b.intro > 0 || S.mo > 0) ? spec.weak(F) : null;
           F.weakOpen = !!weak;
           if (b.target) {
             b.target.visible = !!weak;
@@ -264,6 +287,7 @@ export function createBossesB(ctx) {
           } else if (F.weakRing) F.weakRing.visible = false;
           if (F.changed('weak', !!weak) && weak) { F.tone(660, 1320, .25, 'triangle', .14); F.tone(990, 1980, .2, 'triangle', .1, .14); F.float(weak.x, (weak.y ?? 0) + 2.6, weak.z, 'BONK!', '#fff27a'); }
           spec.view(F, dt);
+          viewMorph(F, dt);
           viewPips(F);
         },
         state() { return F ? keys.map(k => r2(F.S[k])) : []; },
@@ -281,7 +305,8 @@ export function createBossesB(ctx) {
         dispose() { freeFight(F); F = null; },
         camera() {
           const c = F && spec.camera ? spec.camera(F) : spec.cam, tall = F?.tall;
-          return { dist: c.dist * (tall ? 1.18 : 1), pitch: c.pitch + (tall ? .06 : 0), lift: c.lift, yaw: 0, track: 0 };
+          const close = F?.S.mo > 0 ? 1 - .2 * Math.sin(Math.PI * clamp(1 - F.S.mo / MORPH, 0, 1)) : 1;
+          return { dist: c.dist * (tall ? 1.18 : 1) * close, pitch: c.pitch + (tall ? .06 : 0), lift: c.lift, yaw: 0, track: 0 };
         },
         // the entrance and the goodbye have their own camera; returns false the rest of the time
         shot(b, camera) {
@@ -310,6 +335,26 @@ export function createBossesB(ctx) {
     };
     def.custom.peek = () => F;                  // test harnesses may look inside
     return def;
+  }
+
+  // the change of stage, the same for all of them: a flash, a whirl of sparks round the boss, and a burst
+  function viewMorph(F, dt) {
+    const spec = F.spec, S = F.S;
+    if (!spec.stages) return;
+    const busy = S.mo > 0, [x, y, z] = spec.core(F), cols = [spec.color, '#ffffff', '#ffe14d'];
+    if (F.changed('stage', F.stage()) && S.pips > 0) {
+      F.callout(spec.stageCall[F.stage() - 2]); F.shake(1); ctx.flash?.(spec.color);
+      F.tone(60, 420, 2.2, 'sawtooth', .2); F.tone(220, 880, 1.6, 'square', .1, .4);
+      for (let i = 0; i < 3; i++) F.ring(x, .1 + i * .1, z, i % 2 ? '#ffffff' : spec.color, 3 + i * 2.6, .4 + i * .2);
+    }
+    if (busy && dt) {
+      const k = 1 - S.mo / MORPH;
+      for (let i = 0; i < 3; i++) { const a = S.t * 9 + i * TAU / 3, r = 3.6 * (1 - k * .5); F.emit(x + Math.sin(a) * r, .3 + k * y * 2, z + Math.cos(a) * r, cols, { n: 2, speed: .6, up: 3, g: -1, life: .7, size: .3 }); }
+      F.shake(.05);
+    }
+    if (F.changed('morphing', busy) && !busy && S.pips > 0) {
+      F.shake(.8); F.tone(900, 90, .6, 'square', .18); F.emit(x, y, z, cols, { n: 70, speed: 11, up: 6, life: 1.2, size: .32 }); F.ring(x, .12, z, '#ffffff', 7, .5);
+    }
   }
 
   // many copies of one merged model in a single draw call (per material)
@@ -980,12 +1025,14 @@ export function createBossesB(ctx) {
     const TRAPS = [[-5.4, 4.6], [5.4, 4.6], [0, -.8]], CRANKS = [[-8.2, 4.6], [8.2, 4.6], [3.1, -.8]], POOLS = [[-9, -3], [9, -3], [0, 10.6]], FISH = 1, SOAP = 2, SCENT = 3;
     const HIDE = '#8a6488', HIDE_D = '#63446a', HIDE_L = '#b88ab0', PINK = '#ff9abc', PINK_D = '#e86a96', COAT = '#2ea888', COAT_D = '#1a6e5c', GOLD = '#ffc94a', GOLD_D = '#a87420', LACE = '#f8f0ff', INK = '#140c1c', SILVER = '#c8d8e0', WOOD = '#8a5a36', WOOD_D = '#5a3824';
     const COLS = [null, '#8ae8b0', '#ffc0e8', '#c890ff'];
-    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
-    const sniffT = F => [1.75, 1.55, 1.4][phase(F) - 1], lockT = F => [.9, .72, .58][phase(F) - 1];
+    const phase = F => F.stage();
+    const sniffT = F => [1.45, 1.3, 1.1][phase(F) - 1], lockT = F => [.75, .62, .5][phase(F) - 1];
+    // a small mole in a big coat, who grows into a flower, and then turns inside out and walks on his own nose
+    const SIZE = [.68, .98, .84], sizeOf = F => SIZE[0] + (SIZE[1] - SIZE[0]) * F.grow(2) + (SIZE[2] - SIZE[1]) * F.grow(3);
+    const noseAt = (F, x = F.S.nx, z = F.S.nz, face = F.S.face) => [x + Math.sin(face) * 3.6 * sizeOf(F), z + Math.cos(face) * 3.6 * sizeOf(F)];
     // earth ridges he ploughs up: [x, z, length, runs north-south]. Bits 3.. of `arms` say which still stand
     const RIDGES = [[-3.2, 4.6, 4, 1], [3.2, 4.6, 4, 1], [-6.8, 1.3, 4.4, 0], [6.8, 1.3, 4.4, 0], [-3.6, -4.2, 4.6, 0], [3.6, -4.2, 4.6, 0], [0, 6.6, 3.2, 0], [-7.6, 8.4, 4, 0], [7.6, 8.4, 4, 0]];
     const standing = (F, i) => digit(F.S.arms, i + 3, 2) === 1, toRidge = (i, x, z) => { const [rx, rz, len, ns] = RIDGES[i]; return hyp(Math.max(0, Math.abs(x - rx) - (ns ? .5 : len / 2)), Math.max(0, Math.abs(z - rz) - (ns ? len / 2 : .5))); };
-    const SINK = [0, 3.4], sinking = t => t % 10 < 6.5 ? 1 : 0;
     const poolAt = (F, i) => {
       const [x, z] = POOLS[i];
       if (phase(F) < 3 || F.b.intro > 0) return [x, z];
@@ -1102,6 +1149,42 @@ export function createBossesB(ctx) {
       P.tail = group(body, 0, 1.9, -2.7);
       model(P.tail, b => { limb(b, [0, 0, 0], [0, .6, -1], .4, .18, PINK_D, 'scale', 4); b.box(0, .76, -1.16, .34, .34, .34, PINK, 'fur'); }, { see: true });
 
+      // stage two: a corpse flower opens round his nose, and vines rise out of his back
+      P.petals = Array.from({ length: 8 }, (_, i) => {
+        const at = group(head, 0, -.3, 1.7), lean = group(at);
+        at.rotation.z = i / 8 * TAU;
+        model(lean, (b, l) => { b.box(0, 1.1, 0, 1.1, 1.6, .2, i % 2 ? '#d8346a' : '#ff6a9a', 'leaf'); b.box(0, 2.15, .08, .8, .7, .18, i % 2 ? '#ff6a9a' : '#ff9ac8', 'leaf'); b.box(0, 2.66, .16, .4, .5, .14, '#ffd0e8', 'leaf'); for (const [x, y] of [[-.25, .8], [.2, 1.35], [0, 1.9]]) l.box(x, y, .14, .2, .2, .05, '#fff27a', 'plain', 0, 0, .785); }, { see: true });
+        at.visible = false;
+        return { at, lean };
+      });
+      P.vines = [0, 1, 2].map(() => {
+        const g = group(F.root); g.visible = false;
+        model(g, (b, l) => { for (let k = 0; k < 8; k++) { const u = (k + .5) / 8, w = .62 - u * .34; b.box(0, 0, u, w, w, .14, k % 2 ? '#2e8a48' : '#3aa858', 'leaf'); b.box((k % 2 ? 1 : -1) * w * .7, w * .2, u, .34, .12, .03, '#8ae05a', 'leaf'); } b.box(0, 0, 1.02, .5, .5, .07, '#d8346a', 'scale'); l.box(0, .28, 1.02, .2, .1, .05, '#fff27a'); }, { see: true });
+        return g;
+      });
+      // stage three: inside out. The coat is gone, he is all pink lining, and his rays are his legs
+      P.coat = body.children[0];
+      P.inner = group(body); P.inner.visible = false;
+      model(P.inner, (b, l) => {
+        blob(b, 0, 2.6, -.4, 2.1, 1.9, 2, '#ff8ab0', 'scale', 8); blob(b, 0, 3.7, -.8, 1.4, 1.1, 1.3, '#d8346a', 'scale', 5);
+        for (let k = 0; k < 6; k++) { const z = -2 + k * .62; for (const s of [-1, 1]) b.box(s * (1.95 - Math.abs(k - 2.5) * .16), 2.5, z, .3, 2.5 - Math.abs(k - 2.5) * .3, .22, '#fff0d8', 'bone', 0, 0, s * .12); b.box(0, 4.5 - Math.abs(k - 2.5) * .16, z, .34, .34, .26, '#fff0d8', 'bone'); }
+        for (const [x, y, z] of [[1.2, 3.9, .7], [-1.3, 3.2, 1.1], [.3, 4.6, -.2], [-.8, 4.2, -1.6]]) { blob(l, x, y, z, .42, .42, .42, '#fff27a', 'plain', 3); b.box(x, y, z + .42, .16, .34, .06, INK); }
+      }, { see: true });
+      P.legsOut = Array.from({ length: 6 }, (_, i) => {
+        const a = (i < 3 ? -1 : 1) * (.7 + (i % 3) * .75), g = group(F.root); g.visible = false;
+        model(g, (b, l) => { for (let k = 0; k < 6; k++) { const u = (k + .5) / 6, w = .7 - u * .46; b.box(0, 0, u, w, w, .19, k % 2 ? PINK : PINK_D, 'scale'); } l.box(0, 0, 1.03, .3, .3, .08, '#ffd0e0'); });
+        return { g, a };
+      });
+      // the bottle he lobs, and the stink bombs he chokes on
+      P.bottle = model(F.root, (b, l) => { b.box(0, 0, 0, .7, .8, .5, '#c890ff', 'metal'); b.box(0, .55, 0, .3, .3, .3, GOLD, 'metal'); l.box(0, 0, .28, .36, .36, .03, '#ffd0f0', 'plain', 0, 0, .785); }); P.bottle.visible = false;
+      P.bombs = [0, 1, 2].map(() => {
+        const g = group(F.root); g.visible = false;
+        const ball = group(g, 0, .75, 0);
+        model(ball, (b, l) => { blob(b, 0, 0, 0, .7, .7, .7, '#4a8a5a', 'leaf', 6); b.box(0, .76, 0, .34, .2, .34, WOOD_D, 'wood'); for (const s of [-1, 1]) { l.box(s * .24, .14, .68, .18, .22, .06, '#c8ff5a'); l.box(s * .24, .14, -.68, .18, .22, .06, '#c8ff5a'); } l.box(0, -.22, .7, .5, .1, .05, '#c8ff5a'); });
+        const ring = F.cue('#c8ff5a', 1.1, g); ring.visible = true;
+        return { g, ball, ring };
+      });
+
       // three giant mousetraps
       P.traps = TRAPS.map(([x, z], i) => {
         const g = group(F.root, x, 0, z);
@@ -1155,14 +1238,15 @@ export function createBossesB(ctx) {
         }, { see: true });
         return { g, up: 0 };
       });
-      // the sinkhole that opens in the last act: rings sliding down into the dark
-      const sink = P.sink = group(F.root, SINK[0], 0, SINK[1]); sink.visible = false;
-      F.mesh(sink, F.geo.disc, F.soft('#0a0408', .92, false), 0, .035, 0).rotation.x = -HALF;
-      sink.children[0].scale.setScalar(1.9);
-      P.swirl = [0, 1, 2, 3].map(() => { const g = group(sink); model(g, (b, l) => ringBoxes(14, 1, (x, z, t) => l.box(x, .06, z, .34, .02, .07, '#c8a878', 'plain', 0, t + .5, 0)), { shadow: false }); return g; });
       P.flowers = ['#ff8ab8', '#ffd23d', '#b080ff', '#ffffff', '#ff5a7a'].map(c => swarm(F.root, b => { b.box(0, 0, 0, .42, .1, .42, c, 'leaf'); b.box(0, .01, 0, .42, .09, .42, c, 'leaf', 0, .785, 0); b.box(0, .08, 0, .14, .06, .14, '#fff4a0'); }, 14, true));
     }
 
+    const spots = (F, cx, cz) => [-1, 0, 1].map((k, i) => {
+      const a = F.S.face + k * 1.9 + rand(-.4, .4), r = rand(6.5, 8.5);
+      let x = clamp(cx + Math.sin(a) * r, -10, 10), z = clamp(cz + Math.cos(a) * r, -6.5, 10.5);
+      if (hyp(x - cx, z - cz) < 5) { x = clamp(cx - Math.sin(a) * r, -10, 10); z = clamp(cz - Math.cos(a) * r, -6.5, 10.5); }
+      return pack(x, z);
+    });
     function host(F, dt) {
       const S = F.S, ph = phase(F), list = F.sorted();
       F.left ??= [0, 1, 2, 3].map(k => digit(S.se, k, 16)); F.wait ??= [0, 1, 2].map(i => digit(S.tr, i, 100) / 2);
@@ -1171,8 +1255,8 @@ export function createBossesB(ctx) {
         if (k > 3) return;
         F.left[k] = Math.max(0, F.left[k] - dt);
         let now = scent(F, k);
-        for (let i = 0; i < 3; i++) { const [x, z] = poolAt(F, i); if (q.alive && hyp(q.x - x, q.z - z) < 1.95) { now = i + 1; F.left[k] = i === 1 ? 7 : 14; } }
-        if (F.left[k] <= 0) now = 0;
+        for (let i = 0; i < 3 && ph < 3; i++) { const [x, z] = poolAt(F, i); if (q.alive && hyp(q.x - x, q.z - z) < 1.95) { now = i + 1; F.left[k] = i === 1 ? 7 : 14; } }
+        if (F.left[k] <= 0 || ph === 3) now = 0;
         S.sc = setDigit(S.sc, k, 4, now); S.se = setDigit(S.se, k, 16, Math.ceil(F.left[k]));
       });
       // traps reset in time, or at once when a crank is bonked
@@ -1183,12 +1267,24 @@ export function createBossesB(ctx) {
         if (F.wait[i] <= 0 || cranked) { S.arms = setDigit(S.arms, i, 2, 1); F.wait[i] = 0; }
         S.tr = setDigit(S.tr, i, 100, Math.min(99, Math.ceil(F.wait[i] * 2)));
       }
-      const nose = () => [S.nx + Math.sin(S.face) * 3.7, S.nz + Math.cos(S.face) * 3.7];
       const clampAt = () => { S.nx = clamp(S.nx, -9, 9); S.nz = clamp(S.nz, -6.4, 9.6); };
+      // he does not wait politely: scent bottles come over while he hunts
+      if (S.st !== 3 && F.alive().length && (F.lob = (F.lob ?? 4) - dt) <= 0) {
+        const a = F.alive(), q = a[Math.round(S.an) % a.length];
+        F.lob = [3, 3.4, 2.6][ph - 1]; S.ax = r2(q.x); S.az = r2(q.z); S.an = (S.an + 1) % 999;
+        F.warn({ x: q.x, z: q.z, r: 1.7, time: 1.1, dmg: 11, knock: 8, color: COLS[1 + S.an % 3] });
+      }
+      // in bloom, three vines come down in a fan, one of them on somebody
+      if (ph === 2 && S.st !== 3 && F.alive().length && (F.vine = (F.vine ?? 2) - dt) <= 0) {
+        F.vine = 4.4;
+        const a = F.alive(), q = a[(Math.round(S.an) + 1) % a.length];
+        S.vd = r2(angle(q.x - S.nx, q.z - S.nz)); S.vt = r2(S.t);
+        for (const o of [-1.5, 0, 1.5]) F.warn({ x: S.nx, z: S.nz, dir: S.vd + o, len: 13, width: 1.8, time: 1.15, dmg: 13, knock: 10, color: '#8ae05a' });
+      }
       const spring = () => {
-        for (let i = 0; i < 3; i++) if (armed(F, i) && hyp(S.nx - TRAPS[i][0], S.nz - TRAPS[i][1]) < (S.miss >= 4 ? 2.7 : 2)) {
-          S.arms = setDigit(S.arms, i, 2, 0); F.wait[i] = ph === 1 ? 9 : 16; S.tr = setDigit(S.tr, i, 100, Math.ceil(F.wait[i] * 2));
-          S.nx = TRAPS[i][0]; S.nz = TRAPS[i][1]; S.mv = 0; F.go(3); return true;
+        for (let i = 0; i < 3 && ph < 3; i++) if (armed(F, i) && hyp(S.nx - TRAPS[i][0], S.nz - TRAPS[i][1]) < (S.miss >= 4 ? 2.7 : 2)) {
+          S.arms = setDigit(S.arms, i, 2, 0); F.wait[i] = ph === 1 ? 7 : 14; S.tr = setDigit(S.tr, i, 100, Math.ceil(F.wait[i] * 2));
+          S.nx = TRAPS[i][0]; S.nz = TRAPS[i][1]; S.mv = 0; F.open(3); return true;
         }
         return false;
       };
@@ -1196,50 +1292,73 @@ export function createBossesB(ctx) {
       const plough = () => RIDGES.forEach((_, i) => { if (standing(F, i) && toRidge(i, S.nx, S.nz) < 1.7) S.arms = setDigit(S.arms, i + 3, 2, 0); });
       const smelly = want => F.nearest(S.nx, S.nz, list.filter((q, k) => q.alive && scent(F, k) === want));
       const recover = () => { F.go(6); };
-      if (S.st === 0) {                                      // sniff, sniff
-        const q = smelly(FISH) ?? smelly(SCENT) ?? smelly(0);
-        if (!q) { if (S.stt > .5) { F.go(4); F.warn({ x: S.nx, z: S.nz, r: 6.5, width: 3, fx: 'wave', time: 1.6, dmg: 12, color: PINK }); } return; }
+      if (S.st === 0) {                                      // sniff, sniff (inside out, he needs no smell at all)
+        const q = ph === 3 ? F.nearest(S.nx, S.nz) : smelly(FISH) ?? smelly(SCENT) ?? smelly(0);
+        if (!q) { if (S.stt > .4) { F.go(4); F.warn({ x: S.nx, z: S.nz, r: 6.5, width: 2.5, fx: 'wave', time: 1.4, dmg: 13, color: PINK }); } return; }
         const k = list.indexOf(q), perfumed = scent(F, k) === SCENT;
         if (S.stt < lockT(F)) {
           S.tx = q.x; S.tz = q.z; S.dir = angle(q.x - S.nx, q.z - S.nz); S.len = 0;
-          S.face += wrap(S.dir - S.face) * Math.min(1, dt * 8);
+          S.face += wrap(S.dir - S.face) * Math.min(1, dt * 9);
           F.locked = false; F.quarry = k;
         } else if (perfumed) { F.go(2); F.quarry = k; }
         else if (!F.locked) {
           F.locked = true; S.face = S.dir; S.len = clamp(hyp(S.tx - S.nx, S.tz - S.nz) + 4.5, 7, 19); S.tx = S.nx; S.tz = S.nz;
-          F.warn({ x: S.nx, z: S.nz, dir: S.dir, len: S.len + 2.2, width: 3.8, time: sniffT(F) - lockT(F), dmg: 16, knock: 12, color: PINK });
+          F.warn({ x: S.nx, z: S.nz, dir: S.dir, len: S.len + 2.2, width: 2.4 + sizeOf(F) * 1.4, time: sniffT(F) - lockT(F), dmg: 16, knock: 12, color: PINK });
         }
         if (S.st === 0 && S.stt >= sniffT(F) && F.locked) F.go(1);
       } else if (S.st === 1) {                               // the charge
-        const k = ease(S.stt / .5);
+        const k = ease(S.stt / .42);
         S.nx = S.tx + Math.sin(S.dir) * S.len * k; S.nz = S.tz + Math.cos(S.dir) * S.len * k; clampAt(); plough();
         if (spring()) return;
-        if (S.stt > .5) { S.miss = Math.min(9, S.miss + 1); if (ph === 3) F.go(5); else recover(); }
+        if (S.stt > .5) {
+          if (ph === 3) { F.go(7); S.gulp = 0; [S.b0, S.b1, S.b2] = spots(F, ...noseAt(F)); S.fly = 0; }
+          else { S.miss = Math.min(9, S.miss + 1); if (ph === 2 && S.seq % 3 === 2) F.go(5); else recover(); }
+        }
       } else if (S.st === 2) {                               // the waltz after a perfumed goblin
         const q = list[F.quarry]?.alive && scent(F, F.quarry) === SCENT ? list[F.quarry] : smelly(SCENT);
         if (!q) { recover(); return; }
         const d = hyp(q.x - S.nx, q.z - S.nz);
         S.face += wrap(angle(q.x - S.nx, q.z - S.nz) - S.face) * Math.min(1, dt * 5);
-        if (d > 1.4) { S.nx += Math.sin(S.face) * 3.5 * dt; S.nz += Math.cos(S.face) * 3.5 * dt; clampAt(); plough(); }
+        if (d > 1.4) { S.nx += Math.sin(S.face) * 3.9 * dt; S.nz += Math.cos(S.face) * 3.9 * dt; clampAt(); plough(); }
         if (spring()) return;
-        if (d < 3.4 && S.stt > 1.2 && !F.kiss) { F.kiss = 1; const [x, z] = nose(); F.warn({ x, z, r: 2.4, time: 1, dmg: 8, knock: 12, color: '#ff5a8a' }); }
+        if (d < 3.4 && S.stt > 1.2 && !F.kiss) { F.kiss = 1; const [x, z] = noseAt(F); F.warn({ x, z, r: 2.4, time: 1, dmg: 10, knock: 12, color: '#ff5a8a' }); }
         if (S.stt > 7 || F.kiss && S.stt > 6) { recover(); }
       } else if (S.st === 3) {                               // caught! bonk that nose
-        if (F.hit) { F.drop(1); recover(); }
-        else if (S.stt > (S.miss >= 4 ? 6.5 : 3.8)) { S.miss = Math.min(9, S.miss + 1); recover(); }
+        if (F.combo(3)) recover();
+        else if (S.stt > (S.miss >= 4 ? 6.5 : 3.6)) { if (!S.hits) S.miss = Math.min(9, S.miss + 1); recover(); }
       } else if (S.st === 4) {                               // smells nothing: stamps about
         S.face += dt * 2.4;
-        if (S.stt > 2.6) recover();
+        if (S.stt > 2.2) recover();
       } else if (S.st === 5) {                               // a perfectly enormous sneeze
-        if (S.stt > .25 && !F.sneezed) { F.sneezed = 1; for (const [o, d] of [[0, 4.6], [-.6, 6], [.6, 6]]) F.warn({ x: S.nx + Math.sin(S.face + o) * d, z: S.nz + Math.cos(S.face + o) * d, r: 2.1, time: 1.1, dmg: 12, color: '#c8ffe0', fx: 'ring' }); }
+        if (S.stt > .25 && !F.sneezed) { F.sneezed = 1; for (const [o, d] of [[0, 4.6], [-.6, 6], [.6, 6]]) F.warn({ x: S.nx + Math.sin(S.face + o) * d, z: S.nz + Math.cos(S.face + o) * d, r: 2.1, time: 1.1, dmg: 13, color: '#c8ffe0', fx: 'ring' }); }
         if (S.stt > 1.7) recover();
+      } else if (S.st === 7) {                               // the great inhale: whack the stink bombs down his throat
+        const [mx, mz] = noseAt(F), keys = ['b0', 'b1', 'b2'];
+        S.face += wrap(angle(-S.nx, 3 - S.nz) - S.face) * Math.min(1, dt * .5);
+        keys.forEach((key, i) => {
+          if (!S[key]) return;
+          let [x, z] = unpack(S[key]);
+          if (!(S.fly >> i & 1)) { if (S.stt > .5 && F.struck(x, z, .7, 1.7).length) S.fly += 1 << i; return; }
+          const d = hyp(mx - x, mz - z), step = 13 * dt;
+          if (d <= step + .5) { S[key] = 0; S.fly -= 1 << i; S.gulp++; }
+          else S[key] = pack(x + (mx - x) / d * step, z + (mz - z) / d * step);
+        });
+        if (S.gulp >= 2) { S.b0 = S.b1 = S.b2 = S.fly = 0; F.open(3); }
+        else if (S.stt > (S.miss >= 4 ? 10 : 7) && !S.fly) {
+          S.miss = Math.min(9, S.miss + 1); S.b0 = S.b1 = S.b2 = 0; F.sneezed = 0; F.go(5);
+        }
       } else {                                               // dusts himself off and strolls back
         S.nx += (clamp(S.nx, -5, 5) - S.nx) * Math.min(1, dt * 1.4) ; S.nz += (clamp(S.nz, -5, 3) - S.nz) * Math.min(1, dt * 1.4);
-        if (S.stt > (ph === 1 ? 1.2 : .9) && F.alive().length) {
+        if (S.stt > (ph === 1 ? .8 : .6) && F.alive().length) {
           F.go(0); F.locked = false; F.sneezed = F.kiss = 0; S.seq++;
-          if (ph > 1) RIDGES.forEach((_, i) => { if (toRidge(i, S.nx, S.nz) > 1.8) S.arms = setDigit(S.arms, i + 3, 2, 1); });   // up they come again
+          if (ph === 2) RIDGES.forEach((_, i) => { if (toRidge(i, S.nx, S.nz) > 1.8) S.arms = setDigit(S.arms, i + 3, 2, 1); });   // up they come again
         }
       }
+    }
+    function morph(F) {
+      const S = F.S;
+      F.go(6); S.b0 = S.b1 = S.b2 = S.fly = S.gulp = 0; F.lob = 2.2; F.vine = 1.4; F.locked = false; F.sneezed = F.kiss = 0;
+      if (phase(F) === 3) RIDGES.forEach((_, i) => { S.arms = setDigit(S.arms, i + 3, 2, 0); });
     }
 
     function view(F, dt) {
@@ -1252,18 +1371,26 @@ export function createBossesB(ctx) {
       V.gait = (V.gait ?? 0) + (dt ?? 0) * (4 + speed * 2.2);
       const move = clamp(speed / 2.4, 0, 1), sniffing = st === 0 && !dead && !intro, dazed = st === 3 && !dead;
       // entrance: he burrows up out of the floor
-      const up = intro ? ramp(intro, .4, 2.4) : 0;
-      P.mole.position.set(V.x, -up * 6.5 + (st === 4 ? Math.abs(Math.sin(stt * 7)) * .45 * (1 - ramp(stt, 1.6, 2.2)) : 0), V.z);
-      P.mole.rotation.y = V.f;
+      const up = intro ? ramp(intro, .4, 2.4) : 0, sz = sizeOf(F), g2 = F.grow(2), g3 = F.grow(3), inhale = st === 7 && !dead;
+      const changing = S.mo > 0 && !dead, squash = changing ? Math.sin(t * 24) * .08 : 0;
+      P.mole.position.set(V.x, -up * 6.5 * sz + (st === 4 ? Math.abs(Math.sin(stt * 7)) * .45 * (1 - ramp(stt, 1.6, 2.2)) : 0) + (changing ? Math.sin(clamp(1 - S.mo / 2.8, 0, 1) * Math.PI) * 2.4 : 0) + g3 * 1.1, V.z);
+      P.mole.rotation.y = V.f + (changing ? ease(1 - S.mo / 2.8) * TAU * 2 : 0);
+      P.mole.scale.set(sz * (1 - squash), sz * (1 + squash), sz * (1 - squash));
       if (intro && dt && Math.random() < dt * 30) F.emit(V.x + rand(-2, 2), .2, V.z + rand(-2, 2), ['#7a625e', '#4a3a44', '#c8a878'], { n: 4, speed: 4, up: 7, size: .34 });
       const body = P.body;
       body.position.y = Math.abs(Math.sin(V.gait)) * .24 * move + Math.sin(t * 2.2) * .05 + (st === 1 ? -.25 : 0) + (dazed ? -.55 * ramp(stt, 0, .3) : 0);
       body.rotation.set(st === 1 ? .12 : sniffing ? -.07 + bump(stt, lockT(F) - .1, sniffT(F), .2) * .22 : dazed ? .06 : 0, 0, Math.sin(V.gait) * .07 * move + (st === 2 ? Math.sin(t * 5) * .1 : 0) + (dazed ? Math.sin(t * 3) * .1 : 0));
       body.scale.set(1, 1 + Math.sin(t * 2.2) * .012, 1);
+      // out of his coat
+      const inside = g3 > .5;
+      P.coat.visible = !inside; P.inner.visible = inside; P.tail.visible = !inside; P.head.position.y = 2.3 + g3 * .5;
+      P.inner.scale.setScalar(1 + Math.sin(t * 6) * .025 + (inhale ? .12 + Math.sin(t * 17) * .03 : 0));
+      for (const l of P.legs) l.hip.visible = !inside;
       const sneeze = st === 5 ? bump(stt, .1, 1.5, .3) : 0;
       P.head.rotation.set(sniffing ? -.22 + Math.sin(t * 11) * .05 : st === 1 ? .2 : sneeze ? -.5 * (1 - ramp(stt, 1.25, 1.4)) + ramp(stt, 1.3, 1.45) * .7 : dazed ? .32 : 0, sniffing ? Math.sin(t * 7) * .1 : st === 4 ? Math.sin(t * 9) * .7 : dazed ? Math.sin(t * 4) * .3 : Math.sin(t * .9) * .08, dazed ? Math.sin(t * 5) * .2 : st === 2 ? Math.sin(t * 5 + 1) * .22 : 0);
       P.head.position.z = 1.55 + (st === 1 ? .35 : 0);
-      P.nose.scale.setScalar(1 + (sniffing ? Math.abs(Math.sin(t * 13)) * .22 : 0) + (dazed ? .3 + Math.sin(t * 9) * .08 : 0) + sneeze * .25);
+      P.nose.scale.setScalar(1 + g3 * .55 + (sniffing ? Math.abs(Math.sin(t * 13)) * .22 : 0) + (dazed ? .3 + Math.sin(t * 9) * .08 : 0) + sneeze * .25 + (inhale ? .35 + Math.sin(t * 20) * .1 : 0));
+      P.rays.forEach(r => r.g.scale.setScalar(1 + g2 * .5 + g3 * .5 + (inhale ? .4 : 0)));
       P.rays.forEach((r, i) => { r.tip.rotation.x = dazed ? .9 + Math.sin(t * 4 + i) * .2 : Math.sin(t * (sniffing ? 17 : 5) + i * 1.9) * (sniffing ? .45 : .2); r.tip.rotation.z = Math.sin(t * 7 + i * 2.6) * .14; });
       P.legs.forEach((l, i) => {
         const a = V.gait + (i === 0 || i === 3 ? 0 : Math.PI);
@@ -1271,9 +1398,57 @@ export function createBossesB(ctx) {
         l.paw.rotation.x = Math.max(0, -Math.cos(a)) * .6 * move + (l.front && sniffing ? Math.max(0, Math.sin(t * 9 + i * 3)) * .3 : 0);
       });
       P.tail.rotation.set(Math.sin(t * 2) * .12, Math.sin(t * (st === 2 ? 9 : 2.6)) * .5, 0);
+      // the flower
+      P.petals.forEach((p, i) => {
+        p.at.visible = g2 > .02 && g3 < .5;
+        p.at.scale.setScalar(Math.max(.02, g2) * (1 + g3 * .25));
+        p.lean.rotation.x = lerp(1.35, dazed ? .9 : -.3, g2) + Math.sin(t * 3 + i) * .08 + (st === 1 ? .5 : 0) - (inhale ? .55 : 0);
+      });
+      const root = [V.x, P.mole.position.y + 3 * sz, V.z];
+      P.vines.forEach((v, i) => {
+        v.visible = g2 > .02 && g3 < .5 && !dead && !intro;
+        if (!v.visible) return;
+        const dir = S.vd + (i - 1) * 1.5, since = S.vt ? t - S.vt : 9;
+        let r = 3.2, a = V.f + Math.PI + (i - 1) * 1.1, y = root[1] + 1.6 + Math.sin(t * 2.4 + i * 2) * .6;
+        if (since < 1.75) {                                  // rear up over the lane, then crack down along it
+          const lift = ramp(since, 0, .8), slam = ramp(since, 1.02, 1.17), back = ramp(since, 1.45, 1.75);
+          const rr = lerp(lerp(3.2, 5, lift), 12.5, slam), yy = lerp(lerp(y, 9, lift), .4, slam);
+          r = lerp(rr, 3.2, back); y = lerp(yy, y, back); a = lerp(dir, a, back);
+          if (F.changed('slam' + i, slam > .9) && slam > .9) { F.shake(.35); F.tone(120, 40, .25, 'square', .16); for (let k = 3; k < 13; k += 3) F.emit(S.nx + Math.sin(dir) * k, .2, S.nz + Math.cos(dir) * k, ['#8ae05a', '#c8a878'], { n: 7, speed: 3, up: 4, size: .26 }); }
+        }
+        span(v, root[0], root[1], root[2], V.x + Math.sin(a) * r, Math.max(.3, y * g2 + (1 - g2) * root[1]), V.z + Math.cos(a) * r);
+      });
+      // inside out, he walks on six of his own rays
+      P.legsOut.forEach((l, i) => {
+        l.g.visible = g3 > .5 && !dead;
+        if (!l.g.visible) return;
+        const step = Math.sin(V.gait * 1.4 + i * 2.1), a = V.f + l.a + step * .18 * move, r = 3.6 + (dazed ? .9 : 0);
+        const k = clamp((g3 - .5) * 2, 0, 1);
+        span(l.g, V.x, root[1] - .6, V.z, V.x + Math.sin(a) * r * k, lerp(root[1], Math.max(.2, step * move * 1.1) + (dazed ? .15 : .2), k), V.z + Math.cos(a) * r * k);
+      });
+      // bottles in the air
+      if (F.changed('lob', S.an) && !dead) { F.lobAt = t; F.tone(520, 1040, .18, 'triangle', .1); }
+      const fl = F.lobAt === undefined ? 9 : (t - F.lobAt) / 1.1, mouth = noseAt(F, V.x, V.z, V.f);
+      P.bottle.visible = fl >= 0 && fl < 1 && !dead && !intro;
+      if (P.bottle.visible) { P.bottle.position.set(lerp(mouth[0], S.ax, fl), lerp(3 * sz, .4, fl) + Math.sin(fl * Math.PI) * 6, lerp(mouth[1], S.az, fl)); P.bottle.rotation.set(fl * 11, fl * 5, 0); }
+      else if (F.changed('smash', fl >= 1 && fl < 2) && fl >= 1 && fl < 2) { F.tone(1600, 300, .14, 'square', .1); F.emit(S.ax, .4, S.az, [COLS[1 + Math.round(S.an) % 3], '#ffffff'], { n: 26, speed: 6, up: 4, size: .2 }); }
+      // stink bombs
+      P.bombs.forEach((bm, i) => {
+        const v = S['b' + i];
+        bm.g.visible = !!v && !dead && inhale;
+        if (!bm.g.visible) return;
+        const [x, z] = unpack(v), flying = S.fly >> i & 1;
+        bm.g.position.set(x, 0, z);
+        bm.ball.position.y = .75 + (flying ? 1.1 : Math.abs(Math.sin(t * 5 + i)) * .25); bm.ball.rotation.x = flying ? t * 14 : 0; bm.ball.rotation.y = flying ? 0 : t * 1.5;
+        bm.ring.visible = !flying; bm.ring.scale.setScalar(1.1 + Math.sin(t * 8 + i) * .12);
+        if (F.changed('fly' + i, !!flying) && flying) { F.tone(300, 1200, .25, 'square', .14); F.float(x, 2.6, z, 'WHACK!', '#c8ff5a'); }
+        if (flying && dt) F.emit(x, 1.8, z, ['#c8ff5a', '#4a8a5a'], { n: 2, speed: .5, up: .3, g: 0, life: .5, size: .3 });
+      });
+      if (F.changed('gulp', S.gulp) && S.gulp > 0) { F.shake(.5); F.tone(160, 50, .4, 'sawtooth', .24); F.float(mouth[0], 4.6, mouth[1], S.gulp >= 2 ? 'HURK!!' : 'GULP!', '#c8ff5a'); F.emit(mouth[0], 2.4, mouth[1], ['#c8ff5a', '#4a8a5a'], { n: 30, speed: 5, up: 4, size: .3 }); }
       // traps and cranks
       P.traps.forEach((tp, i) => {
         const on = armed(F, i);
+        tp.g.visible = tp.crank.visible = g3 < .5;
         if (F.changed('trap' + i, on)) { if (on) { F.tone(300, 700, .25, 'square', .1); F.emit(TRAPS[i][0], .6, TRAPS[i][1], [GOLD, '#fff'], { n: 14, speed: 3, up: 3 }); } else { F.shake(.6); F.tone(180, 40, .4, 'square', .24); F.tone(1200, 300, .15, 'sawtooth', .14); F.emit(TRAPS[i][0], .8, TRAPS[i][1], [SILVER, '#ffffff', WOOD], { n: 34, speed: 8, up: 6, size: .24 }); F.float(TRAPS[i][0], 5.4, TRAPS[i][1], 'SNAP!', '#ffffff'); } }
         const target = on ? 0 : -2.45;
         tp.bar.rotation.x += (target - tp.bar.rotation.x) * (dt ? Math.min(1, dt * (on ? 4 : 28)) : 1);
@@ -1283,8 +1458,9 @@ export function createBossesB(ctx) {
       // the smells
       P.pools.forEach((p, i) => {
         const [x, z] = poolAt(F, i);
-        p.g.position.set(x, 0, z); p.ring.scale.setScalar(1.95 + Math.sin(t * 3 + i * 2) * .08);
-        if (dt && Math.random() < dt * 9) F.emit(x + rand(-.6, .6), 1.8 + rand(0, .5), z + rand(-.6, .6), i === 0 ? ['#8ae8b0', '#b8ff8a'] : i === 1 ? ['#ffffff', '#ffc0e8'] : ['#c890ff', '#ffd0f0'], { n: 1, speed: .4, up: 1.2, g: -1, life: 1.6, size: i === 1 ? .22 : .16 });
+        p.g.visible = g3 < 1;                                 // inside out, he swallows the lot
+        p.g.position.set(lerp(x, V.x, g3 * g3), Math.sin(g3 * Math.PI) * 6, lerp(z, V.z, g3 * g3)); p.g.scale.setScalar(Math.max(.05, 1 - g3)); p.ring.scale.setScalar(1.95 + Math.sin(t * 3 + i * 2) * .08);
+        if (g3 < .5 && dt && Math.random() < dt * 9) F.emit(x + rand(-.6, .6), 1.8 + rand(0, .5), z + rand(-.6, .6), i === 0 ? ['#8ae8b0', '#b8ff8a'] : i === 1 ? ['#ffffff', '#ffc0e8'] : ['#c890ff', '#ffd0f0'], { n: 1, speed: .4, up: 1.2, g: -1, life: 1.6, size: i === 1 ? .22 : .16 });
       });
       P.tags.forEach((tag, k) => {
         const who = list[k], s = who ? scent(F, k) : 0;
@@ -1296,8 +1472,8 @@ export function createBossesB(ctx) {
         if (F.changed('sc' + k, s) && s) { F.tone(s === 2 ? 900 : s === 1 ? 180 : 660, s === 2 ? 1500 : s === 1 ? 90 : 990, .25, s === 1 ? 'sawtooth' : 'sine', .12); F.float(who.x, 3.2, who.z, ['', 'PHEW! FISHY', 'SQUEAKY CLEAN', 'LOVELY'][s], COLS[s]); }
       });
       // the sniff trail
-      const showTrail = (sniffing || st === 2) && !dead;
-      const nose = [V.x + Math.sin(V.f) * 3.9, V.z + Math.cos(V.f) * 3.9];
+      const showTrail = (sniffing || st === 2) && !dead && g3 === 0;
+      const nose = noseAt(F, V.x, V.z, V.f);
       let aim = null;
       if (showTrail) {
         const k = [FISH, SCENT, 0].map(w => list.reduce((best, p, i) => p.alive && scent(F, i) === w && (best < 0 || hyp(p.x - V.x, p.z - V.z) < hyp(list[best].x - V.x, list[best].z - V.z)) ? i : best, -1)).find(i => i >= 0);
@@ -1310,7 +1486,7 @@ export function createBossesB(ctx) {
         const trap = TRAPS.some(([tx, tz], n) => armed(F, n) && hyp(x - tx, z - tz) < 1.9);
         d.material.color.set(trap ? '#ffe14d' : '#ff8ab0'); d.scale.set(trap ? .5 : .22, .12, .5);
       });
-      if (!dead && !intro) shove(V.x, V.z, 2.15);
+      if (!dead && !intro) shove(V.x, V.z, 2.15 * sz);
       // the ridges: every device raises the same ones, and nudges its own goblin out from under
       const me = ctx.me, ph = phase(F);
       P.ridges.forEach((r, i) => {
@@ -1323,20 +1499,13 @@ export function createBossesB(ctx) {
         r.g.visible = r.up > .03; r.g.scale.y = Math.max(.03, r.up);
         if (on && me && toRidge(i, me.x, me.z) < .42 && me.y < 1) { const s = (ns ? me.x - x : me.z - z) < 0 ? -1 : 1; F.put(ns ? x + s * 1.05 : me.x, 0, ns ? me.z : z + s * 1.05); }
       });
-      // the sinkhole
-      const holed = ph === 3 && !dead && !intro, pulling = holed && sinking(t);
-      P.sink.visible = holed;
-      if (holed) {
-        if (F.once('sink')) { F.callout('SINKHOLE!'); F.shake(1); F.tone(300, 30, 1.5, 'sawtooth', .22); F.say('Nib', 'The floor is caving in! Fight the pull, stay out of the middle!', '#7dff8a'); }
-        P.swirl.forEach((g, i) => { const u = (i / 4 + t * (pulling ? .45 : .06)) % 1; g.scale.setScalar(1.6 + (1 - u) * 6.4); g.rotation.y = t * (pulling ? 1.6 : .2) + i; });
-        if (pulling && me) {
-          const dx = SINK[0] - me.x, dz = SINK[1] - me.z, d = hyp(dx, dz) || 1;
-          if (d < 9.5) { const v = 1.3 + 1.9 * (1 - d / 9.5); ctx.push?.(dx / d * v - dz / d * v * .5, dz / d * v + dx / d * v * .5); }
-          if (d < 1.9) F.zap(14, SINK[0], SINK[1], 12);
-          if (dt && Math.random() < dt * 24) { const a = rand(0, TAU), r = rand(3, 8); F.emit(SINK[0] + Math.sin(a) * r, .3, SINK[1] + Math.cos(a) * r, ['#c8a878', '#7a625e'], { n: 1, speed: .4, up: .6, g: 1, life: .7, size: .2 }); }
-        }
-        if (F.changed('pull', pulling) && pulling) F.tone(60, 240, 1.2, 'sawtooth', .14);
+      // the inhale: every device drags its own goblin towards the mouth
+      if (inhale && me && !dead) {
+        const dx = mouth[0] - me.x, dz = mouth[1] - me.z, d = hyp(dx, dz) || 1, v = 3.3 * ramp(stt, .3, 1.2);
+        ctx.push?.(dx / d * v, dz / d * v);
+        if (d < 1.7) F.zap(15, mouth[0], mouth[1], 14);
       }
+      if (inhale && dt) { for (let i = 0; i < 3; i++) { const a = rand(0, TAU), r = rand(4, 9), x = mouth[0] + Math.sin(a) * r, z = mouth[1] + Math.cos(a) * r; F.emit(x, rand(.3, 3), z, ['#ffffff', '#ffc0e8'], { n: 1, speed: .2, up: 0, g: 0, life: .35, size: .18 }); } if (F.changed('suck', Math.floor(t * 2.5))) F.tone(90, 340, .38, 'sawtooth', .09); }
       // caught in the sneeze: you catch it too
       if (st === 5 && F.changed('wet', stt > 1.35) && stt > 1.35 && me && [[0, 4.6], [-.6, 6], [.6, 6]].some(([o, d]) => hyp(me.x - S.nx - Math.sin(S.face + o) * d, me.z - S.nz - Math.cos(S.face + o) * d) < 2.3)) F.status('sneeze', { dur: 4 });
       if (F.changed('st', st)) {
@@ -1346,11 +1515,12 @@ export function createBossesB(ctx) {
         if (st === 3) { F.callout('GOT HIM!'); F.tone(700, 90, .8, 'square', .18); F.say('Nosegay', 'My nose! My exquisite, expensive NOSE!', '#ff9ac8'); }
         if (st === 4) F.say('Nosegay', 'Nothing but soap. How DARE you be clean at me!', '#ff9ac8');
         if (st === 5) F.tone(400, 900, .9, 'sawtooth', .12);
+        if (st === 7) { F.callout('HE INHALES! WHACK THE STINK BOMBS IN!'); F.tone(60, 420, 1.4, 'sawtooth', .2); if (F.once('suck')) F.say('Nib', 'Fight the pull! Bonk TWO green bombs down his throat!', '#7dff8a'); }
       }
       if (st === 5 && F.changed('achoo', stt > 1.35) && stt > 1.35) { F.float(nose[0], 4, nose[1], 'AH-CHOO!', '#c8ffe0'); F.shake(.6); F.tone(1000, 80, .35, 'sawtooth', .22); F.emit(nose[0], 1.9, nose[1], ['#c8ffe0', '#ffffff'], { n: 50, speed: 10, up: 2, life: .7, size: .2 }); }
       if (dazed && dt && Math.random() < dt * 9) { const a = t * 5; F.emit(nose[0] + Math.sin(a) * 1, 3.4, nose[1] + Math.cos(a) * 1, ['#ffe14d', '#ffffff'], { n: 1, speed: .1, up: .2, g: 0, life: .5, size: .26 }); }
       if (st === 1 && dt) F.emit(V.x, .2, V.z, ['#c8a878', '#7a625e'], { n: 4, speed: 3, up: 3, size: .3 });
-      if (F.changed('ph', phase(F)) && !dead) { F.shake(.6); if (phase(F) === 2) { F.callout('HE PLOUGHS UP THE COURT!'); F.say('Nosegay', 'A gentleman keeps a garden. MAZE, I think. Very narrow!', '#ff9ac8'); F.say('Nib', 'Walls! And sprung traps stay shut: bonk the red wheels!', '#7dff8a'); } else { F.callout('THE SMELLS GO WALKING!'); F.say('Nosegay', 'Hay fever. Wonderful. Now NOBODY is safe!', '#ff9ac8'); } }
+      if (F.changed('ph', phase(F)) && !dead) { if (phase(F) === 2) { F.say('Nosegay', 'I have been WATERING myself. Behold! I am in bloom!', '#ff9ac8'); F.say('Nib', 'Vines! And sprung traps stay shut: bonk the red wheels!', '#7dff8a'); } else { F.say('Nosegay', 'Oh! I have turned right inside out. Do I smell DINNER?', '#ff9ac8'); F.say('Nib', 'He is all nose now! Forget the traps!', '#7dff8a'); } }
       for (const f of P.flowers) f.count = 0;
     }
 
@@ -1365,7 +1535,12 @@ export function createBossesB(ctx) {
       P.rays.forEach((r, i) => r.tip.rotation.x = Math.sin(t * 3 + i) * .5);
       for (const d of P.dots) d.visible = false;
       for (const tp of P.traps) tp.ring.visible = tp.cr.visible = false;
-      P.sink.visible = false;
+      for (const v of P.vines) v.visible = false;
+      for (const l of P.legsOut) l.g.visible = false;
+      for (const bm of P.bombs) bm.g.visible = false;
+      P.bottle.visible = false;
+      for (const p of P.petals) p.lean.rotation.x = -.3 + Math.sin(t * 3) * .2;
+      P.mole.scale.setScalar(SIZE[2]);
       P.ridges.forEach((r, i) => { if (r.on) { r.on = false; F.piece('ridge' + i, { on: false }); } r.g.visible = false; });
       [.5, 1.1, 1.75].forEach((at, i) => { if (F.changed('s' + i, t > at) && t > at) { F.float(n[0], 4 + i * .5, n[1], ['AH...', 'AH-CHOO!', 'AH-CHOOOO!'][i], '#c8ffe0'); F.shake(.4 + i * .3); F.tone(900 - i * 200, 80, .4, 'sawtooth', .2); F.emit(n[0], 2, n[1], ['#c8ffe0', '#ffffff', '#ffc0e8'], { n: 30 + i * 20, speed: 9 + i * 3, up: 4, size: .22 }); } });
       if (F.changed('boom', t > 1.8) && t > 1.8) { ctx.flash?.('#ffc0e8'); F.say('Nosegay', 'So many flowers... I can smell... everything. Bliss.', '#ff9ac8'); F.tone(523, 1568, 1, 'triangle', .16); for (let i = 0; i < 4; i++) F.ring(V.x, .1 + i * .1, V.z, i % 2 ? '#c890ff' : '#ff8ab8', 4 + i * 3, .5 + i * .2); }
@@ -1379,16 +1554,17 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Nosegay', title: 'He only believes his nose', color: '#ff8ab0', radius: 2.2, height: 5, pips: 8,
-      keys: ['nx', 'nz', 'face', 'tx', 'tz', 'sc', 'se', 'tr', 'arms', 'dir', 'len', 'miss'], initial: { nz: -6, arms: 7, st: 6 },
-      cheer: ['ON THE NOSE!', 'HE FELT THAT!', 'SNIFF THAT!', 'RIGHT UP THE SNOUT!', 'HALF A NOSE TO GO!', 'TWO MORE SNAPS!', 'ONE MORE SNAP!'], finish: 'OUT-SMELLED!',
+      name: 'Nosegay', title: 'He only believes his nose', color: '#ff8ab0', radius: 1.6, height: 4, pips: 15,
+      keys: ['nx', 'nz', 'face', 'tx', 'tz', 'sc', 'se', 'tr', 'arms', 'dir', 'len', 'miss', 'ax', 'az', 'an', 'vd', 'vt', 'b0', 'b1', 'b2', 'fly', 'gulp'], initial: { nz: -6, arms: 7, st: 6 },
+      stages: [10, 5], stageCall: ['HE IS IN BLOOM!', 'INSIDE OUT!'], morph, core: F => [F.V.x ?? 0, 2.5, F.V.z ?? -6],
+      cheer: ['ON THE NOSE!', 'HE FELT THAT!', 'SNIFF THAT!', 'RIGHT UP THE SNOUT!'], finish: 'OUT-SMELLED!',
       at: [0, 0, -6], map, build, host, view, death,
       takeover(F) { F.left = F.wait = undefined; F.locked = F.S.len > 0; F.sneezed = F.S.stt > .25 ? 1 : 0; F.kiss = 0; },
-      weak: F => F.S.st !== 3 || F.S.pips <= 0 || F.S.stt < .25 ? null : { x: F.S.nx + Math.sin(F.S.face) * 3.6, z: F.S.nz + Math.cos(F.S.face) * 3.6, r: 1.5, height: 3 },
-      pipAt: F => [F.V.x ?? 0, 7, F.V.z ?? -6],
+      weak: F => { if (F.S.st !== 3 || F.S.pips <= 0 || F.S.stt < .25) return null; const [x, z] = noseAt(F); return { x, z, r: 1.5, height: 3 }; },
+      pipAt: F => [F.V.x ?? 0, 5 + sizeOf(F) * 2.6, F.V.z ?? -6],
       cam: { dist: 14.5, pitch: .68, lift: 1.6 },
       shot: { look: F => [F.S.nx, 2.6, F.S.nz], near: 9, far: 20 },
-      hud: F => ['He sniffs... be fishy, stand behind a trap', 'DODGE!', 'Lead him across a trap', 'BONK his nose!', 'Too clean! He is lost', 'Mind the sneeze!', 'Get a smell: fish, soap or perfume'][F.S.st] ?? ''
+      hud: F => [phase(F) === 3 ? 'He is all nose...' : 'He sniffs... be fishy, stand behind a trap', 'DODGE!', 'Lead him across a trap', 'BONK his nose!', 'Too clean! He is lost', 'Mind the sneeze!', phase(F) === 3 ? 'Get ready...' : 'Get a smell: fish, soap or perfume', 'Bombs into his mouth! ' + Math.round(F.S.gulp) + '/2'][F.S.st] ?? ''
     });
   })();
 
@@ -1399,7 +1575,10 @@ export function createBossesB(ctx) {
   const mimicry = (() => {
     const MZ = -3.5, TRAPS = [[-6, -7], [0, -7], [6, -7], [-3, -11], [3, -11]];
     const CHINA = '#f6f0f4', CHINA_D = '#d4c8dc', INK = '#1c1226', RED = '#e0345a', ROSE = '#ff6a8a', NAVY = '#2c2a5a', STRIPE = '#f0e8f8', GOLD = '#ffc94a', GOLD_D = '#a87420', WOOD = '#7a4a34', VELVET = '#9a1c3e', BLUE_A = '#7482b8', BLUE_B = '#5a689c';
-    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
+    const phase = F => F.stage();
+    // a mime not much taller than you; then four-armed and twice the size; then three little ones
+    const sizeOf = F => .56 + .24 * F.grow(2);
+    const MINI = ['#ff5a8a', '#5ad8ff', '#8aff6a'], miniKeys = [['ax', 'az'], ['bx', 'bz'], ['cx', 'cz']], out = (F, i) => digit(F.S.gone, i, 2) === 1;
     // act two: the goblins' own stage is nothing but trapdoors, 5 by 4. Tile 12 (where you come back) never opens
     const tileAt = k => [-8.8 + (k % 5) * 4.4, -2.5 + 3.625 * (Math.floor(k / 5) + .5)];
     const PATTERNS = [(c, r) => c % 2 === 1, (c, r) => r % 2 === 0, (c, r) => (c + r) % 2 === 0, (c, r) => c % 2 === 0, (c, r) => r % 2 === 1];
@@ -1411,7 +1590,7 @@ export function createBossesB(ctx) {
       return at < 1.3 ? 1 : at < (fast ? 2.6 : 2.8) ? 2 : 0;
     };
     // where a trap "is" on the goblins' side
-    const twin = (F, i) => [TRAPS[i][0] * (phase(F) === 2 ? -1 : 1), 2 * MZ - TRAPS[i][1]];
+    const twin_ = (F, i) => [TRAPS[i][0] * (phase(F) === 2 ? -1 : 1), 2 * MZ - TRAPS[i][1]];
 
     function map() {
       return {
@@ -1548,14 +1727,36 @@ export function createBossesB(ctx) {
       P.beret = group(head, .2, 2.15, -.05);
       model(P.beret, (b, l) => { b.box(0, .06, 0, 2.2, .22, 2, RED, 'cloth'); b.box(.1, .3, 0, 1.8, .34, 1.66, RED, 'cloth'); b.box(.15, .52, 0, 1.1, .2, 1, VELVET, 'cloth'); b.box(.2, .74, 0, .16, .3, .16, INK); b.box(-.8, .44, .7, .14, 1.1, .1, GOLD, 'metal', 0, 0, .7); l.box(-1.24, .88, .7, .34, .34, .1, '#ffe08a', 'plain', 0, 0, .785); }, { see: true });
       P.ribbon = [0, 1, 2, 3].map(i => { const g = model(F.root, b => { b.box(0, 0, .5, .34, .08, 1.02, i % 2 ? RED : ROSE, 'cloth'); }, { see: true }); return g; });
-      P.arms = [-1, 1].map(s => {
-        const sh = group(chest, s * 1.35, 2.15, 0);
+      const arm = (s, y) => {
+        const sh = group(chest, s * 1.35, y, 0);
         model(sh, b => { for (let k = 0; k < 4; k++) b.box(0, -.22 - k * .36, 0, .5 - k * .02, .37, .5 - k * .02, k % 2 ? STRIPE : NAVY, 'cloth'); }, { see: true });
         const el = group(sh, 0, -1.55, 0);
         model(el, b => { blob(b, 0, 0, 0, .24, .24, .24, CHINA, 'bone', 3); for (let k = 0; k < 4; k++) b.box(0, -.3 - k * .3, 0, .34, .31, .34, k % 2 ? CHINA : CHINA_D, 'bone'); }, { see: true });
         const hand = group(el, 0, -1.55, 0);
         model(hand, b => { b.box(0, -.1, 0, .72, .26, .56, GOLD_D, 'metal'); b.box(0, -.5, 0, .9, .7, .42, '#ffffff', 'cloth'); for (let k = 0; k < 4; k++) b.box((k - 1.5) * .23, -1.06, 0, .19, .5, .3, '#ffffff', 'cloth'); b.box(-s * .55, -.55, .05, .2, .5, .3, '#ffffff', 'cloth', 0, 0, -s * .5); for (let k = -1; k <= 1; k++) b.box(k * .2, -.45, .23, .05, .46, .04, INK); }, { see: true });
         return { s, sh, el, hand };
+      };
+      P.arms = [-1, 1].map(s => arm(s, 2.15));
+      P.extra = [[-1, 1.25], [1, 1.25], [-1, .35], [1, .35]].map(([s, y]) => { const a = arm(s, y); a.sh.visible = false; return a; });
+      // your own reflection, two beats behind you
+      P.twin = group(F.root); P.twin.visible = false;
+      model(P.twin, (b, l) => { b.box(0, .55, 0, .7, .6, .46, '#241636'); b.box(0, 1.2, 0, .84, .7, .66, '#32204a'); for (const s of [-1, 1]) { b.box(s * .2, .14, 0, .22, .32, .3, '#140c22'); b.box(s * .62, 1.3, 0, .4, .2, .1, '#32204a', 'plain', 0, 0, s * .4); l.box(s * .18, 1.26, .34, .16, .16, .03, '#ff3a6a'); b.box(s * .46, .62, 0, .16, .5, .2, '#241636'); } b.box(.5, .7, .5, .14, .14, .8, '#4a3a6a'); b.box(.5, .7, 1.0, .42, .14, .42, '#4a3a6a'); l.box(0, 1.66, 0, .6, .06, .6, '#c890ff'); });
+      P.twinRing = F.cue('#c04aff', .95);
+      // three little mimes, one for each way of getting it wrong
+      P.minis = MINI.map((c, i) => {
+        const g = group(F.root); g.visible = false;
+        const bob = group(g);
+        model(bob, (b, l) => {
+          for (let k = 0; k < 3; k++) { const r = .78 - k * .16; b.box(0, .75 + k * .26, 0, r * 2, .28, r * 1.5, k % 2 ? STRIPE : c, 'cloth'); b.box(0, .75 + k * .26, 0, r * 1.5, .27, r * 2, k % 2 ? STRIPE : c, 'cloth'); }
+          for (let k = 0; k < 4; k++) b.box(0, 1.5 + k * .2, 0, .66, .21, .5, k % 2 ? STRIPE : NAVY, 'cloth');
+        });
+        const head = group(bob, 0, 2.3, 0);
+        const mask = model(head, (b, l) => { face(b, l, .8); }, { y: -.55, z: -.55 });
+        model(head, (b, l) => { blob(b, 0, .25, -.12, .72, .72, .66, CHINA_D, 'bone', 5); b.box(.1, .95, -.1, 1.3, .2, 1.2, c, 'cloth'); b.box(.15, 1.14, -.1, .8, .22, .75, c, 'cloth'); l.box(.2, 1.4, -.1, .2, .2, .2, '#ffffff', 'plain', .785, .785); });
+        const limbs = [-1, 1].map(s => { const sh = group(bob, s * .55, 2, 0); model(sh, b => { b.box(0, -.4, 0, .2, .8, .2, STRIPE, 'cloth'); b.box(0, -.92, 0, .36, .34, .24, '#ffffff', 'cloth'); }); return { s, sh }; });
+        const feet = [-1, 1].map(s => { const hip = group(g, s * .28, .72, 0); model(hip, b => { b.box(0, -.34, 0, .22, .7, .22, INK, 'cloth'); b.box(0, -.64, .16, .34, .2, .62, c, 'cloth'); }); return { s, hip }; });
+        const ring = F.cue(c, 1);
+        return { g, bob, head, limbs, feet, ring, mask, x: undefined, z: 0 };
       });
       P.legs = [-1, 1].map(s => {
         const hip = group(body, s * .5, 0, 0);
@@ -1588,45 +1789,99 @@ export function createBossesB(ctx) {
       const free = TRAPS.map((_, i) => i).filter(i => i !== away && hyp(TRAPS[i][0] - F.S.hx, TRAPS[i][1] - F.S.hz) > 3.5);
       return free[Math.floor(Math.random() * free.length)] ?? 0;
     }
+    // where her three little selves want to be, from where you are and were
+    const wants = (F, q, back) => [[q.x, 2 * MZ - q.z], [-q.x, 2 * MZ - q.z], [back[1], 2 * MZ - back[2]]].map(([x, z]) => [clamp(x, -8.6, 8.6), clamp(z, -15.6, -5)]);
     function host(F, dt) {
       const S = F.S, ph = phase(F), list = F.sorted();
       if (!list.length) return;
       let who = Math.round(S.who) % list.length;
       F.turn = (F.turn ?? 0) + dt;
-      if (!list[who]?.alive || F.turn > 14 && list.length > 1 && S.st === 0) { who = (who + 1) % list.length; F.turn = 0; }
+      if (!list[who]?.alive || F.turn > 14 && list.length > 1 && S.st === 0) { who = (who + 1) % list.length; F.turn = 0; F.hist = []; F.swung = undefined; }
       if (!list[who].alive) who = Math.max(0, list.findIndex(q => q.alive));
       S.who = who;
       const q = list[who];
       (F.hist ??= []).push([S.t, q.x, q.z, q.face ?? 0]);
-      while (F.hist.length > 2 && F.hist[0][0] < S.t - 1.7) F.hist.shift();
+      while (F.hist.length > 2 && F.hist[0][0] < S.t - 2.2) F.hist.shift();
+      const ago = d => F.hist.find(h => h[0] >= S.t - d) ?? F.hist[F.hist.length - 1];
+      // whatever you throw at thin air, she throws back through the glass
+      if (F.swung !== undefined && q.swing !== F.swung && S.st === 0 && S.t - (F.shot ?? -9) > .7) { F.shot = S.t; F.throwAt = S.t + .45; }
+      F.swung = q.swing ?? 0;
+      if (F.throwAt && S.t >= F.throwAt) {
+        F.throwAt = 0;
+        if (S.st === 0) {
+          const from = ph === 3 ? miniKeys.filter((k, i) => !out(F, i)).map(([x, z]) => [S[x], S[z]]) : [[S.hx, S.hz]];
+          for (const [x, z] of from) F.bolt(x, .9, z, angle(q.x - x, q.z - z), 10, '#ff6a9a', 9, .3, 2.6);
+        }
+      }
+      // two beats behind you walks your reflection: never stop, never double back
+      F.quiet = Math.max(0, (F.quiet ?? 0) - dt);
+      const twin = ph === 2 && S.st === 0 && S.stt > 2 && !F.quiet && F.hist.length > 2 && F.hist[0][0] < S.t - 1.8;
+      if (twin) {
+        const h = ago(1.7); S.tx = r2(h[1]); S.tz = r2(h[2]); S.tw = 1;
+        if (F.struck(S.tx, S.tz, .6, 1.6).length) { F.quiet = 3.5; S.tw = 0; }
+      } else S.tw = 0;
+      const deckFor = () => [['teacups', 'clap', 'ribbons'], ['ribbons', 'teacups', 'clap'], ['teacups', 'ribbons', 'clap', 'ribbons']][ph - 1];
+      const attack = () => {
+        if (!S.mv && S.stt > (F.nextMove ?? .9)) { const deck = deckFor(); F.start(deck[S.seq % deck.length]); F.nextMove = S.stt + [3, 3.2, 2.8][ph - 1]; }
+      };
+      const lamps = () => {
+        if (S.lit < 0 || (F.lamp = (F.lamp ?? 0) + dt) > (ph === 3 ? 11 : 8.5)) { S.lit = pick(F, S.lit); S.lit2 = ph === 3 || S.miss >= 4 ? pick(F, S.lit) : -1; F.lamp = 0; S.on = 0; }
+      };
+      const fall = (trap, x, z) => {
+        const [mx, mz] = twin_(F, trap);
+        S.lit = trap; S.lit2 = -1; S.mx = mx; S.mz = clamp(mz, -.6, 9); S.mv = 0; S.tw = 0; F.go(1);
+      };
+      const trapAt = (x, z) => [S.lit, S.lit2].find(i => i >= 0 && hyp(x - TRAPS[i][0], z - TRAPS[i][1]) < (S.miss >= 4 ? 1.9 : 1.35));
+      const dancing = q.emote === 1;
       if (S.st === 0) {
-        if (S.lit < 0 || (F.lamp = (F.lamp ?? 0) + dt) > (ph === 3 ? 10 : 8.5)) { S.lit = pick(F, S.lit); S.lit2 = ph === 3 || S.miss >= 4 ? pick(F, S.lit) : -1; F.lamp = 0; S.on = 0; }
-        // she copies: straight, then left for right, then a beat late
-        const [, qx, qz, qf] = ph === 3 ? F.hist[0] : F.hist[F.hist.length - 1];
-        const dancing = q.emote === 1;
+        lamps();
         S.dance = dancing ? Math.min(1, S.dance + dt * 3) : Math.max(0, S.dance - dt * 3);
-        const tx = clamp(ph === 2 ? -qx : qx, -8.6, 8.6), tz = clamp(2 * MZ - qz, -15.6, -5);
-        if (S.dance < .5) {
-          const dx = tx - S.hx, dz = tz - S.hz, d = hyp(dx, dz), step = Math.min(d, 6.2 * dt);
-          if (d > .01) { S.hx += dx / d * step; S.hz += dz / d * step; }
-          S.face = ph === 2 ? wrap(qf + Math.PI) : wrap(Math.PI - qf);
+        if (ph < 3) {
+          // she copies: straight, then left for right
+          const [, qx, qz, qf] = F.hist[F.hist.length - 1];
+          const tx = clamp(ph === 2 ? -qx : qx, -8.6, 8.6), tz = clamp(2 * MZ - qz, -15.6, -5);
+          if (S.dance < .5) {
+            const dx = tx - S.hx, dz = tz - S.hz, d = hyp(dx, dz), step = Math.min(d, 6.6 * dt);
+            if (d > .01) { S.hx += dx / d * step; S.hz += dz / d * step; }
+            S.face = ph === 2 ? wrap(qf + Math.PI) : wrap(Math.PI - qf);
+          }
+          const trap = trapAt(S.hx, S.hz);
+          S.on = trap !== undefined ? S.on + dt : Math.max(0, S.on - dt * 2);
+          if (trap !== undefined && S.on > .6 && S.stt > 1.4) { S.hx = TRAPS[trap][0]; S.hz = TRAPS[trap][1]; fall(trap); }
+        } else {
+          // three of them: straight, swapped, and late. Any one onto a gold trapdoor will do
+          S.hx = 0; S.hz = -10; S.face = 0;
+          const to = wants(F, q, ago(1.1));
+          let hit = null;
+          miniKeys.forEach(([kx, kz], i) => {
+            if (out(F, i)) return;
+            if (S.dance < .5) { const dx = to[i][0] - S[kx], dz = to[i][1] - S[kz], d = hyp(dx, dz), step = Math.min(d, 6 * dt); if (d > .01) { S[kx] += dx / d * step; S[kz] += dz / d * step; } }
+            const trap = trapAt(S[kx], S[kz]);
+            if (trap !== undefined) hit ??= [i, trap];
+          });
+          S.on = hit ? S.on + dt : Math.max(0, S.on - dt * 2);
+          if (hit && S.on > .4 && S.stt > 1.4) { const [i, trap] = hit; S.down = i; S[miniKeys[i][0]] = TRAPS[trap][0]; S[miniKeys[i][1]] = TRAPS[trap][1]; fall(trap); }
         }
-        const trap = [S.lit, S.lit2].find(i => i >= 0 && hyp(S.hx - TRAPS[i][0], S.hz - TRAPS[i][1]) < (S.miss >= 4 ? 1.8 : 1.25));
-        S.on = trap !== undefined ? S.on + dt : Math.max(0, S.on - dt * 2);
-        if (trap !== undefined && S.on > .6 && S.stt > 1.4) {
-          const [mx, mz] = twin(F, trap);
-          S.lit = trap; S.lit2 = -1; S.hx = TRAPS[trap][0]; S.hz = TRAPS[trap][1]; S.mx = mx; S.mz = clamp(mz, -.6, 9); S.mv = 0; F.go(1);
-        }
-        if (!S.mv && S.st === 0 && S.stt > (F.nextMove ?? .9)) {
-          const deck = [['teacups', 'clap'], ['ribbons', 'teacups', 'clap'], ['teacups', 'ribbons', 'clap', 'ribbons']][ph - 1];
-          F.start(deck[S.seq % deck.length]); F.nextMove = S.stt + [3.4, 3, 2.6][ph - 1];
-        }
+        if (S.st === 0) attack();
       } else if (S.st === 1) {
-        if (S.stt > 1) F.go(2);
+        if (S.stt > 1) F.open(2);
       } else if (S.st === 2) {
-        if (F.hit) { F.drop(1); S.who = (who + 1) % list.length; F.turn = 0; F.go(3); }
-        else if (S.stt > (S.miss >= 4 ? 7 : 3.8)) { S.miss = Math.min(9, S.miss + 1); F.go(3); }
-      } else if (S.stt > 1.3) { S.lit = -1; S.on = 0; F.hist = []; F.nextMove = .5; F.go(0); }
+        const done = F.combo(3), late = S.stt > (S.miss >= 4 ? 7 : 3.6);
+        if (done || late) {
+          if (late && !S.hits) S.miss = Math.min(9, S.miss + 1);
+          if (ph === 3 && S.hits) { const k = Math.round(S.down); if (!out(F, k)) S.gone += 1 << k; }
+          S.who = (who + 1) % list.length; F.turn = 0; F.swung = undefined; F.go(3);
+        }
+      } else if (S.stt > 1.3) {
+        if (ph === 3 && Math.round(S.gone) === 7) S.gone = 0;          // all three fell: up they get again
+        S.lit = -1; S.on = 0; F.hist = []; F.nextMove = .5; F.go(0);
+      }
+    }
+    function morph(F) {
+      const S = F.S;
+      F.go(3); S.lit = S.lit2 = -1; S.on = 0; S.tw = 0; S.dance = 0; S.gone = 0; F.hist = []; F.throwAt = 0;
+      S.hx = 0; S.hz = -10; S.face = 0;
+      miniKeys.forEach(([x, z], i) => { S[x] = (i - 1) * 4; S[z] = -10; });
     }
 
     function view(F, dt) {
@@ -1640,8 +1895,11 @@ export function createBossesB(ctx) {
       // fallen, climbing or standing
       const sink = st === 1 ? ramp(stt, .15, .65) : st === 2 ? 1 : st === 3 ? 1 - ramp(stt, .1, 1) : 0;
       const enter = intro ? 1 - ramp(intro, .5, 2.6) : 1;
-      P.her.position.set(V.x, -sink * 4.9 + (1 - enter) * 12 + (st === 3 ? Math.sin(ramp(stt, .1, 1) * Math.PI) * 2.4 : 0), V.z);
-      P.her.rotation.y = V.f * (intro ? enter : 1);
+      const sz = sizeOf(F), g2 = F.grow(2), g3 = F.grow(3), changing = S.mo > 0 && !dead, turn = changing ? 1 - S.mo / 2.8 : 0;
+      const small = ph === 3 && !dead;                        // she has come apart into three
+      P.her.position.set(V.x, -(small ? 0 : sink) * 4.9 * sz + (1 - enter) * 12 + (!small && st === 3 ? Math.sin(ramp(stt, .1, 1) * Math.PI) * 2.4 : 0) + (changing ? Math.sin(turn * Math.PI) * 3 : 0), V.z);
+      P.her.rotation.y = V.f * (intro ? enter : 1) + (changing ? ease(turn) * TAU * 3 : 0);
+      P.her.scale.setScalar(sz * (changing ? 1 + Math.sin(t * 22) * .07 : 1));
       const dance = S.dance > .5 && st === 0, idle = Math.sin(t * 2);
       P.body.position.y = 3.7 + Math.abs(Math.sin(V.gait)) * .2 * move + idle * .05 + (dance ? Math.abs(Math.sin(t * 8)) * .5 : 0);
       P.body.rotation.set(.07 * move, dance ? Math.sin(t * 4) * .7 : 0, Math.sin(V.gait) * .05 * move);
@@ -1669,14 +1927,56 @@ export function createBossesB(ctx) {
         l.knee.rotation.x = Math.max(0, Math.cos(a)) * .9 * move + (dance ? Math.max(0, Math.sin(t * 8 + l.s)) * .6 : 0);
         l.foot.rotation.x = -l.knee.rotation.x * .5;
       }
-      P.face.visible = !(st === 2 || st === 1 && stt > .6 || dead > 1.3); P.blank.visible = !P.face.visible;
+      P.face.visible = !(!small && (st === 2 || st === 1 && stt > .6) || dead > 1.3); P.blank.visible = !P.face.visible;
+      P.extra.forEach((a, i) => {
+        a.sh.visible = g2 > .02;
+        if (!a.sh.visible) return;
+        a.sh.scale.setScalar(g2);
+        const low = i > 1, w = Math.sin(t * 3.4 + i * 1.7), grab = mv === 'clap' ? bump(mt, .1, 2.2) : 0;
+        a.sh.rotation.set(lerp(-.5 + w * .5, -1.6, grab), 0, a.s * lerp((low ? .9 : 1.9) + w * .25, ramp(mt, 1.05, 1.2) > .5 ? -.1 : 1.7, grab));
+        a.el.rotation.set(-.9 + Math.sin(t * 5 + i) * .4, 0, 0);
+      });
+      if (small && g3 >= 1) P.her.visible = false; else P.her.visible = true;
+      // your reflection
+      const tw = !!S.tw && !dead && !intro && st === 0;
+      P.twin.visible = P.twinRing.visible = tw;
+      if (tw) {
+        V.tx ??= S.tx; V.tz ??= S.tz;
+        const px = V.tx, pz = V.tz; V.tx += (S.tx - V.tx) * q; V.tz += (S.tz - V.tz) * q;
+        P.twin.position.set(V.tx, Math.abs(Math.sin(t * 9)) * .12, V.tz); if (hyp(V.tx - px, V.tz - pz) > .01) P.twin.rotation.y = angle(V.tx - px, V.tz - pz);
+        F.at(P.twinRing, V.tx, V.tz, .95 + Math.sin(t * 10) * .1, .07);
+        const me = ctx.me; if (me && hyp(me.x - S.tx, me.z - S.tz) < .95) F.zap(13, S.tx, S.tz, 10);
+        if (dt && Math.random() < dt * 12) F.emit(V.tx, 1, V.tz, ['#c04aff', '#32204a'], { n: 1, speed: .4, up: .8, g: -.5, life: .8, size: .2 });
+        if (F.once('twin')) F.say('Nib', 'Your reflection follows you! Keep moving, never go back!', '#7dff8a');
+      } else V.tx = V.tz = undefined;
+      // the three little ones
+      P.minis.forEach((m, i) => {
+        const [kx, kz] = miniKeys[i], fallen = Math.round(S.down) === i && st > 0, gone = out(F, i) && !(fallen && st === 3 && stt < .1);
+        const show = ph === 3 && !dead && !intro && g3 > .02 && !gone;
+        m.g.visible = m.ring.visible = show;
+        if (!show) { m.x = undefined; return; }
+        if (m.x === undefined || changing) { m.x = S[kx]; m.z = S[kz]; }
+        const px = m.x, pz = m.z; m.x += (S[kx] - m.x) * q; m.z += (S[kz] - m.z) * q;
+        const sp = dt ? hyp(m.x - px, m.z - pz) / dt : 0, k = clamp(sp / 3, 0, 1);
+        const down = fallen ? (st === 1 ? ramp(stt, .1, .6) : st === 2 ? 1 : 0) : 0;
+        const gx = changing ? lerp(V.x, m.x, ease(turn)) : m.x, gz = changing ? lerp(V.z, m.z, ease(turn)) : m.z;
+        m.g.position.set(gx, -down * 3.4 + (changing ? Math.sin(turn * Math.PI) * (3 + i) : 0), gz); m.g.scale.setScalar(Math.max(.05, g3) * 1.05);
+        m.g.rotation.y = sp > .5 ? angle(m.x - px, m.z - pz) : S.dance > .5 ? t * 6 + i : Math.sin(t * .8 + i) * .4;
+        m.bob.position.y = Math.abs(Math.sin(t * 8 + i)) * .2 * k + (S.dance > .5 ? Math.abs(Math.sin(t * 9)) * .5 : 0);
+        m.head.rotation.z = Math.sin(t * 2 + i * 2) * .2;
+        for (const l of m.limbs) l.sh.rotation.set(V.swing > 0 && l.s > 0 ? -2.4 : Math.sin(t * 8 + l.s) * .8 * k, 0, l.s * (st === 1 && fallen ? 2.7 : .4 + Math.sin(t * 2 + i) * .1));
+        for (const f of m.feet) f.hip.rotation.x = Math.sin(t * 9 + (f.s > 0 ? Math.PI : 0)) * .7 * k;
+        m.mask.visible = !(fallen && st === 2);
+        F.at(m.ring, gx, gz, 1 + (st === 0 && S.on > 0 ? Math.sin(t * 12) * .15 : 0), .09);
+      });
       // the ribbon streaming from her beret
       P.her.updateMatrixWorld(true);
+      const rb = P.her.visible;
       const anchor = new THREE.Vector3(.9, .1, -.8).applyMatrix4(P.beret.matrixWorld);
       let prev = anchor;
       P.ribbon.forEach((r, i) => {
         const next = new THREE.Vector3(anchor.x + Math.sin(t * 3 - i) * .35 * (i + 1) * .5 + (i + 1) * .55, anchor.y - (i + 1) * .28 + Math.sin(t * 5 - i * 1.3) * .3, anchor.z - (i + 1) * .34);
-        span(r, prev.x, prev.y, prev.z, next.x, next.y, next.z); prev = next; r.visible = !dead || dead < 1.4;
+        span(r, prev.x, prev.y, prev.z, next.x, next.y, next.z); prev = next; r.visible = rb && (!dead || dead < 1.4);
       });
       // the stage gives way: every device swaps its own floor for the trapdoors, and back
       const broken = !dead && !intro && ph > 1;
@@ -1712,7 +2012,7 @@ export function createBossesB(ctx) {
       // traps: lit ones glow with a star; the one she found swings open
       P.traps.forEach((tp, i) => {
         const lit = !dead && !intro && (S.lit === i && (st === 0 || st === 1) || S.lit2 === i && st === 0);
-        const open = S.lit === i && (st === 1 || st === 2 || st === 3 && stt < .8) || dead > 2.4;
+        const open = S.lit === i && (st === 1 || st === 2 || st === 3 && stt < .8 && !changing) || dead > 2.4;
         tp.open += ((open ? 1 : 0) - tp.open) * (dt ? Math.min(1, dt * (open ? 14 : 5)) : 1);
         for (const l of tp.lids) l.hinge.rotation.z = l.s * tp.open * 1.5;
         tp.star.visible = tp.ring.visible = lit && st === 0;
@@ -1722,34 +2022,34 @@ export function createBossesB(ctx) {
       P.marks.forEach((m, n) => {
         const i = n ? S.lit2 : S.lit;
         m.visible = !dead && !intro && st === 0 && ph === 1 && i >= 0;
-        if (m.visible) { const [x, z] = twin(F, i); F.at(m, x, z, 1.15 + Math.sin(t * 5) * .1, .08); }
+        if (m.visible) { const [x, z] = twin_(F, i); F.at(m, x, z, 1.15 + Math.sin(t * 5) * .1, .08); }
       });
       // the spotlight
       const lit = !!who && !dead && !intro && st === 0;
-      P.spot.visible = P.spotHer.visible = P.spotGem.visible = lit;
+      P.spot.visible = P.spotGem.visible = lit; P.spotHer.visible = lit && ph < 3;
       if (lit) {
         F.at(P.spot, who.x, who.z, 1 + Math.sin(t * 4) * .05, .06); F.at(P.spotHer, V.x, V.z, 1.8, .06);
         P.spotGem.position.set(who.x, (who.y ?? 0) + 2.6 + Math.sin(t * 4) * .12, who.z); P.spotGem.rotation.y = t * 3;
       }
       P.flip.visible = ph === 2 && !dead && !intro; P.flip.rotation.z = Math.sin(t * 2) * .05;
       // the fallen mask on your side
-      P.mask.visible = st === 2 && !dead || st === 3 && stt < .5 && !dead;
+      P.mask.visible = st === 2 && !dead || st === 3 && stt < .5 && !dead && !changing;
       if (P.mask.visible) {
-        const k = st === 2 ? clamp(stt / .55, 0, 1) : 1, back = st === 3 ? stt / .5 : 0;
-        P.mask.position.set(lerp(V.x, S.mx, k), lerp(1.2, 1.25, k) + Math.sin(k * Math.PI) * 6 + back * back * 6, lerp(V.z, S.mz, k));
+        const k = st === 2 ? clamp(stt / .55, 0, 1) : 1, back = st === 3 ? stt / .5 : 0, from = miniKeys[Math.round(S.down)] ?? miniKeys[0];
+        P.mask.position.set(lerp(small ? S[from[0]] : V.x, S.mx, k), lerp(1.2, 1.25, k) + Math.sin(k * Math.PI) * 6 + back * back * 6, lerp(small ? S[from[1]] : V.z, S.mz, k));
         P.mask.rotation.set(-.35 * k + (1 - k) * 9, Math.sin(t * 2) * .2, st === 2 && stt > .55 ? Math.sin(t * 13) * .08 * Math.max(0, 1 - (stt - .55) / 2) : 0);
       }
-      P.cracks.forEach((c, i) => c.visible = i < 6 - S.pips);
+      P.cracks.forEach((c, i) => c.visible = i < (15 - S.pips) / 2);
       if (F.changed('st', st)) {
         if (st === 1) { F.shake(.5); F.tone(900, 100, .8, 'sine', .2); F.tone(80, 40, .4, 'square', .2); F.float(V.x, 7, V.z, 'CLUNK!', '#ffd86a'); }
         if (st === 2) { F.callout('HER MASK!'); F.tone(1400, 600, .3, 'square', .1); if (F.once('mask')) F.say('Nib', 'Her face fell off! BONK IT!', '#7dff8a'); }
         if (st === 3) F.tone(300, 900, .5, 'triangle', .14);
-        if (st === 0 && F.once('copy')) { F.say('Madame', 'Shhh. I do not speak. I only... do as you do.', '#ff8ab0'); F.say('Nib', 'She copies the one with the pink light! Walk her onto a gold trapdoor!', '#7dff8a'); }
+        if (st === 0 && F.once('copy')) { F.say('Madame', 'Shhh. I do not speak. I only... do as you do.', '#ff8ab0'); F.say('Nib', 'Walk her onto a gold trapdoor! Do not swing: she copies that too!', '#7dff8a'); }
       }
       if (F.changed('dance', S.dance > .5) && S.dance > .5) { F.float(V.x, 9.6, V.z, '♪ ♫', '#ff8ab0'); if (F.once('dance')) F.say('Nib', 'She HAS to dance if you dance! She cannot walk meanwhile!', '#7dff8a'); }
       if (F.changed('ph', ph) && !dead && !intro) {
-        F.shake(.6); F.tone(200, 800, .8, 'triangle', .16);
-        if (ph === 2) { F.callout('LEFT IS RIGHT!'); F.say('Nib', 'The glass flipped! Now her left is your right!', '#7dff8a'); } else { F.callout('AN ECHO!'); F.say('Nib', 'She is a beat late now. Go first, and wait for her!', '#7dff8a'); }
+        if (ph === 2) { F.say('Madame', 'Two hands? How POOR. Watch me copy you with SIX.', '#ff8ab0'); F.say('Nib', 'Her left is your right now. And mind the red boards!', '#7dff8a'); }
+        else { F.say('Madame', 'One of me is not enough for you. Have THREE.', '#ff8ab0'); F.say('Nib', 'Pink copies, blue swaps, green is late. Drop any one!', '#7dff8a'); }
       }
       if (st === 3 && F.changed('climb', stt > .9) && stt > .9) F.emit(V.x, .5, V.z, ['#ffffff', ROSE], { n: 20, speed: 5, up: 4 });
       if (mv === 'clap' && F.changed('snap', mt > 1.15) && mt > 1.15) { F.shake(.4); F.tone(1800, 200, .2, 'square', .14); F.float(V.x, 8, V.z, 'CLAP!', '#ffffff'); }
@@ -1759,6 +2059,10 @@ export function createBossesB(ctx) {
     function death(F, t, dt) {
       const P = F.P, V = F.V;
       // a deep bow, a crack, and a thousand pieces of china
+      P.twin.visible = P.twinRing.visible = false;
+      for (const m of P.minis) m.g.visible = m.ring.visible = false;
+      for (const a of P.extra) a.sh.rotation.set(-.4, 0, a.s * (1.2 + ramp(t, .2, .8) * 1.4));
+      P.her.scale.setScalar(.8);
       if (t < 1.4) { P.her.position.y = 0; P.body.rotation.x = ramp(t, .2, .8) * .9 + Math.sin(t * 40) * .02 * ramp(t, .9, 1.4); P.chest.rotation.x = ramp(t, .3, .9) * .5; for (const a of P.arms) { a.sh.rotation.set(-.4, 0, a.s * (1.2 + ramp(t, .2, .8) * .8)); a.el.rotation.x = -.2; } }
       for (const l of P.legs) l.knee.rotation.x = 0;
       P.her.visible = t < 1.4;
@@ -1785,21 +2089,22 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Madame Mimicry', title: 'She does whatever you do', color: '#ff6a9a', radius: 1.6, height: 8.5, pips: 8,
-      keys: ['hx', 'hz', 'face', 'lit', 'lit2', 'who', 'on', 'mx', 'mz', 'miss', 'dance'], initial: { hz: -11, lit: -1, lit2: -1 },
-      cheer: ['BRAVO!', 'MIND THE GAP!', 'SHE IS CRACKING!', 'ENCORE!', 'HALF HER FACE GONE!', 'TWO BOWS LEFT!', 'ONE LAST BOW!'], finish: 'CURTAIN!',
+      name: 'Madame Mimicry', title: 'She does whatever you do', color: '#ff6a9a', radius: 1.2, height: 5, pips: 15,
+      keys: ['hx', 'hz', 'face', 'lit', 'lit2', 'who', 'on', 'mx', 'mz', 'miss', 'dance', 'tx', 'tz', 'tw', 'ax', 'az', 'bx', 'bz', 'cx', 'cz', 'gone', 'down'], initial: { hz: -11, lit: -1, lit2: -1 },
+      stages: [10, 5], stageCall: ['SIX HANDS!', 'SHE COMES APART!'], morph, core: F => [F.V.x ?? 0, 3, F.V.z ?? -10],
+      cheer: ['BRAVO!', 'MIND THE GAP!', 'SHE IS CRACKING!', 'ENCORE!'], finish: 'CURTAIN!',
       at: [0, 0, -10], loot: [0, 4], map, build, host, view, death,
-      takeover(F) { F.hist = []; F.nextMove = F.S.stt + 2; F.turn = 0; },
+      takeover(F) { F.hist = []; F.nextMove = F.S.stt + 2; F.turn = 0; F.swung = undefined; },
       moves: {
         teacups: { dur: 3, at: F => [-.7, 4.75, 10].map((z, i) => { const s = (F.S.seq + i) % 2 ? 1 : -1; return [i * .5, { x: -s * 11, z, dir: s * HALF, len: 22, width: 2.3, time: 1.25, dmg: 12, knock: 11, color: '#ffffff' }]; }) },
         clap: { dur: 2.4, at: () => [[0, { x: 0, z: MZ, r: 10.5, width: 6.8, fx: 'wave', time: 1.35, dmg: 12, color: ROSE }]] },
         ribbons: { dur: 3, at: F => { const s = F.S.seq % 2 ? 1 : -1; return [-1, 0, 1].map((k, i) => [i * .5, { x: s * k * 6.4 + (F.alive()[0]?.x ?? 0) * .3, z: -2.4, dir: 0, len: 14, width: 2.3, time: 1.2, dmg: 12, color: ROSE }]); } }
       },
       weak: F => F.S.st !== 2 || F.S.pips <= 0 || F.S.stt < .55 ? null : { x: F.S.mx, z: F.S.mz, r: 1.5, height: 3 },
-      pipAt: () => [0, 9.9, MZ + .8],
+      pipAt: () => [0, 9.4, MZ + .8],
       cam: { dist: 15, pitch: .58, lift: 2.6 },
       shot: { look: () => [0, 4.5, -8], near: 9, far: 23 },
-      hud: F => F.S.st === 0 ? (phase(F) === 1 ? 'Walk her onto the gold trapdoor' : phase(F) === 2 ? 'Mirrored! Left is right' : 'She echoes you, a beat late') : F.S.st === 2 ? 'BONK the mask!' : F.S.st === 1 ? 'Down she goes!' : 'She climbs back...'
+      hud: F => F.S.st === 0 ? (phase(F) === 1 ? 'Walk her onto the gold trapdoor' : phase(F) === 2 ? 'Mirrored! Keep ahead of your shadow' : 'Drop any little one through gold') : F.S.st === 2 ? 'BONK the mask!' : F.S.st === 1 ? 'Down she goes!' : 'She climbs back...'
     });
   })();
 
@@ -2365,9 +2670,12 @@ export function createBossesB(ctx) {
   const ricochet = (() => {
     const HOME = [0, -9.6], RACKET = 4.6, FLOP = [0, -2.8];
     const SKIN = '#5fae3a', SKIN_D = '#3d7a28', SKIN_L = '#8ed05a', BELLY = '#f4e4a8', STEEL = '#d8e4f4', STEEL_D = '#8a98b8', GOLD = '#ffc83d', GOLD_D = '#b07a18', RED = '#e0344a', BLUE = '#2a4aa8', INK = '#1a1020', WOOD = '#8a5030', WHITE = '#ffffff';
-    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
-    const flight = F => [1.35, 1.2, 1.12][phase(F) - 1] - F.S.rally * .05 + (F.S.miss >= 4 ? .35 : 0);
-    const need = F => phase(F) === 3 ? 4 : 3;
+    const phase = F => F.stage();
+    const flight = F => [1.15, 1.02, 1][phase(F) - 1] - F.S.rally * .05 + (F.S.miss >= 4 ? .35 : 0);
+    const need = F => phase(F) === 1 ? 2 : 3;
+    // a pocket-sized champion, then a four-armed one, then a ball with a face. The posts are for the ball
+    const sizeOf = F => .72 + .36 * F.grow(2);
+    const POSTS = [[-7.2, -3.6], [7.2, -3.6], [-7.2, 8.6], [7.2, 8.6]], COURT = { x: 9, z0: -5, z1: 10.8 };
     // high tide: the court gives way to three rafts that drift past each other
     const RAFT_Z = [-.8, 4.8, 10.4], raftX = (i, t) => 4.2 * Math.sin(t * .55 + i * 2.1), raftAt = z => z < 2 ? 0 : z < 7.6 ? 1 : 2;
     const BOUNCE = .6, BACK = .85;
@@ -2531,6 +2839,31 @@ export function createBossesB(ctx) {
         model(g, b => { blob(b, s * .5, 0, -.3, 1.15, 1.05, 1.5, SKIN_D, 'scale', 4); limb(b, [s * .9, -.3, .5], [s * 1.1, -1.05, 1.3], .8, .6, SKIN, 'scale', 3); b.box(s * 1.2, -1.2, 1.8, 1.5, .24, 1.1, SKIN_D, 'scale', 0, s * .35); for (let k = -1; k <= 1; k++) b.box(s * 1.2 + k * .5, -1.2, 2.45, .28, .2, .5, SKIN_L, 'scale', 0, s * .35 + k * .3); b.box(s * .6, -.1, .9, 1.1, .7, .3, STEEL_D, 'metal'); }, { see: true });
         return { g, s };
       });
+      // second pair of rackets, grown for the second set
+      P.extra = [-1, 1].map(s => {
+        const sh = group(body, s * 2.4, 4.5, -.4);
+        model(sh, b => { limb(b, [0, 0, 0], [s * 1.7, .7, .4], .9, .65, SKIN_D, 'scale', 4); b.box(s * 1.9, .9, .5, .7, .7, .7, STEEL, 'metal'); }, { see: true });
+        const bat = group(sh, s * 2, 1, .6);
+        model(bat, (b, l) => { b.box(0, .7, 0, .24, 1.6, .24, WOOD, 'wood'); for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; b.box(Math.sin(a) * .9, 2.45 + Math.cos(a) * 1.1, 0, .3, .24, .3, i % 2 ? RED : GOLD, 'metal', 0, 0, -a); } for (let k = -2; k <= 2; k++) { l.box(k * .3, 2.45, 0, .05, 2, .05, '#fff8e0'); l.box(0, 2.45 + k * .34, 0, 1.6, .05, .05, '#fff8e0'); } }, { see: true });
+        sh.visible = false;
+        return { s, sh, bat };
+      });
+      // the last set: he swallows the lot and becomes the ball
+      const big = P.big = group(F.root); big.visible = false;
+      P.roller = group(big, 0, 1.7, 0);
+      model(P.roller, (b, l) => {
+        blob(b, 0, 0, 0, 1.6, 1.6, 1.6, SKIN, 'scale', 9);
+        for (let k = 0; k < 12; k++) { const a = k / 12 * TAU; b.box(Math.sin(a) * 1.66, 0, Math.cos(a) * 1.66, .5, .42, .5, k % 2 ? RED : '#fffbe0', 'cloth', 0, a, 0); b.box(0, Math.sin(a) * 1.66, Math.cos(a) * 1.66, .42, .42, .42, STEEL, 'metal', -a, 0, 0); }
+        for (const s of [-1, 1]) { blob(b, s * .8, 1.3, 1.1, .68, .68, .6, SKIN_L, 'scale', 4); l.box(s * .8, 1.36, 1.76, .78, .78, .05, '#ffe14d'); l.box(s * .8, 1.36, 1.81, .52, .2, .04, INK); }
+        b.box(0, .12, 1.66, 2.3, .5, .2, '#8a1a3a'); for (const x of [-.8, 0, .8]) b.box(x, .28, 1.78, .34, .3, .1, '#ffffff', 'bone');
+        for (let k = -1; k <= 1; k++) b.box(k * .4, 1.85 - Math.abs(k) * .12, 0, .26, .6, .26, GOLD, 'metal', 0, 0, -k * .3);
+      }, { see: true });
+      P.posts = POSTS.map(([x, z]) => {
+        const g = group(F.root, x, -4, z); g.visible = false;
+        model(g, (b, l) => { for (let k = 0; k < 4; k++) b.box(0, .25 + k * .42, 0, 1.3 - k * .08, .42, 1.3 - k * .08, k % 2 ? '#f4efe0' : RED, 'metal', 0, k * .4, 0); b.box(0, 1.95, 0, 1.5, .3, 1.5, GOLD, 'metal', 0, .785, 0); l.box(0, 2.32, 0, .6, .5, .6, '#fff27a', 'plain', 0, .785, 0); }, { see: true });
+        const ring = F.cue('#ffe14d', 1.5, g); ring.position.y = .1;
+        return { g, ring };
+      });
       // the ball, its landing ring and timing ring
       const orb = P.ball = group(F.root);
       const spin = P.spin = group(orb);
@@ -2559,13 +2892,71 @@ export function createBossesB(ctx) {
       S.sx = S.lx; S.sz = S.lz + 2; S.bT = flight(F); S.cur = ph >= 2 ? (Math.random() < .5 ? -1 : 1) * rand(1.6, 3) * (ph === 3 && S.rally > 0 ? .5 : 1) : 0;
       S.deco = ph === 3 && S.miss < 2 ? pack(clamp(-S.bx + rand(-2, 2), -8, 8), clamp(S.bz + rand(-3, 3), -3, 10)) : 0;
       F.go(1);
+      // and while you watch the ball, he lobs spares at your feet
+      lob(F, ph, 1.5);
+    }
+    function lob(F, n, time) {
+      const list = F.alive();
+      const S = F.S, rally = S.st === 1;
+      for (let i = 0; i < Math.min(2, n) && list.length; i++) {
+        const q = list[(S.seq + i) % list.length];
+        let x = clamp(q.x + (i ? rand(-4, 4) : 0), -9.5, 9.5), z = clamp(q.z + (i ? rand(-3, 3) : 0), -5, 11);
+        // never where the rally ball has to be met: these are what you must not step in on the way
+        if (rally && hyp(x - S.bx, z - S.bz) < 4.2) x = S.bx + (S.bx > 0 ? -4.4 : 4.4);
+        F.warn({ x, z, r: 1.6, time: time + i * .25, dmg: 11, knock: 9, color: '#ff8a3a' });
+      }
+    }
+    function morph(F) {
+      const S = F.S;
+      S.rally = 0; S.posts = 0;
+      if (phase(F) === 3) { S.lx = 0; S.lz = -3; F.go(8); } else { S.lx = HOME[0]; S.lz = HOME[1]; F.go(0); }
+      F.volleys = 0;
+    }
+    // the ball set: he rolls at you; knock him into the posts
+    function hostBall(F, dt) {
+      const S = F.S;
+      const bounce = () => {
+        if (Math.abs(S.lx) > COURT.x) { S.lx = Math.sign(S.lx) * COURT.x; S.vx *= -1; }
+        if (S.lz < COURT.z0 || S.lz > COURT.z1) { S.lz = clamp(S.lz, COURT.z0, COURT.z1); S.vz *= -1; }
+      };
+      const whacked = () => {
+        const sw = F.struck(S.lx, S.lz, 1.6, 1.9)[0];
+        if (!sw) return false;
+        let a = angle(S.lx - sw.x, S.lz - sw.z), best = null;
+        for (const [px, pz] of POSTS) { const off = Math.abs(wrap(angle(px - S.lx, pz - S.lz) - a)); if (off < (S.miss >= 3 ? 1.6 : .85) && (!best || off < best[0])) best = [off, angle(px - S.lx, pz - S.lz)]; }
+        if (best) a = best[1];
+        S.vx = r2(Math.sin(a) * 16); S.vz = r2(Math.cos(a) * 16); F.go(9); return true;
+      };
+      if (S.st === 8) {                                       // rev, then roll
+        if (S.stt < .9) {
+          const q = F.nearest(S.lx, S.lz);
+          if (q && S.stt < .5) { S.sx = q.x; S.sz = q.z; S.cur = 0; }
+          else if (!S.cur) { S.cur = 1; const a = angle(S.sx - S.lx, S.sz - S.lz); S.vx = r2(Math.sin(a) * 12.5); S.vz = r2(Math.cos(a) * 12.5); F.warn({ x: S.lx, z: S.lz, dir: a, len: 11, width: 3.2, time: .9 - S.stt + .1, dmg: 0, color: '#8aff5a' }); }
+        } else { S.lx += S.vx * dt; S.lz += S.vz * dt; bounce(); }
+        if (whacked()) return;
+        if (S.stt > 2.5) { F.go(8); S.cur = 0; if ((S.seq = (S.seq + 1) % 9999) % 2 === 0) lob(F, 2, 1.3); }
+      } else if (S.st === 9) {                                // flying off your bat
+        S.lx += S.vx * dt; S.lz += S.vz * dt;
+        if (POSTS.some(([px, pz]) => hyp(S.lx - px, S.lz - pz) < 2.3)) {
+          S.posts++; S.vx = r2(-S.vx * .4); S.vz = r2(-S.vz * .4);
+          if (S.posts >= 2) { S.posts = 0; F.open(4); } else { F.go(8); S.cur = 0; }
+        } else {
+          bounce();
+          if (S.stt > 1.2) { S.miss = Math.min(9, S.miss + 1); F.go(8); S.cur = 0; }
+        }
+      } else if (S.st === 4) {                                // flat and dizzy
+        if (F.combo(3)) { F.go(8); S.cur = 0; }
+        else if (S.stt > (S.miss >= 4 ? 6 : 3.6)) { if (!S.hits) S.miss++; F.go(8); S.cur = 0; }
+      } else { F.go(8); S.cur = 0; }
     }
     function host(F, dt) {
       const S = F.S, ph = phase(F), P = F.tmp ??= [0, 0, 0];
-      const resting = () => { S.lx += (HOME[0] - S.lx) * Math.min(1, dt * 3); S.lz += (HOME[1] - S.lz) * Math.min(1, dt * 3); };
+      if (ph === 3) return hostBall(F, dt);
+      // small and springy: he hops about his dais between shots
+      const resting = () => { const hx = Math.sin(S.seq * 2.3) * 4.2; S.lx += (hx - S.lx) * Math.min(1, dt * 5); S.lz += (HOME[1] - S.lz) * Math.min(1, dt * 3); };
       if (S.st === 0) {
         resting();
-        if (S.stt > (S.seq ? .85 : 2.4) && F.alive().length) {
+        if (S.stt > (S.seq ? .65 : 2) && F.alive().length) {
           if (S.seq && (F.volleys = (F.volleys ?? 0) + 1) >= 2) {                  // every other volley, a joust
             F.volleys = 0; S.lx = clamp(F.alive()[S.seq % F.alive().length].x, -7.5, 7.5);
             F.go(6); F.second = 0; F.warn({ x: S.lx, z: -5.5, dir: 0, len: 19, width: 4.4, time: 1.5, dmg: 17, knock: 14, color: RED });
@@ -2579,23 +2970,24 @@ export function createBossesB(ctx) {
           S.sx = P[0]; S.sz = P[2]; S.rally++; F.go(2);
         } else if (S.stt > S.bT + BOUNCE) {
           if (F.host) ctx.blast({ x: P[0], y: 0, z: P[2], r: 2.4, dmg: Math.round(14 * HARD), knock: 12 });
+          S.bx = P[0]; S.bz = P[2];
           S.miss = Math.min(9, S.miss + 1); S.rally = 0; F.go(7);
         }
       } else if (S.st === 2) {
         if (S.stt >= BACK) {
-          if (S.rally >= need(F)) { S.rally = 0; F.go(3); F.drop(1); }
+          if (S.rally >= need(F)) { S.rally = 0; F.go(3); }
           else serve(F);
         }
       } else if (S.st === 3) {                               // smashed off his dais
-        if (S.stt > 1) F.go(S.pips ? 4 : 5);
+        if (S.stt > 1) { if (S.pips) F.open(4); else F.go(5); }
       } else if (S.st === 4) {
-        if (F.hit) { F.drop(1); F.go(5); }
+        if (F.combo(3)) F.go(5);
         else if (S.stt > (S.miss >= 4 ? 6 : 3.4)) F.go(5);
       } else if (S.st === 5) {
         if (S.stt > 1.3) { S.miss = 0; F.go(0); }
       } else if (S.st === 6) {
         // at the end, a second lance down the other side
-        if (ph === 3 && !F.second && S.stt > .9) { F.second = 1; F.warn({ x: clamp(-S.lx || 5, -7.5, 7.5), z: -5.5, dir: 0, len: 19, width: 4.4, time: 1.4, dmg: 17, knock: 14, color: '#ff8a3a' }); }
+        if (ph === 2 && !F.second && S.stt > .9) { F.second = 1; F.warn({ x: clamp(-S.lx || 5, -7.5, 7.5), z: -5.5, dir: 0, len: 19, width: 4.4, time: 1.4, dmg: 17, knock: 14, color: '#ff8a3a' }); }
         if (S.stt > 2.9) { F.volleys = 0; S.rally = 0; F.go(0); }
       } else if (S.stt > 1.3) F.go(0);
     }
@@ -2610,11 +3002,49 @@ export function createBossesB(ctx) {
         const go = clamp((stt - 1.55) / .5, 0, 1), back = ramp(stt, 2.2, 2.9);
         z = lerp(lerp(HOME[1], 8, go * go), HOME[1], back); y += Math.sin(back * Math.PI) * 5 - (go > 0 && back === 0 ? .2 : 0); pitch = stt < 1.55 ? -ramp(stt, 0, 1.2) * .12 : .3 * (1 - back);
       }
+      const sz = sizeOf(F), g2 = F.grow(2), g3 = F.grow(3), ballForm = g3 > .5, changing = S.mo > 0 && !dead;
+      if (changing) { y += Math.sin(clamp(1 - S.mo / 2.8, 0, 1) * Math.PI) * 4; yaw += ease(1 - S.mo / 2.8) * TAU * 3; }
       if (st === 3) { const k = clamp(stt / 1, 0, 1); x = lerp(S.lx, FLOP[0], k); z = lerp(S.lz, FLOP[1] - 2.4, k); y = .3 + Math.sin(k * Math.PI) * 5 + k * 1.2; pitch = -k * HALF - Math.sin(k * Math.PI) * 2; }
       if (st === 4) { x = FLOP[0]; z = FLOP[1] - 2.4; y = 1.5; pitch = -HALF; roll = Math.sin(t * 7) * .12; }
       if (st === 5 && S.pips) { const k = clamp(stt / 1.3, 0, 1); x = lerp(FLOP[0], HOME[0], k); z = lerp(FLOP[1] - 2.4, HOME[1], k); y = lerp(1.5, .3, k) + Math.sin(k * Math.PI) * 6; pitch = -HALF * (1 - ramp(stt, 0, .6)); }
+      if (ballForm) {
+        V.bx3 ??= x; V.bz3 ??= S.lz;
+        const q = dt ? 1 - Math.exp(-22 * dt) : 1;
+        V.bx3 += (S.lx - V.bx3) * q; V.bz3 += (S.lz - V.bz3) * q; x = V.bx3; z = V.bz3;
+      } else V.bx3 = V.bz3 = undefined;
       V.x = x; V.z = z;
       P.root.position.set(x, y, z); P.root.rotation.set(pitch, yaw, roll, 'YXZ');
+      P.root.scale.setScalar(sz * (changing ? 1 + Math.sin(t * 20) * .08 + g3 * .5 : 1)); P.root.visible = !ballForm;
+      P.extra.forEach(a => {
+        a.sh.visible = g2 > .02;
+        if (!a.sh.visible) return;
+        a.sh.scale.setScalar(g2);
+        const beat = st === 1 ? 1 - ramp(stt, 0, .3) : st === 2 ? ramp(stt, .35, .75) : 0;
+        a.sh.rotation.set(-beat * 1.4 + Math.sin(t * 3 + a.s) * .15, 0, a.s * (Math.sin(t * 2.2) * .12 - beat * .5));
+        a.bat.rotation.z = -a.s * (.4 + beat);
+      });
+      // the ball he has become
+      const dizzy = st === 4;
+      P.big.visible = ballForm && !dead;
+      if (P.big.visible) {
+        const rev = st === 8 && stt < .9, rolling = st === 8 && !rev || st === 9;
+        P.big.position.set(x, changing ? Math.sin(clamp(1 - S.mo / 2.8, 0, 1) * Math.PI) * 4 : rev ? Math.abs(Math.sin(t * 14)) * .5 : 0, z);
+        P.big.rotation.y = rolling ? angle(S.vx, S.vz) : rev ? angle(S.sx - x, S.sz - z) : 0;
+        if (rolling) P.roller.rotation.x += (dt ?? 0) * 11; else if (rev) P.roller.rotation.x += (dt ?? 0) * 22; else P.roller.rotation.x = dizzy ? -.3 : 0;
+        P.roller.rotation.z = dizzy ? Math.sin(t * 7) * .25 : 0;
+        P.roller.position.y = dizzy ? 1.35 : 1.7;
+        P.roller.scale.set(1, dizzy ? .8 : 1, 1).multiplyScalar(clamp(g3 * 2 - 1, .05, 1));
+        if (rolling && dt) F.emit(x, .2, z, ['#c07048', '#ffffff'], { n: 3, speed: 3, up: 2, size: .26 });
+        if (dizzy && dt && Math.random() < dt * 14) F.emit(x + Math.sin(t * 6) * 1.6, 3.6, z + Math.cos(t * 6) * 1.6, ['#ffe14d', '#ffffff'], { n: 1, speed: .1, up: .2, g: 0, life: .5, size: .26 });
+        if (!dizzy && !changing && ctx.me && hyp(ctx.me.x - x, ctx.me.z - z) < 1.8 && rolling) F.zap(16, x, z, 14);
+      }
+      P.posts.forEach((po, i) => {
+        po.g.visible = g3 > .02 && !dead;
+        po.g.position.y = -4 * (1 - g3);
+        po.ring.visible = st === 8 || st === 9; if (po.ring.visible) po.ring.scale.setScalar(1.5 + Math.sin(t * 6 + i) * .15);
+        if (po.g.visible && !intro && g3 >= 1) shove(POSTS[i][0], POSTS[i][1], .8);
+      });
+      if (F.changed('posts', S.posts) && S.posts > 0) { F.shake(.6); F.tone(880, 440, .3, 'square', .2); F.float(x, 4.4, z, 'BONG! one more!', '#ffe14d'); F.emit(x, 1.6, z, ['#ffe14d', '#ffffff', '#e0344a'], { n: 40, speed: 9, up: 5 }); }
       const windup = st === 0 ? ramp(stt, .3, 1.1) : 0, swat = st === 1 ? 1 - ramp(stt, 0, .3) : 0, smug = st === 7 && !dead, upside = st === 4;
       const breathe = Math.sin(t * 2.4);
       P.body.scale.set(1 + breathe * .012, 1 - breathe * .016 + swat * .05, 1);
@@ -2641,7 +3071,7 @@ export function createBossesB(ctx) {
       left.sh.rotation.set(upside ? -1 + Math.sin(t * 9 + 2) * .6 : -.2 + Math.sin(t * 2) * .05, 0, upside ? .7 : .1); left.fore.rotation.x = -.2;
       for (const l of P.legs) l.g.rotation.set(upside ? Math.sin(t * 11 + l.s) * .5 - .4 : st === 3 ? -.8 : smug ? -Math.abs(Math.sin(t * 10)) * .4 : 0, 0, upside ? l.s * .4 : 0);
       // the tide: every device floods its own court, and keeps the rafts in step with the fight clock
-      const flooded = !dead && !intro && ph > 1, me = ctx.me;
+      const flooded = !dead && !intro && ph === 2 && !changing, me = ctx.me;
       if (F.shape(flooded ? 2 : 1) && F.was) {
         F.piece('court', { on: !flooded }); RAFT_Z.forEach((_, i) => F.piece('raft' + i, { on: flooded, x: flooded ? raftX(i, t) : 0 }));
         if (me && !ctx.layers?.ground?.(me.x, me.z, me.y)) { const z = clamp(me.z, -3, 12.4), i = raftAt(z), rx = flooded ? raftX(i, t) : 0; F.put(clamp(me.x, rx - 5.4, rx + 5.4), 0, z, Math.PI); }
@@ -2665,25 +3095,28 @@ export function createBossesB(ctx) {
       }
       P.shade.visible = !!flying; if (flying) { P.shade.position.set(bp[0], .035, bp[2]); P.shade.scale.setScalar(.3 + clamp(1 - bp[1] / 9, 0, 1) * .5); }
       const coming = flying && st === 1;
+      if (F.changed('splat', st === 7) && st === 7 && me && !dead && hyp(me.x - S.bx, me.z - S.bz) < 3) F.status('frog', { dur: 3.5 });
       P.land.visible = P.time.visible = coming;
       if (coming) {
         const u = clamp(stt / S.bT, 0, 1), now = stt > S.bT * .72;
         F.at(P.land, S.bx, S.bz, 1.3 + (now ? Math.sin(t * 24) * .12 : 0), .08); P.land.userData.fill.material.color.set(now ? '#8aff5a' : '#ffe14d'); P.land.userData.rim.material.color.set(now ? '#8aff5a' : '#ffe14d');
         F.at(P.time, S.bx, S.bz, lerp(5, 1.3, u), .09);
       }
-      P.fake.visible = coming && S.deco > 0 && stt < S.bT * .45 && Math.sin(t * 16) > -.6; if (P.fake.visible) F.at(P.fake, ...unpack(S.deco), 1.3, .08);
+      P.fake.visible = coming && S.deco > 0 && !changing && stt < S.bT * .45 && Math.sin(t * 16) > -.6; if (P.fake.visible) F.at(P.fake, ...unpack(S.deco), 1.3, .08);
       // sounds of the rally
       if (F.changed('st', st)) {
         if (st === 1) { F.tone(300, 900, .14, 'square', .16); F.tone(120, 60, .15, 'sawtooth', .14); F.emit(S.sx, RACKET, S.sz, ['#ffffff', '#ffe890'], { n: 14, speed: 6, up: 1 }); if (F.once('serve')) { F.say('Ricochet', 'Ribbit! En garde! And also: SERVICE!', '#8aff5a'); F.say('Nib', 'Bonk it back when the ring turns green!', '#7dff8a'); } }
         if (st === 2) { const n = Math.round(S.rally); F.tone(400 + n * 200, 1200 + n * 300, .14, 'square', .18); F.shake(.15 + n * .08); F.emit(S.sx, 1.4, S.sz, ['#ffffff', '#ffe14d', '#ff8a3a'], { n: 20 + n * 8, speed: 7, up: 3 }); F.float(S.sx, 3.2, S.sz, n >= 3 ? 'SMASH!!' : n === 2 ? 'RALLY x2!' : 'RETURN!', n >= 3 ? '#ff5ad8' : '#ffe14d'); }
+        if (st === 8 && stt < .2) { F.tone(200, 700, .5, 'sawtooth', .14); if (F.once('roll')) F.say('Nib', 'He IS the ball! Bonk him into two posts!', '#7dff8a'); }
+        if (st === 9) { F.tone(500, 1500, .15, 'square', .2); F.shake(.3); F.float(x, 4.2, z, 'THWACK!', '#8aff5a'); }
         if (st === 3) { F.callout('SMASHED!'); F.shake(.9); F.tone(900, 60, .9, 'square', .22); ctx.flash?.('#ff5ad8'); F.say('Ricochet', 'CROOOAK! That was OUT! It was definitely OUT!', '#8aff5a'); }
         if (st === 4) { F.shake(.6); F.tone(90, 40, .5, 'sawtooth', .22); F.emit(FLOP[0], .4, FLOP[1], ['#c07048', '#ffffff'], { n: 40, speed: 8, up: 5, size: .3 }); if (F.once('flop')) F.say('Nib', 'He is on his back! Bonk that belly!', '#7dff8a'); }
         if (st === 6) { F.callout('JOUST!'); F.tone(392, 392, .18, 'square', .12); F.tone(392, 392, .18, 'square', .12, .22); F.tone(523, 784, .5, 'square', .14, .44); if (F.once('joust')) F.say('Nib', 'He is charging! Get out of the red lane!', '#7dff8a'); }
         if (st === 7) { F.tone(200, 120, .25, 'sawtooth', .14); F.tone(200, 120, .25, 'sawtooth', .14, .28); F.float(x, 7.4, z, 'RIBBIT HA!', '#8aff5a'); }
       }
       if (st === 6 && stt > 1.55 && stt < 2.1 && dt) { F.emit(x, .3, z - 1, ['#c07048', '#ffffff'], { n: 5, speed: 4, up: 3, size: .32 }); F.shake(.12); }
-      if (!dead && !intro && st !== 3) shove(x, z, st === 4 ? 1.1 : 2.6);
-      if (F.changed('ph', ph) && !dead) { if (ph === 2) F.say('Ricochet', 'Very well. Now with SPIN. And with the pointy end!', '#8aff5a'); else F.say('Ricochet', 'My secret lob! Which ring is real? Even I forget!', '#8aff5a'); }
+      if (!dead && !intro && st !== 3 && st !== 9 && !(ballForm && st === 8)) shove(x, z, ballForm ? 1.6 : st === 4 ? 1.1 * sz : 2.6 * sz);
+      if (F.changed('ph', ph) && !dead) { if (ph === 2) F.say('Ricochet', 'Very well. FOUR rackets. It is only unfair to you!', '#8aff5a'); else F.say('Ricochet', 'If you want a ball so badly... I shall BE the ball!', '#8aff5a'); }
       // the crowd
       const cheer = st === 3 || st === 4 || dead > 0;
       for (const bank of P.crowd) bank.rows.forEach((g, r) => { g.position.y = cheer ? Math.abs(Math.sin(t * 9 + r * HALF + bank.s)) * .7 : Math.abs(Math.sin(t * 2 + r * HALF)) * .08; });
@@ -2692,13 +3125,13 @@ export function createBossesB(ctx) {
 
     function death(F, t, dt) {
       const P = F.P, V = F.V;
-      for (const m of [P.ball, P.land, P.time, P.fake, P.shade, P.tide]) m.visible = false;
+      for (const m of [P.ball, P.land, P.time, P.fake, P.shade, P.tide, P.big, ...P.posts.map(q => q.g), ...P.extra.map(q => q.sh)]) m.visible = false;
       P.lines.visible = true;
       if (F.shape(1)) { F.piece('court', { on: true }); RAFT_Z.forEach((_, i) => F.piece('raft' + i, { on: false, x: 0 })); }
       // three hops of pure outrage, then he deflates to the size of a teacup
       const k = ramp(t, 1.6, 3), hop = t < 1.6 ? Math.abs(Math.sin(t * 6)) * (2 + t) : 0;
       P.root.position.set(lerp(V.x, 0, ramp(t, 0, 1.4)), .3 + hop, lerp(V.z, -6, ramp(t, 0, 1.4)));
-      P.root.rotation.set(0, t < 1.6 ? t * t * 6 : Math.sin(t * 40) * .1, 0); P.root.scale.setScalar(1.22 * (1 - k * .97)); P.root.visible = k < 1;
+      P.root.rotation.set(0, t < 1.6 ? t * t * 6 : Math.sin(t * 40) * .1, 0); P.root.scale.setScalar(1.1 * (1 - k * .97)); P.root.visible = k < 1;
       P.jaw.rotation.x = .7; P.sac.scale.setScalar(1 + Math.sin(t * 20) * .3);
       for (const e of P.eyes) { e.pupil.position.set(Math.cos(t * 14) * .2, Math.sin(t * 14) * .2, 0); e.lid.scale.y = .2; }
       if (F.changed('r', t > .1) && t > .1) { F.say('Ricochet', 'Impossible! Unsporting! Un... ribbit... able...', '#8aff5a'); F.tone(500, 120, .5, 'sawtooth', .2); }
@@ -2711,16 +3144,17 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Lord Ricochet', title: 'Champion of the Grand Court', color: '#8aff5a', radius: 2.4, height: 8, pips: 8,
-      keys: ['bx', 'bz', 'sx', 'sz', 'bT', 'rally', 'cur', 'lx', 'lz', 'miss', 'deco'], initial: { lz: HOME[1], bT: 1.5 },
-      cheer: ['FIFTEEN - LOVE!', 'BELLY BONK!', 'WHAT A SHOT!', 'THIRTY ALL!', 'DEUCE!', 'ADVANTAGE GOBLINS!', 'MATCH POINT!'], finish: 'GAME, SET, MATCH!',
+      name: 'Lord Ricochet', title: 'Champion of the Grand Court', color: '#8aff5a', radius: 1.8, height: 6, pips: 15,
+      keys: ['bx', 'bz', 'sx', 'sz', 'bT', 'rally', 'cur', 'lx', 'lz', 'miss', 'deco', 'vx', 'vz', 'posts'], initial: { lz: HOME[1], bT: 1.5 },
+      stages: [10, 5], stageCall: ['FOUR RACKETS!', 'HE IS THE BALL!'], morph, core: F => [F.V.x ?? 0, 2.6, F.V.z ?? HOME[1]],
+      cheer: ['FIFTEEN - LOVE!', 'WHAT A SHOT!', 'DEUCE!', 'ADVANTAGE GOBLINS!'], finish: 'GAME, SET, MATCH!',
       at: [HOME[0], 0, HOME[1]], map, build, host, view, death,
       takeover(F) { F.volleys = 0; },
-      weak: F => F.S.st !== 4 || F.S.pips <= 0 || F.S.stt < .25 ? null : { x: FLOP[0], z: FLOP[1], r: 2.2, height: 4 },
-      pipAt: () => [0, 11.4, -10.4],
+      weak: F => F.S.st !== 4 || F.S.pips <= 0 || F.S.stt < .25 ? null : phase(F) === 3 ? { x: F.S.lx, z: F.S.lz, r: 2, height: 4 } : { x: FLOP[0], z: FLOP[1], r: 2.2, height: 4 },
+      pipAt: () => [0, 10.4, -10.4],
       cam: { dist: 15.5, pitch: .58, lift: 3 },
       shot: { look: () => [0, 5.2, -8], near: 12, far: 27 },
-      hud: F => F.S.st === 4 ? 'BONK his belly!' : F.S.st === 6 ? 'Out of the lane!' : F.S.st === 1 || F.S.st === 2 ? 'Rally ' + Math.round(F.S.rally) + '/' + need(F) + ': bonk it back!' : F.S.st === 7 ? 'Missed it!' : 'He is about to serve...'
+      hud: F => F.S.st === 4 ? 'BONK him!' : F.S.st === 8 || F.S.st === 9 ? 'Bat him into the posts! ' + Math.round(F.S.posts) + '/2' : F.S.st === 6 ? 'Out of the lane!' : F.S.st === 1 || F.S.st === 2 ? 'Rally ' + Math.round(F.S.rally) + '/' + need(F) + ': bonk it back!' : F.S.st === 7 ? 'Missed it!' : 'He is about to serve...'
     });
   })();
 
@@ -2729,7 +3163,7 @@ export function createBossesB(ctx) {
      Bonk the gold one before the wave reaches it: the chain curves back and takes her stilts.
      ===================================================================== */
   const domino = (() => {
-    const PIVOT = [0, -12.4], HEAD = [0, -2.3], GAP = 1.75;
+    const PIVOT = [0, -12.4], GAP = 1.75;
     const IVORY = '#f6efdc', IVORY_D = '#d8ccb0', INK = '#1c1424', PLUM = '#6a2a7a', PLUM_D = '#461a56', GOLD = '#ffc94a', GOLD_D = '#a87420', RED = '#e0344a', SKIN = '#f2c8b0', ROSE = '#ff7a9a', TEAL = '#3ac8b0', WOOD = '#7a4a2a';
     // main path, the index fraction of each gold domino, and the way home from the last one
     const BASE = [
@@ -2753,14 +3187,19 @@ export function createBossesB(ctx) {
       const last = main[gold[gold.length - 1]], back = along([[last.x, last.z], ...B.back.map(flip)], GAP);
       return { main, gold, back };
     }));
-    const phase = F => F.S.pips > 5 ? 1 : F.S.pips > 2 ? 2 : 3;
-    const lay = F => LAYS[Math.round(F.S.lay) % 6], setup = F => [2.2, 2.4, 2.9][phase(F) - 1];
-    const rate = F => [3.8, 4.3, 4.7][phase(F) - 1] - Math.min(2, Math.max(0, F.S.miss - 2)) * .5;
+    const phase = F => F.stage();
+    const lay = F => LAYS[Math.round(F.S.lay) % 6], setup = F => [1.7, 1.8, 2.1][phase(F) - 1];
+    const rate = F => [4.4, 5, 5.3][phase(F) - 1] - Math.min(3, Math.max(0, F.S.miss - 1)) * .5 - (F.crew.length > 1 ? 0 : .7);      // alone, there is one pair of legs
+    // a lady on stilts, then a domino spider, then a golem of her own dominoes with her riding on top
+    const sizeOf = F => .66 + .2 * F.grow(2);
+    const THROWN = -3.4;                                     // where she lands when the golem falls
+    const headZ = F => phase(F) === 3 ? THROWN : PIVOT[1] + 10.2 * sizeOf(F);
+    const DOLLS = 4, soldier = (F, i) => F.S['s' + i] ? unpack(F.S['s' + i]) : null;
     // from act two the north of the ballroom stands up in two terraces, joined by ramps the width of the floor
     const TIER = z => z >= 5 ? 0 : z >= 1 ? (5 - z) * .45 : z >= -2 ? 1.8 : z >= -6 ? 1.8 + (-2 - z) * .45 : 3.6;
     const floorAt = (F, z) => phase(F) > 1 ? TIER(z) : 0;
     const TIERS = [{ k: 'ramp', a: [0, 0, 5], b: [0, 1.8, 1], w: 23.6, thick: 2 }, { k: 'deck', x: 0, y: 1.8, z: -.5, w: 23.6, d: 3, thick: 2 }, { k: 'ramp', a: [0, 1.8, -2], b: [0, 3.6, -6], w: 23.6, thick: 3.8 }, { k: 'deck', x: 0, y: 3.6, z: -7.5, w: 23.6, d: 3, thick: 3.8 }], TIER_Y = [0, 1.8, 1.8, 3.6];
-    const all = F => { const n = lay(F).gold.length; return Math.round(F.S.turned) === (1 << n) - 1; };
+    const all = F => { const n = lay(F).gold.length, t = Math.round(F.S.turned); return t === (1 << n) - 1 || n > 1 && F.crew.length < 2 && F.S.miss >= 3 && t > 0; };
     const front = F => F.S.st === 1 ? F.S.stt * rate(F) : F.S.st === 3 || F.S.st === 4 ? 99 : -1;
 
     function map() {
@@ -2882,6 +3321,38 @@ export function createBossesB(ctx) {
         else model(el, (b, l) => { for (let k = -3; k <= 3; k++) { const a = k * .3; b.box(Math.sin(a) * .8, -2.1 - Math.cos(a) * .8, .1, .3, 1.5, .05, k % 2 ? RED : GOLD, 'cloth', 0, 0, a); l.box(Math.sin(a) * 1.4, -2.1 - Math.cos(a) * 1.4, .14, .14, .14, .03, '#fff0c0', 'plain', 0, 0, .785); } }, { see: true });
         return { s, sh, el };
       });
+      // act two: six legs of stacked dominoes
+      const tile = (b, y, w, d, i) => { b.box(0, 0, y, w, d, .115, i % 2 ? IVORY : IVORY_D, 'bone'); b.box(0, d / 2 + .01, y, w * .16, .02, .03, INK); };
+      P.legs = Array.from({ length: 6 }, (_, i) => {
+        const g = group(F.root); g.visible = false;
+        model(g, b => { for (let k = 0; k < 8; k++) tile(b, (k + .5) / 8, 1.35 - k * .09, .7 - k * .04, k); b.box(0, 0, 1.02, 1, .8, .07, RED, 'cloth'); });
+        return { g, a: (i < 3 ? -1 : 1) * (.55 + (i % 3) * .72) };
+      });
+      // act three: the golem she builds out of everything she has knocked over
+      const golem = P.golem = group(F.root, PIVOT[0], 0, PIVOT[1]); golem.visible = false;
+      const slab = (b, l, x, y, z, w, h, d, spots, rz = 0) => {
+        b.box(x, y, z, w, h, d, IVORY, 'bone', 0, 0, rz); b.box(x, y, z + d / 2 + .02, w * .9, h * .04, .05, INK, 'plain', 0, 0, rz);
+        for (const [u, v] of spots) l.box(x + u * w * .28, y + v * h * .28, z + d / 2 + .06, w * .14, w * .14, .06, INK, 'plain', 0, 0, rz);
+      };
+      model(golem, (b, l) => {
+        for (const s of [-1, 1]) { slab(b, l, s * 1.9, 1.5, 0, 1.9, 3, 1.4, [[0, 0]]); b.box(s * 1.9, .2, .4, 2.3, .4, 2.2, GOLD_D, 'metal'); }
+        slab(b, l, 0, 3.6, 0, 6, 1.3, 1.6, [[-1.6, 0], [0, 0], [1.6, 0]]);
+        slab(b, l, 0, 6.5, -.2, 5, 4.6, 1.7, [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]]);
+        for (const s of [-1, 1]) { slab(b, l, s * 3.3, 8.6, 0, 2, 1.4, 2, [[0, 0]], -s * .3); b.box(s * 1.7, 9.2, -.2, 1.4, .5, 1.6, GOLD, 'metal', 0, 0, -s * .25); }
+      }, { see: true });
+      P.fists = [-1, 1].map(s => {
+        const arm = group(F.root), hand = group(F.root); arm.visible = hand.visible = false;
+        model(arm, b => { for (let k = 0; k < 9; k++) tile(b, (k + .5) / 9, 1, .5, k); }, { see: true });
+        model(hand, (b, l) => { slab(b, l, 0, 0, 0, 2.3, 2.3, 1.5, [[-1, -1], [1, 1], [0, 0]]); b.box(0, 1.25, 0, 2.5, .24, 1.7, GOLD_D, 'metal'); }, { see: true });
+        return { s, arm, hand };
+      });
+      // her little soldiers
+      P.dolls = Array.from({ length: DOLLS }, () => {
+        const g = group(F.root); g.visible = false;
+        const tip = group(g);
+        model(tip, (b, l) => { b.box(0, 1.05, 0, .96, 1.7, .34, IVORY, 'bone'); b.box(0, 1.05, 0, .86, .08, .36, INK); for (const s of [-1, 1]) { l.box(s * .2, 1.56, .2, .18, .22, .04, '#ff2a4a'); b.box(s * .24, .12, .1, .26, .26, .44, RED, 'cloth'); b.box(s * .58, 1, 0, .2, .5, .2, INK, 'cloth', 0, 0, s * .5); } for (const [x, y] of [[-.2, .5], [.2, .8], [0, .65]]) l.box(x, y, .19, .14, .14, .03, INK); });
+        return { g, tip, x: undefined, z: 0 };
+      });
       // dominoes that rain down when she loses
       const n = 46, mat = new THREE.MeshLambertMaterial({ color: '#ffffff' }); F.own.push(mat);
       const im = P.rain = new THREE.InstancedMesh(F.geo.box, mat, n); im.frustumCulled = false; im.visible = false; F.root.add(im);
@@ -2894,13 +3365,48 @@ export function createBossesB(ctx) {
       S.seq++; S.lay = (ph - 1) * 2 + (S.seq % 2); S.turned = 0;
       F.go(0); F.warned = 0; F.stomp = 0;
     }
+    function morph(F) {
+      const S = F.S;
+      newChain(F); S.ft = 0; F.fist = 1.5; F.spawn = 1;
+      for (let i = 0; i < DOLLS; i++) S['s' + i] = S['w' + i] = 0;
+    }
+    // the soldiers hop at you and fall flat on your feet; one bonk sorts them out, until they start to fall
+    function march(F, dt) {
+      const S = F.S, ph = phase(F), max = F.alive().length > 1 ? [2, 3, 3][ph - 1] : [1, 2, 2][ph - 1];
+      F.spawn = (F.spawn ?? 2.6) - dt;
+      let out = 0, free = -1;
+      for (let i = 0; i < DOLLS; i++) if (S['s' + i]) out++; else if (free < 0) free = i;
+      if (F.spawn <= 0 && out < max && free >= 0 && S.st !== 4) { F.spawn = [4, 3.6, 4][ph - 1]; S['s' + free] = pack(rand(-7, 7), rand(-7.5, -6)); S['w' + free] = 0; }
+      for (let i = 0; i < DOLLS; i++) {
+        const at = soldier(F, i);
+        if (!at) continue;
+        const [x, z] = at, w = S['w' + i];
+        if (w) { if (S.t - w > 1.7) S['s' + i] = S['w' + i] = 0; continue; }
+        if (F.struck(x, z, .55, 1.6, floorAt(F, z)).length) { S['s' + i] = 0; continue; }
+        const q = F.nearest(x, z);
+        if (!q || S.st === 4) continue;
+        const d = hyp(q.x - x, q.z - z);
+        if (d < 2.6) { S['w' + i] = r2(S.t); F.warn({ x, y: floorAt(F, z), z, dir: angle(q.x - x, q.z - z), len: 3.6, width: 1.7, time: .95, dmg: 10, knock: 9, color: '#ff4a6a' }); }
+        else { const v = (2.4 + ph * .3) * dt / d; S['s' + i] = pack(x + (q.x - x) * v, z + (q.z - z) * v); }
+      }
+    }
     function host(F, dt) {
       const S = F.S, ph = phase(F), L = lay(F);
+      march(F, dt);
+      // the golem brings a fist down on somebody
+      if (ph === 3 && S.st < 3 && F.alive().length && (F.fist = (F.fist ?? 3) - dt) <= 0) {
+        F.fist = F.alive().length > 1 ? 3.8 : 5.5;
+        const a = F.alive(), q = a[(F.punch = (F.punch ?? 0) + 1) % a.length];
+        S.fx = r2(q.x); S.fz = r2(q.z); S.ft = r2(S.t);
+        F.warn({ x: q.x, y: floorAt(F, q.z), z: q.z, r: 2.6, time: 1.25, dmg: 15, knock: 13, color: '#ffb02e' });
+      }
       if (S.st === 0) {
+        // a gold one can be turned early, while the chain is still going up
+        if (S.stt > .7) L.gold.forEach((g, i) => { const d = L.main[g]; if (!(S.turned >> i & 1) && F.struck(d.x, d.z, .9, 1.7, floorAt(F, d.z)).length) S.turned += 1 << i; });
         // she stamps a stilt: rings run out across the floor from under her, stand between them
         if (!F.stomp && S.stt > .5) {
           F.stomp = 1;
-          (ph === 3 ? [[11, 6.5], [17, 12.5], [23, 18.5]] : ph === 2 ? [[13, 8], [20, 15]] : [[16, 11]]).forEach(([r, w], i) => F.warn({ x: PIVOT[0], y: ph > 1 ? 1.8 : 0, z: PIVOT[1], r, width: w, fx: 'wave', time: 1.25 + i * .55, dmg: 13, color: '#ffb02e' }));
+          (ph === 3 ? [[14, 9.5], [21, 16.5]] : ph === 2 ? [[13, 8], [20, 15]] : [[16, 11]]).forEach(([r, w], i) => F.warn({ x: PIVOT[0], y: ph > 1 ? 1.8 : 0, z: PIVOT[1], r, width: w, fx: 'wave', time: 1.25 + i * .55, dmg: 13, color: '#ffb02e' }));
         }
         if (S.stt > setup(F) + (S.seq ? 0 : 1)) { F.go(1); F.warned = -1; F.warnedBack = -1; F.ran = 0; }
       } else if (S.st === 1) {
@@ -2915,7 +3421,7 @@ export function createBossesB(ctx) {
         const mark = (list, k) => { const d = list[k]; if (d) F.warn({ x: d.x, y: floorAt(F, d.z), z: d.z, dir: d.dir, len: 3.3, width: 2, time: clamp(1 / r * 3.2, .8, 1.2), dmg: 11, knock: 10, color: '#ff7a5a' }); };
         const lead = r * clamp(1 / r * 3.2, .8, 1.2);
         // and she keeps stamping while you run: one more ring, two from act two
-        if (S.stt > 1.4 + (F.ran ?? 0) * 2.2 && (F.ran ?? 0) < (ph > 1 ? 2 : 1)) {
+        if (S.stt > 1.4 + (F.ran ?? 0) * 2.2 && (F.ran ?? 0) < (ph === 2 ? 2 : 1)) {
           const [ring, inner] = [[14, 9], [20, 15]][((F.ran ?? 0) + S.seq) % 2];
           F.ran = (F.ran ?? 0) + 1; F.warn({ x: PIVOT[0], y: ph > 1 ? 1.8 : 0, z: PIVOT[1], r: ring, width: inner, fx: 'wave', time: 1.2, dmg: 12, color: '#ffb02e' });
         }
@@ -2924,9 +3430,9 @@ export function createBossesB(ctx) {
         if (turned) { if (f - last >= L.back.length + 1) F.go(3); }
         else if (f >= L.main.length + 2.5) { S.miss = Math.min(9, S.miss + 1); F.say('Dame', 'Oh, what a lovely clatter. Again! Again!', '#f4f0e0'); newChain(F); }
       } else if (S.st === 3) {
-        if (S.stt > 1.15) F.go(4);
+        if (S.stt > 1.15) F.open(4);
       } else if (S.st === 4) {
-        if (F.hit) { F.drop(1); S.miss = 0; F.go(5); }
+        if (F.combo(F.crew.length > 1 ? 3 : 5)) { S.miss = 0; F.go(5); }      // alone, one tumble can clear a whole act
         else if (S.stt > (S.miss >= 4 ? 6 : 3.6)) F.go(5);
       } else if (S.stt > 1.7) newChain(F);
     }
@@ -2977,6 +3483,20 @@ export function createBossesB(ctx) {
         L.back.forEach((d, j) => { if (turned && f < last + j + 1 || st === 0 && stt > setup(F) - .9 && (j + Math.floor(t * 6)) % 3 === 0) chalk(d, true); });
       }
       P.chalk.forEach((im, n) => im.count = c[n]);
+      // the soldiers
+      P.dolls.forEach((m, i) => {
+        const at = live ? soldier(F, i) : null;
+        if (!at) { if (m.g.visible && live) { F.emit(m.x, floorAt(F, m.z) + 1, m.z, [IVORY, INK, '#ffffff'], { n: 22, speed: 6, up: 5, size: .26 }); F.tone(900, 200, .12, 'square', .12); } m.g.visible = false; m.x = undefined; return; }
+        if (m.x === undefined) { [m.x, m.z] = at; F.emit(at[0], floorAt(F, at[1]) + .6, at[1], [IVORY, GOLD], { n: 14, speed: 4, up: 4 }); }
+        const k = dt ? 1 - Math.exp(-14 * dt) : 1, px = m.x, pz = m.z, w = S['w' + i];
+        m.x += (at[0] - m.x) * k; m.z += (at[1] - m.z) * k; m.g.visible = true;
+        m.g.position.set(m.x, floorAt(F, m.z) + (w ? 0 : Math.abs(Math.sin(t * 7 + i * 2)) * .55), m.z);
+        if (!w && hyp(m.x - px, m.z - pz) > .005) m.g.rotation.y = angle(m.x - px, m.z - pz);
+        // rears back, then flat on its face
+        const u = w ? t - w : 0;
+        m.tip.rotation.x = u > 0 ? (u < .75 ? -ramp(u, 0, .5) * .45 + Math.sin(t * 30) * .05 : lerp(-.45, 1.55, ramp(u, .75, .95))) : Math.sin(t * 7 + i * 2) * .12;
+        if (F.changed('flop' + i, u > .93) && u > .93) { F.tone(200, 60, .2, 'square', .16); F.emit(m.x, floorAt(F, m.z) + .2, m.z, [IVORY_D, '#ffffff'], { n: 12, speed: 4, up: 2 }); }
+      });
       // herself: sways on her stilts, flicks, teeters, topples, and climbs back up
       const sway = Math.sin(t * 1.15) * .055 + Math.sin(t * 2.7) * .015, enter = intro ? 1 - ramp(intro, .4, 2.6) : 1;
       let fall = 0;
@@ -2997,13 +3517,53 @@ export function createBossesB(ctx) {
       }
       // nobody gets left inside a step
       if (me && !dead && tiered) { const top = TIER(me.z) + (risen - 1) * 3.9; if (me.y < top - .3) F.put(me.x, Math.max(0, top), me.z); }
-      const base = risen * 3.6;
-      P.her.position.set(PIVOT[0], -(1 - enter) * 15 + base, PIVOT[1]);
-      P.her.rotation.set(fall + teeter - (st === 1 ? .04 : 0), 0, fall > .05 ? 0 : sway);
-      P.her.position.y -= base * .7 * clamp(fall / 1.44, 0, 1);          // she crashes down into the balcony
-      P.stilts.forEach(sl => { const step = st === 0 ? Math.max(0, Math.sin(t * 5 + (sl.s > 0 ? Math.PI : 0))) : 0; sl.g.position.y = step * .55; sl.g.rotation.x = -step * .12; sl.g.rotation.z = fall > .5 ? sl.s * .12 : 0; });
+      const base = risen * 3.6, sz = sizeOf(F), g2 = F.grow(2), g3 = F.grow(3), changing = S.mo > 0 && !dead, turn = changing ? 1 - S.mo / 2.8 : 0;
+      const hop = changing ? Math.sin(turn * Math.PI) * 3 : 0;
+      // thrown from the golem, she sits dazed on the floor where you can reach her
+      const golemed = g3 > .02, thrown = !golemed || st !== 3 && st !== 4 && st !== 5 || changing ? 0 : st === 3 ? clamp((stt - .35) / .8, 0, 1) : st === 4 ? 1 : 1 - ramp(stt, .1, 1.5);
+      P.her.position.set(PIVOT[0], -(1 - enter) * 15 + base + hop, PIVOT[1]);
+      P.her.rotation.set(golemed ? teeter : fall + teeter - (st === 1 ? .04 : 0), changing ? ease(turn) * TAU * 3 : 0, golemed || fall > .05 ? 0 : sway);
+      P.her.scale.setScalar(sz * (changing ? 1 + Math.sin(t * 21) * .07 : 1));
+      if (!golemed) P.her.position.y -= (base - floorAt(F, headZ(F))) * clamp(fall / 1.44, 0, 1);          // head on the floor, wherever that is
+      else {
+        const ride = base + 9 * g3;
+        P.her.position.set(PIVOT[0], lerp(lerp(base, ride, g3) + hop * (1 - g3), floorAt(F, THROWN), thrown) + Math.sin(thrown * Math.PI) * 5, lerp(PIVOT[1], THROWN - .6, thrown));
+      }
+      P.her.scale.multiplyScalar(1 - .2 * g3 * (1 - thrown));
+      P.stilts.forEach(sl => { const step = st === 0 ? Math.max(0, Math.sin(t * 5 + (sl.s > 0 ? Math.PI : 0))) : 0; sl.g.visible = g2 < .5; sl.g.position.y = step * .55; sl.g.rotation.x = -step * .12; sl.g.rotation.z = fall > .5 ? sl.s * .12 : 0; });
+      // the spider legs
+      P.legs.forEach((l, i) => {
+        l.g.visible = g2 > .02 && g3 < .5 && !dead && !intro;
+        if (!l.g.visible) return;
+        const step = Math.sin(t * (st === 0 ? 8 : 5) + i * 2.2), down = clamp(fall / 1.44, 0, 1), r = (6.8 + down * 1.6) * g2;
+        const hy = P.her.position.y + 3.9 * sz * (1 - down * .8), hx = PIVOT[0], x = hx + Math.sin(l.a) * r, z = PIVOT[1] + Math.cos(l.a + step * .06) * r;
+        span(l.g, hx, hy, PIVOT[1], x, lerp(hy, floorAt(F, z) + .15 + Math.max(0, step) * .7 * (1 - down), g2), z);
+      });
+      // the golem, and its fists
+      P.golem.visible = golemed && !dead;
+      if (golemed) {
+        const crumble = st === 3 ? clamp((stt - .2) / .7, 0, 1) : st === 4 ? 1 : st === 5 ? 1 - ramp(stt, .2, 1.5) : 0;
+        P.golem.position.y = base - (1 - g3) * 11;
+        P.golem.rotation.set(crumble * -.28, 0, Math.sin(t * 1.6) * .03 + teeter);
+        P.golem.scale.set(1 + crumble * .25, 1 - crumble * .62, 1 + crumble * .2);
+      }
+      P.fists.forEach(a => {
+        a.arm.visible = a.hand.visible = golemed && !dead && st !== 4 && st !== 3;
+        if (!a.arm.visible) return;
+        const sx = PIVOT[0] + a.s * 3.8, sy = base + 8.4 * g3 + hop, since = S.ft ? t - S.ft : 9, mine = (S.fx < 0 ? -1 : 1) === a.s;
+        let x = sx + a.s * 2 + Math.sin(t * 1.7 + a.s) * .5, y = base + 4 * g3 + Math.sin(t * 2.3 + a.s) * .6, z = PIVOT[1] + 2.5;
+        if (mine && since < 2) {
+          const up = ramp(since, 0, .8), hit = ramp(since, 1.08, 1.25), back = ramp(since, 1.55, 2), fy = floorAt(F, S.fz);
+          const tx = lerp(S.fx, x, back), ty = lerp(lerp(lerp(y, fy + 11, up), fy + 1.1, hit), y, back), tz = lerp(lerp(lerp(z, S.fz, up), S.fz, hit), z, back);
+          x = tx; y = ty; z = tz;
+          if (F.changed('punch' + a.s, hit > .9) && hit > .9) { F.shake(.8); F.tone(80, 30, .5, 'sawtooth', .3); F.ring(S.fx, fy + .1, S.fz, '#ffb02e', 4, .35); F.emit(S.fx, fy + .4, S.fz, [IVORY, '#c8a070'], { n: 30, speed: 8, up: 5, size: .3 }); }
+        }
+        a.hand.position.set(x, y, z); a.hand.scale.setScalar(Math.max(.1, g3));
+        span(a.arm, sx, sy, PIVOT[1], x, y + .8, z);
+      });
       const flick = st === 0 ? ramp(stt, setup(F) - .9, setup(F) - .2) : 0, snap = st === 1 ? 1 - ramp(stt, 0, .25) : 0;
-      P.top.rotation.set((st === 1 ? .1 : 0) + snap * .12, Math.sin(t * .6) * .12, fall > .05 ? 0 : -sway * .6);
+      P.top.rotation.set((st === 1 ? .1 : 0) + snap * .12 + (golemed && st === 4 ? Math.sin(t * 2.5) * .12 : 0), Math.sin(t * .6) * .12, fall > .05 ? 0 : -sway * .6);
+      P.top.position.y = lerp(3.9, st === 4 || st === 3 ? .2 : 1, g3);
       const down = st === 4;
       P.head.rotation.set(down ? -1.1 + Math.sin(t * 3) * .06 : st === 1 ? .2 : Math.sin(t * .9) * .05, down ? Math.sin(t * 5) * .2 : Math.sin(t * .5) * .25, down ? Math.sin(t * 7) * .12 : sway);
       const shut = down || Math.sin(t * 2.1) > .97;
@@ -3022,10 +3582,13 @@ export function createBossesB(ctx) {
         if (st === 0 && !intro) { F.tone(200, 600, .5, 'square', .08); if (F.once('hello')) { F.say('Dame', 'Darlings! Do stand just THERE. I have built you something.', '#f4f0e0'); F.say('Nib', 'Bonk the GOLD domino before the wave gets to it!', '#7dff8a'); } }
         if (st === 1) { F.tone(900, 500, .08, 'square', .2); F.float(L.main[0].x, 4.6, L.main[0].z, 'flick!', '#ffffff'); }
         if (st === 3) { F.callout('TIMBERRR!'); F.tone(700, 80, 1.1, 'sawtooth', .2); F.say('Dame', 'No no no, not MY stilts! Not the STILTS!', '#f4f0e0'); }
-        if (st === 4) { F.shake(1.1); F.tone(70, 30, .8, 'sawtooth', .3); F.tone(150, 50, .4, 'square', .18); F.emit(0, .4, -4, [IVORY, '#c8a070', '#ffffff'], { n: 70, speed: 10, up: 5, size: .34 }); for (let i = 0; i < 3; i++) F.ring(0, .1, HEAD[1], '#ffffff', 3 + i * 2.4, .4 + i * .15); if (F.once('down')) F.say('Nib', 'She is down! Bonk her before she gets up!', '#7dff8a'); }
+        if (st === 4) { F.shake(1.1); F.tone(70, 30, .8, 'sawtooth', .3); F.tone(150, 50, .4, 'square', .18); F.emit(0, floorAt(F, headZ(F)) + .4, headZ(F), [IVORY, '#c8a070', '#ffffff'], { n: 70, speed: 10, up: 5, size: .34 }); for (let i = 0; i < 3; i++) F.ring(0, floorAt(F, headZ(F)) + .1, headZ(F), '#ffffff', 3 + i * 2.4, .4 + i * .15); if (F.once('down')) F.say('Nib', 'She is down! Bonk her before she gets up!', '#7dff8a'); }
       }
       if (st === 1) { const hit = Math.floor(f - r * .25); if (F.changed('clack', hit) && hit >= 0 && hit < L.main.length + L.back.length) { F.tone(1100 - (hit % 8) * 55, 300, .07, 'square', .12); F.shake(.08); const d = turned && hit > last ? L.back[hit - last - 1] : L.main[hit]; if (d) F.emit(d.x + Math.sin(d.dir) * 2.2, floorAt(F, d.z) + .25, d.z + Math.cos(d.dir) * 2.2, [IVORY_D, '#ffffff'], { n: 8, speed: 3, up: 2, size: .2 }); if (d && me) { const u = clamp((me.x - d.x) * Math.sin(d.dir) + (me.z - d.z) * Math.cos(d.dir), 0, 3.3); if (hyp(me.x - d.x - Math.sin(d.dir) * u, me.z - d.z - Math.cos(d.dir) * u) < 1) F.status('flat', { dur: 1.3 }); } } }
-      if (F.changed('ph', ph) && !dead && !intro && ph === 3) F.say('Dame', 'My masterpiece: the double spiral. THREE stamps now!', '#f4f0e0');
+      if (F.changed('ph', ph) && !dead && !intro) {
+        if (ph === 2) F.say('Dame', 'Stilts are for amateurs. Meet my SIX legs, darlings!', '#f4f0e0');
+        else { F.say('Dame', 'Every domino you ever knocked over... GET UP!', '#f4f0e0'); F.say('Nib', 'Two golds throw her off! And mind those fists!', '#7dff8a'); }
+      }
       if (tiered && L.gold.length > 1 && F.once('two')) F.say('Nib', 'Two gold ones this time! Turn BOTH!', '#7dff8a');
       P.rain.visible = false;
     }
@@ -3035,6 +3598,8 @@ export function createBossesB(ctx) {
       for (const im of P.sets) im.count = 0;
       for (const G of P.gold) G.g.visible = false;
       for (const m of P.chalk) m.count = 0;
+      for (const m of [P.golem, ...P.dolls.map(d => d.g), ...P.legs.map(l => l.g), ...P.fists.flatMap(a => [a.arm, a.hand])]) m.visible = false;
+      P.her.scale.setScalar(.8); P.stilts.forEach(sl => sl.g.visible = true);
       if (F.shape(1)) { TIERS.forEach((_, i) => F.piece('tier' + i, { on: false })); if (ctx.me && ctx.me.y > .2) F.put(ctx.me.x, 0, ctx.me.z); }
       // the stilts snap, she drops into her own skirt like a mushroom, and it rains dominoes
       const snap = ramp(t, .7, 1.25);
@@ -3062,13 +3627,14 @@ export function createBossesB(ctx) {
     }
 
     return boss({
-      name: 'Dame Domino', title: 'One tap and it all comes down', color: '#ffe0a0', radius: 2, height: 13, pips: 8,
-      keys: ['lay', 'turned', 'miss'], initial: {},
-      cheer: ['CLATTER!', 'DOWN SHE GOES!', 'LOVELY TUMBLE!', 'WHAT A CRASH!', 'HALF TOPPLED!', 'TWO MORE TAPS!', 'ONE MORE TAP!'], finish: 'ALL FALL DOWN!',
+      name: 'Dame Domino', title: 'One tap and it all comes down', color: '#ffe0a0', radius: 1.6, height: 8, pips: 15,
+      keys: ['lay', 'turned', 'miss', 'fx', 'fz', 'ft', 's0', 's1', 's2', 's3', 'w0', 'w1', 'w2', 'w3'], initial: {},
+      stages: [10, 5], stageCall: ['SIX LEGS!', 'THE DOMINO GOLEM!'], morph, core: F => [0, 5, PIVOT[1]],
+      cheer: ['CLATTER!', 'DOWN SHE GOES!', 'LOVELY TUMBLE!', 'WHAT A CRASH!'], finish: 'ALL FALL DOWN!',
       at: [PIVOT[0], 0, PIVOT[1]], map, build, host, view, death,
-      takeover(F) { F.ran = 2; F.warned = Math.floor(front(F) + 2); F.warnedBack = Math.floor(front(F) - lay(F).gold[lay(F).gold.length - 1] + 1); F.stomp = F.S.stt > 1 ? 1 : 0; },
-      weak: F => F.S.st !== 4 || F.S.pips <= 0 || F.S.stt < .2 ? null : { x: HEAD[0], y: floorAt(F, HEAD[1]), z: HEAD[1], r: 1.7, height: 3 },
-      pipAt: F => [0, (F.S.st === 4 ? 6 : 13.4) + (phase(F) > 1 ? 3 : 0), F.S.st === 4 ? HEAD[1] : -11.4],
+      takeover(F) { F.fist = 2; F.spawn = 2; F.ran = 2; F.warned = Math.floor(front(F) + 2); F.warnedBack = Math.floor(front(F) - lay(F).gold[lay(F).gold.length - 1] + 1); F.stomp = F.S.stt > 1 ? 1 : 0; },
+      weak: F => F.S.st !== 4 || F.S.pips <= 0 || F.S.stt < .2 ? null : { x: 0, y: floorAt(F, headZ(F)), z: headZ(F), r: 1.7, height: 3 },
+      pipAt: F => [0, (F.S.st === 4 ? 6 : [10, 12, 14.5][phase(F) - 1]) + (phase(F) > 1 ? 3 : 0), F.S.st === 4 ? headZ(F) : -11.4],
       cam: { dist: 16.5, pitch: .6, lift: 3.6 },
       camera: F => phase(F) > 1 ? { dist: 17.5, pitch: .7, lift: 3.4 } : { dist: 16.5, pitch: .6, lift: 3.6 },
       shot: { look: () => [0, 5.6, -10], near: 13, far: 30 },
