@@ -5,7 +5,7 @@
 export const PVP = {
   scale: [.6, .52, .46, .4, .26, .19, .5],       // share of the dungeon number, by rarity C U R E L M (fangs)
   hit: [22, 24, 27, 30, 34, 36, 36],             // the most one catalog hit can take
-  classicHit: 40,                                // and one blow from anything else: nobody is downed in one
+  topHit: 40,                                    // the most one capped blow takes after giant bonuses: nobody is downed in one
   windows: [[1000, 42], [4000, 85]],             // [ms, damage] one goblin can take: a full one lasts 4 s at the very least
   ultTotal: 60,                                  // one ultimate, one victim
   knock: 12, knockGap: 350,                      // a shove right after a shove is mostly shrugged off
@@ -54,7 +54,7 @@ export function createOdds(WEAPONS, rng = Math.random) {
 // how much of `want` still fits under the caps; `log` is that goblin's recent [time, damage]
 export function room(log, want, now) {
   while (log.length && now - log[0][0] > PVP.windows[PVP.windows.length - 1][0]) log.shift();
-  let n = Math.min(want, PVP.classicHit);
+  let n = Math.min(want, PVP.topHit);
   for (const [ms, max] of PVP.windows) n = Math.min(n, max - log.reduce((a, [t, d]) => a + (now - t < ms ? d : 0), 0));
   n = Math.max(0, Math.round(n));
   if (n) log.push([now, n]);
@@ -71,6 +71,8 @@ export function createVersus(V) {
   const mine = { log: [], knockAt: -1e9, healed: [], dot: null };
   const bots = new Map();                                  // peer -> the same bookkeeping for a practice bot
   let lure = null;
+  // new to the arena: the catalog weapons and the Dragonfang (30). The original weapons hit, shove and cost as they always did.
+  const tamed = wid => wid === 30 || !!(WEAPONS[wid]?.act || WEAPONS[wid]?.custom);
   const botOf = peer => { let b = bots.get(peer); if (!b) bots.set(peer, b = { log: [], knockAt: -1e9, dot: null }); return b; };
 
   /* ---------- what the weapon engine sees ---------- */
@@ -250,7 +252,7 @@ export function createVersus(V) {
   }
 
   return {
-    foes, hit, read, pack, judge, effects, afflict, afflictBot, cap, shove, heal, update, reset, clearMe, clearBot,
+    tamed, foes, hit, read, pack, judge, effects, afflict, afflictBot, cap, shove, heal, update, reset, clearMe, clearBot,
     pace: () => me.rooted > 0 ? 0 : me.slowT > 0 ? .65 : 1,
     // a decoy draws the practice bots off
     decoy(x, z, secs) { lure = { x, z, until: now() + Math.min(8, secs) * 1000 }; },

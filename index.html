@@ -2079,7 +2079,7 @@ function hurt(from, id, w, wid, dx, dz) {
   const attacker = remotes.get(from);
   if (attacker?.state.flags & FLAG.giant) { damage = Math.round(damage * 1.5); w = { ...w, knock: w.knock * 1.5 }; }
   if (me.giant > 0) w = { ...w, knock: w.knock * 0.4 };
-  if (mode !== 'crawl') {                    // nobody goes down in one, and shoves do not chain
+  if (mode !== 'crawl' && brawl.tamed(wid)) {     // nobody goes down in one, and shoves do not chain
     if (damage > 0) damage = brawl.cap(damage);
     w = { ...w, knock: brawl.shove(w.knock) };
     if (w.st) brawl.afflict(w.st, from, wid);
@@ -2357,8 +2357,7 @@ function botHurt(o, wid, damage, knock, dx, dz, w) {
   const b = o.bot;
   if (!b || b.dead > 0) return;
   if (me.giant > 0) { damage = Math.round(damage * 1.5); knock *= 1.5; }
-  if (damage > 0) damage = brawl.cap(damage, o.peer);
-  knock = brawl.shove(knock, o.peer);
+  if (brawl.tamed(wid)) { if (damage > 0) damage = brawl.cap(damage, o.peer); knock = brawl.shove(knock, o.peer); }
   if ((w?.freeze || w?.flat || w?.bubble) && !(b.immune > 0)) { b.stun = w.freeze ?? (w.bubble ? 2 : 1); b.immune = b.stun + 2; floatText(o.x, o.y + 2, o.z, w.freeze ? 'FROZEN!' : w.bubble ? 'TRAPPED!' : 'SPLAT', '#cdefff'); }
   if (w?.st) brawl.afflictBot(o, w.st, wid);
   b.hp = Math.max(0, b.hp - damage); b.kx += dx * knock; b.kz += dz * knock; o.flashT = 0.12; o.hurtX = dx; o.hurtZ = dz;

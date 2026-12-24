@@ -174,7 +174,7 @@ export function createArsenal(THREE, ctx) {
     for (const [k, q] of queue) {
       if (calls.length >= 8) break;
       if (now - (sentAt.get(k) ?? -9) < .2) continue;
-      list ??= foes();
+      list ??= ctx.foes?.(null) ?? [];       // my hits: my foes, even when someone else's delayed effect is flushing
       const foe = list.find(f => keyOf(f) === q.id);
       queue.delete(k);
       if (!foe) continue;

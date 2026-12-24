@@ -38,7 +38,7 @@ export function createArmory(G) {
   const inForm = () => me.formT > 0;
   // false: too tired, so the caller swings the spoon instead. cool is how long this press ties the goblin up.
   function pay(id, w, cool) {
-    if (inForm() || !id) return true;
+    if (inForm() || !id || !(inDungeon() || G.versus.tamed(id))) return true;      // the original weapons are free in the arena
     cool ??= (w.shot || w.zone ? w.interval : (w.windup ?? 0) + .1 + (w.recover ?? .2)) || .5;
     return pep.spend(id, { ...w, pep: price(w.rarity, pep.cost(id, w), cool), cool });
   }
@@ -243,7 +243,9 @@ export function createArmory(G) {
   /* ---------- every frame ---------- */
   let pepShown = false;
   function update(dt) {
-    const dungeon = inDungeon() && G.started(), meter = G.started() && !G.putAway?.();      // no meter while the weapons are put away
+    const dungeon = inDungeon() && G.started();
+    // no meter while the weapons are put away, nor in the arena while holding one that costs none
+    const meter = G.started() && !G.putAway?.() && (inDungeon() || G.versus.tamed(G.weaponId()));
     if (meter !== pepShown) { pepShown = meter; pep.show(meter); }
     arsenal.equip(inForm() ? null : defs.get(G.weaponId()) ?? null);
     pep.bonus(dungeon ? 30 * G.crawl().has('ammo') : 0);
