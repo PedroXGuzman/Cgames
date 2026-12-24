@@ -218,6 +218,7 @@ claude-share{display:flex;justify-content:center;margin-top:8px}
 #speech p{font-size:calc(12.5px*var(--u));line-height:1.3;min-height:2.6em}
 #speech p i{font-style:normal;visibility:hidden}
 body.bossing #speech{bottom:calc(var(--sb) + 8px + 42px*var(--u))}
+@media (orientation:landscape){body.bossing #banner.low{bottom:calc(var(--sb) + 26px + 44px*var(--u))}}   /* a title card never sits on the boss's bar */
 body.talking #banner.low{bottom:auto;top:24%}
 @media (max-height:420px){#speech{padding:4px 8px 5px 6px;gap:7px} #speech p{font-size:11px;line-height:1.22} #speech b{font-size:12px} #speech canvas{width:30px;height:30px}}
 /* phones on their side: a slim header leaves the sky and the floor's great sight clear; in a boss fight the talk moves off your goblin */

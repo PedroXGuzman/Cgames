@@ -29,7 +29,7 @@ export const SET_PIECES = {
   /* Act I */
   birthday: R('teacup_slide', 'CATCH THAT WISH', 'Lean into the bends. ROLL the tea rivers', 'Sprinkles Mugg', '#ff8ab8', 'There goes the wish candle! Down the cake, quick!', {
     mute: 2, who: { Nib: 'Nib' }, demo: { act: 'roll', label: 'ROLL TOGETHER', off: [-1.8, 1], to: [-1.8, -1.5] },
-    swap: { 'TEA TIME!': 'GOT THE WISH!', 'Not a single chip in the china': 'The candle is saved', 'CRASH LANDING!': 'CAUGHT IT!' },
+    swap: { 'TEA TIME!': 'GOT THE WISH!', 'Not a single chip in the china': 'The candle is saved', 'CRASH LANDING!': 'IT GOT AWAY!' },
     props(b, l) { b.box(0, 1.2, -11, .9, 2, .9, '#ff5a9a', 'cloth'); b.box(0, 1.2, -11, .95, .3, .95, '#ffffff'); l.box(0, 2.8, -11, .6, 1.1, .6, '#ffb02a', 'plain', 0, .7, 0); l.box(0, 3, -11, .3, .6, .3, '#fff6c8'); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; l.box(Math.cos(a) * 1.4, 2.8 + Math.sin(a) * 1.4, -11, .18, .18, .18, '#ffd23a'); } },
     prop(t, g) { g.position.y = Math.sin(t * 5) * .5; g.position.x = Math.sin(t * 1.3) * 2.5; }
   }),
@@ -89,8 +89,9 @@ export const SET_PIECES = {
   }),
   cathedral: R('bell_swing', 'RING THE DEEP', 'ROLL at the top of each swing', 'Sister Bubbles', '#8ae8e0', 'Roll at the top of each swing. Bigger!'),
   clock: R('minute_chase', 'THE LOOSE MINUTE', 'Chase it up the gears and BONK it', 'Tocky Sprocket', '#ffd66a', 'There goes the loose minute! Catch it!'),
-  chess: R('living_board', 'CHECKMATE THE MAD KING', 'Stand by the King where the red cannot reach', 'Sir Pawnsworth', '#ffd66a', 'Two of you beside the King and he\'s beaten!', {
+  chess: R('living_board', 'CHECKMATE THE MAD KING', 'When the count ends, be BESIDE his piece. Never on red!', 'Sir Pawnsworth', '#ffd66a', 'Get beside one of his men and it topples!', {
     mute: 1, who: { 'The Marchioness': 'The Mad King' }, demo: { act: 'walk', label: 'PICK A SAFE SQUARE', off: [0, 0], to: [2.4, -2.4] },
+    hud: [[/^(\d+s) · her pieces left: (\d+)/, '$1 · get beside a piece - $2 left']],
     swap: { MARCHIONESS: 'MAD KING', Marchioness: 'Mad King', Porcelain: 'Marble', 'her pieces left': 'his pieces left', 'My board, my rules. Little green pieces do as they are told.': 'My board! I CHEAT on my own board!', 'Cheating! Teamwork is cheating! ...Play again on Sunday?': 'Teamwork is cheating! ...Is there room at supper?' }
   }),
   library: R('giant_hide_seek', 'QUIET, PLEASE', 'When his eyes open: STOP beside the wooden goblins', 'Professor Inkwell', '#e8b878', 'When he looks, hide among the wooden goblins!', {
@@ -106,7 +107,7 @@ export const SET_PIECES = {
   blades: R('domino_dash', 'THE FALLING SWORDS', 'Run the blades. ROLL the notches', 'Squire Nettle', '#ffd66a', 'The great swords are falling! Run along them!'),
   titanwalk: R('snail_taxi', 'IT WAS A SNAIL', 'BONK the lettuce rod: the snail follows it', 'Yodel Yanni', '#a8e85a', 'It\'s a SNAIL! Swing the lettuce!', {
     mute: 2, demo: { act: 'bonk', label: 'BONK THE ROD TO TURN', off: [-1.3, -2.4] },
-    hud: [[/^Rod: (.*) - (\d+)%/, 'Lettuce points $1 - $2% of the way']],
+    hud: [[/^Rod: (.*) - (\d+)%/, 'BONK the rod to steer: lettuce $1 - $2%']],
     swap: { TAXI: 'MOUNTAIN', 'CABBAGE CENTRAL!': 'IT TURNED!', 'The driver accepts her tip': 'Heading your way', salt: 'the edge', SALT: 'THE BITE' },
     theme: { sky: ['#4a8ad8', '#d8f0e0'], abyss: { type: 'cloud', colors: ['#b8c8d8', '#e0ecf0', '#ffffff'] } },
     props(b, l) { for (let i = 0; i < 9; i++) { const s = i % 2 ? 1 : -1, x = s * (30 + (i % 3) * 5), z = -46 + i * 7, h = 10 + (i % 4) * 4; for (let k = 0; k < 4; k++) b.box(x, -10 + k * h / 4, z, 12 - k * 3, h / 4, 12 - k * 3, k === 3 ? '#f4f8ff' : '#6a8a6a', k === 3 ? 'snow' : 'stone'); } }

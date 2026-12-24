@@ -57,7 +57,7 @@ export const PLAN = {
   titanwalk: [F(1)],
   charge: [F(0), P(1, 'riders', 'sled', 'SLED CHARGE', 'Hit a sled to throw its rider. Then kick the sled')],
   hoard: [P(1, 'roller', 'coin', 'THE ROLLING COIN', 'Do not get squashed. Whack it into the guards')],
-  hourglass: [F(0), F(1)],
+  hourglass: [F(1)],
   eyes: [P(1, 'dark', 'eyes', 'EVERY EYE SHUTS', 'Watch for eyes. Whack a lantern to blaze it')],
   boneyard: [F(0), P(1, 'riders', 'hound', 'BONE RIDERS', 'Hit a beast to throw its rider. Then kick the skull')],
   jelly: [F(1)],
@@ -69,14 +69,14 @@ export const PLAN = {
   mirror: [],
   wedding: [],
   pinball: [P(1, 'bumpers', 'pinball', 'MULTIBALL', 'Bumpers fling anything. Knock monsters into them')],
-  mammoth: [F(0), F(1)],
+  mammoth: [F(1)],
   stairs: [],
   seed: [],
   volcano: [F(0), P(1, 'perch', 'chairs', 'THE CHAIR STACK', 'Chop the stack down to reach the captain. It hops')]
 };
 
 /* ================= hittable things the twists use (registered as still "monsters") ================= */
-const PROPS = { fr_stack: { hp: 150, r: 1.1 }, fr_lamp: { hp: 100000, r: .55 }, fr_roller: { hp: 100000, r: 1.15 }, fr_mount: { hp: 100000, r: .8 }, fr_bell: { hp: 100000, r: 1.2 } };
+const PROPS = { fr_stack: { hp: 100, r: 1.1 }, fr_lamp: { hp: 100000, r: .55 }, fr_roller: { hp: 100000, r: 1.15 }, fr_mount: { hp: 100000, r: .8 }, fr_bell: { hp: 100000, r: 1.2 } };
 export function createFightTypes(THREE, kit) {
   const out = {};
   for (const [key, p] of Object.entries(PROPS)) out[key] = {
@@ -161,8 +161,8 @@ export function createFightRooms(ctx) {
   /* ---------- where a room is ---------- */
   function placeRoom(layout, spec, index) {
     const a = layout.areas[spec.area], k = spec.area, gate = layout.gates[k];
-    const cx = ctx.toWorld(a.middle[0]), cz = k === 0 ? ctx.toWorld(46) : ctx.toWorld(29.5), R = k === 0 ? 8.4 : 9.4;
-    const r = { ...spec, index, k, cx, cz, R, gate, trig: cz + R - (k === 0 ? 3 : 1), y: ctx.heightAt(cx, cz), waves: spec.twist ? 2 : 3 };
+    const cx = ctx.toWorld(a.middle[0]), cz = k === 0 ? ctx.toWorld(45) : ctx.toWorld(29.5), R = k === 0 ? 7.2 : 9.4;      // the first ring lies well clear of where the goblins arrive
+    const r = { ...spec, index, k, cx, cz, R, gate, trig: cz + R - (k === 0 ? 2 : 1), y: ctx.heightAt(cx, cz), waves: spec.twist || ctx.floor() < 5 ? 2 : 3 };      // short while the goblins are new
     r.door = makeDoor(r);
     r.mark = makeThreshold(r);
     return r;
@@ -737,6 +737,7 @@ export function createFightRooms(ctx) {
         if (h.thud && air === 0) { h.thud = false; ctx.shake(.4); ctx.ring(m.x, m.y, m.z, '#ffb02e', 3.4, .4); ctx.tone(80, 40, .35, 'sawtooth', .18); if (Math.hypot(me.x - m.x, me.z - m.z) < 2.8) meHit('hop', 1, 12, (me.x - m.x) / 2.8, (me.z - m.z) / 2.8, 15); }
       },
       holds: () => made !== 2,                               // the room is not won while he is still up there
+      goal: () => made === 1 ? (look === 'throne' ? 'Chop the TOWER down!' : 'Chop the CHAIR STACK down!') : '',
       save: () => [made, stack, boss, Math.round(from[0] * 10), Math.round(from[1] * 10), Math.round(to[0] * 10), Math.round(to[1] * 10), Math.round(hopAt * 10)],
       load: a => { [made, stack, boss] = a; from = [a[3] / 10, a[4] / 10]; to = [a[5] / 10, a[6] / 10]; hopAt = a[7] / 10; },
       end() { if (ctx.isHost()) { const m = byId(stack); if (m) ctx.remove(m); } }
@@ -993,12 +994,12 @@ export function createFightRooms(ctx) {
     }
     return best;
   }
-  function queueWave(w) {
+  function queueWave(w, have = 0) {
     const r = cur.r, last = w === r.waves - 1, R = roster.length ? roster : ['slime'];
-    const n = clamp(2 + Math.min(3, extra()) * 2 + w + (ctx.floor() >= 4 ? 1 : 0) + (ctx.floor() >= 9 ? 1 : 0), 3, 9);
+    const n = clamp(2 + Math.min(3, extra()) * 2 + w + (!r.twist && r.waves === 2 ? w : 0) + (ctx.floor() >= 4 ? 1 : 0) + (ctx.floor() >= 9 ? 1 : 0), 3, 9);
     // readable: the first wave is one kind of creature, later waves bring in another
     const a = R[(r.k * 2) % R.length], b = R[(r.k * 2 + 1) % R.length], c = R[(r.k * 2 + 3) % R.length];
-    for (let i = 0; i < n; i++) {
+    for (let i = have; i < n; i++) {
       const type = w === 0 ? a : w === 1 ? (i % 2 ? b : a) : [b, c, a][i % 3];
       const [x, z] = freeSpot(w * 31 + i);
       cur.called = true;
@@ -1008,8 +1009,8 @@ export function createFightRooms(ctx) {
   }
   function runHost(dt) {
     const r = cur.r;
-    // taking over from a host that left while a wave was still on its way: call that wave again
-    if (!S.born && !cur.called && S.wave > 0) { S.wave--; queueWave(S.wave); S.wave++; }
+    // taking over from a host that left while a wave was still on its way: call the rest of that wave again
+    if (!S.born && !cur.called && S.wave > 0) { S.wave--; queueWave(S.wave, enemies().length); S.wave++; }
     for (let i = cur.queue.length - 1; i >= 0; i--) {
       const q = cur.queue[i];
       if (cur.time < q.at) continue;
@@ -1133,7 +1134,8 @@ export function createFightRooms(ctx) {
     hud() {
       if (cur) {
         if (S.phase === 2) return 'The gate is opening!';
-        const left = enemies().length;
+        const left = enemies().length, goal = cur.twist?.goal?.();
+        if (goal) return goal;
         return left ? `Wave ${Math.max(1, S.wave)} of ${cur.r.waves} · ${left} left` : `Wave ${Math.max(1, Math.min(cur.r.waves, S.born ? S.wave + 1 : S.wave))} of ${cur.r.waves} coming`;      // born 0: the counted wave is still on its way
       }
       const r = rooms.find(r => !(S.done & 1 << r.k));
