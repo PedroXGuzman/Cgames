@@ -537,6 +537,8 @@ body.menu .dep,body.intro .dep,body.lg-scene .dep{visibility:hidden}
 .dep-board[data-side="-1"] b::before{content:'\\25C0  '}
 .dep-board[data-side="1"] b::after{content:'  \\25B6'}
 .dep-board.near{box-shadow:0 0 0 3px #ffe27a inset,0 3px 0 rgba(0,0,0,.45)}
+.dep-plate{position:absolute;left:0;top:0;white-space:nowrap;font-weight:900;font-size:clamp(12px,3.4vmin,18px);line-height:1.2;background:#140c1e;border:2px solid;border-radius:5px;padding:4px 10px;box-shadow:0 3px 0 rgba(0,0,0,.45)}
+.dep-plate[hidden]{display:none}
 .dep-go,.dep-skip{position:absolute;pointer-events:auto;touch-action:manipulation;font:inherit;cursor:pointer;color:#2a1800;border:3px solid #3a2210;border-radius:14px;background:linear-gradient(#ffd95e,#e39a10);box-shadow:0 4px 0 #3a2210}
 .dep-go{left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);transform:translateX(-50%);max-width:min(56vw,420px);padding:9px 20px;line-height:1.2}
 .dep-go b{display:block;font-weight:900;font-size:clamp(16px,4.2vmin,23px)}
@@ -599,6 +601,27 @@ body.menu .dep,body.intro .dep,body.lg-scene .dep{visibility:hidden}
     }
   };
   P.hideUI = () => { P.ride = null; P.ask(); P.offerSkip(); P.fade(0); P.place(false); };
+  // a painted board over a shut barrier on a floor: page text too, kept whole on the screen
+  P.plate = () => {
+    let el = null, text = '', color = '';
+    return {
+      write(t, c) { text = t; color = c; if (el) { el.textContent = text; el.style.color = color; el.style.borderColor = color; } },
+      // at: the world point it hangs from; without one (too far, or a scene is playing) it goes away
+      put(point, camera, W_, H_) {
+        const d = point ? page() : dom;
+        if (!d) return;
+        if (point) at.set(point.x, point.y, point.z).project(camera);
+        const px = (at.x + 1) / 2 * W_, py = (1 - at.y) / 2 * H_;
+        const show = !!point && at.z < 1 && px > -40 && px < W_ + 40 && py > -20 && py < H_;
+        if (!show) { if (el) el.hidden = true; return; }
+        if (!el) { el = document.createElement('div'); el.className = 'dep-plate'; d.tags.appendChild(el); this.write(text, color); }
+        el.hidden = false;
+        const w = el.offsetWidth, h = el.offsetHeight;
+        el.style.transform = `translate(${Math.round(clamp(px - w / 2, 6, Math.max(6, W_ - w - 6)))}px,${Math.round(clamp(py - h / 2, 66, Math.max(66, H_ - h - 96)))}px)`;
+      },
+      remove() { el?.remove(); el = null; }
+    };
+  };
 
   Object.assign(P, {
     build, exitFor, hatch,
