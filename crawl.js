@@ -1461,7 +1461,8 @@ export function createCrawl(api) {
   const at3 = (x, z) => ({ x, y: api.heightAt(x, z), z });
   const voters = () => api.mates().map(q => q.peer);
   const castStage = anchors => ({ scene, camera: api.camera, anchors, heightAt: api.heightAt, chairs: partyChairs(), party: api.sceneParty(), hide: [...api.sceneHide(), ...run.mobs.map(m => m.rig.root), ...(run.boss ? [run.boss.rig.root] : [])], host: () => run.host, voters });
-  const floorStage = () => castStage(run.at);
+  // on a 3D floor the walls a camera must not look through can be further off
+  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {});
   const campStage = () => ({ saga, scene: saga.camp.scene, camera: saga.camp.camera, host: () => run.host, voters });
   const arenaStage = () => castStage({ start: at3(me.x, me.z), door: at3(api.toWorld(run.exit[0]), api.toWorld(run.exit[1])) });
   // a guest is told which scene the host is in, and asks where to play it
@@ -1588,6 +1589,7 @@ export function createCrawl(api) {
     buildExit();
     if (!D.gating.size) openExit();                       // otherwise it stands shut until the arenas that bar the way are won
     run.at = { start: spotOf(start), npc: spotOf(keeper), door: spotOf(map.exit) };
+    L.route(run.at.start, run.at.npc, 2);                 // the walking graph is drawn now, not in the middle of the first fight
     if (!cleared) sideNooks(map, chest, R);
     api.music('floor:' + id);
   }
@@ -1616,7 +1618,7 @@ export function createCrawl(api) {
     };
     // hung across the doors themselves, where the high camera can read it from right up close
     const w = Math.max(3.6, Math.min(6, (d.w ?? 4) + .2)), plane = new THREE.PlaneGeometry(w, w * 96 / 512), board = new THREE.Group(); root.add(board);
-    for (const turn of [0, Math.PI]) { const m = new THREE.Mesh(plane, mat); m.position.y = 1.4; m.rotation.y = turn; m.position.z = turn ? -.5 : .5; board.add(m); }
+    for (const turn of [0, Math.PI]) { const m = new THREE.Mesh(plane, mat); m.position.y = 1.4; m.rotation.y = turn; m.position.z = turn ? -.6 : .6; board.add(m); }
     const gem = new THREE.OctahedronGeometry(.3), lamps = [];
     for (const side of [.52, -.52]) asks.forEach((id, i) => { const m = new THREE.Mesh(gem, new THREE.MeshBasicMaterial({ color: '#ff3b5c' })); m.position.set((i - (asks.length - 1) / 2) * .9, .55, side); root.add(m); lamps.push({ m, id }); });
     write(asks.length > 1 && !d.any ? 'WIN BOTH ARENAS TO OPEN' : 'WIN THE ARENA TO OPEN', '#ffd23d');

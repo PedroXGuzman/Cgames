@@ -664,6 +664,14 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
             const eye = (back_, h, side = 0) => up({ x: R.start.x - R.fx * back_ + R.rx * side, y: R.start.y, z: R.start.z - R.fz * back_ + R.rz * side }, h);
             const a = { pos: eye(9, 13, 3), look: { x: lerp(home.x, sight.x, .62), y: lerp(home.y, sight.y, .55), z: lerp(home.z, sight.z, .62) } };
             const b = { pos: eye(3.5, 4.4, -.5), look: { x: lerp(home.x, sight.x, .08), y: home.y + 1.5, z: lerp(home.z, sight.z, .08) } };
+            // indoors the usual crane can start behind a wall, or stare into one: find the way round that has a view
+            const mix = (p, q, k) => ({ x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k), z: lerp(p.z, q.z, k) });
+            const open = (pos, look) => !R.land?.blocked(up(home, 1.4), pos) && !R.land?.blocked(pos, mix(pos, look, Math.min(1, 16 / (Math.hypot(look.x - pos.x, look.y - pos.y, look.z - pos.z) || 1))));
+            if (!open(a.pos, a.look)) search: for (const [back_, h] of [[9, 11], [6, 7], [3.5, 4.5]]) for (const turn of [0, .8, -.8, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+              const c = Math.cos(turn), s = Math.sin(turn), dx = R.fx * c - R.fz * s, dz = R.fz * c + R.fx * s;
+              const pos = { x: home.x - dx * back_, y: home.y + h, z: home.z - dz * back_ }, look = { x: home.x + dx * 12, y: home.y + 1, z: home.z + dz * 12 };
+              if (open(pos, look)) { a.pos = pos; a.look = look; break search; }
+            }
             if (R.land?.blocked(up(home, 1.4), b.pos)) b.pos = up(b.pos, 3);
             return u => mixPose(a, b, ease(u));
           }
@@ -877,7 +885,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     try {
       // learn the walls first, so nobody is stood inside one and the camera never looks through one
       const c = R.mark ?? R.npc;
-      R.land = survey(stage, c, 17);
+      R.land = survey(stage, c, stage.reach ?? 17);
       made = build(R);
     } catch (e) { console.warn('scene', kind, id, e); onEnd?.(); return false; }
     const hidden = (stage.hide ?? []).filter(o => o?.visible);
