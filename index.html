@@ -3084,8 +3084,11 @@ const statuses = createStatuses({
 // weapons and ultimates are put away during a set piece: a lunge or a blink would break the ride
 const putAway = () => mode === 'crawl' && crawl?.run.beat === 'piece';
 const shownWeapon = () => putAway() || mode === 'crawl' && !statuses.armed() ? 0 : weaponId();
+let squeeze = 0;                           // under a low roof the camera is pushed in close: widen the lens to keep the room in view
 const lookRoll = () => {                   // flipped, woozy or pulled views, eased inside statuses.js
-  const v = mode === 'crawl' ? statuses.camera() : null, fov = baseFov + (v?.fov ?? 0);
+  const away = layered() && !firstPerson() && !show ? Math.hypot(camera.position.x - me.x, camera.position.y - me.y - 1.2, camera.position.z - me.z) : 9;
+  squeeze += (Math.max(0, Math.min(1, (4.4 - away) / 2.2)) * 22 - squeeze) * 0.12;
+  const v = mode === 'crawl' ? statuses.camera() : null, fov = baseFov + (v?.fov ?? 0) + squeeze;
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (v?.roll) { camera.rotateZ(v.roll); camera.updateMatrixWorld(); }
 };
