@@ -30,10 +30,17 @@ await Promise.all(Object.entries(FLOORS_3D).map(async ([file, ids]) => {
 // Walls carried on from a gate's posts, where a walkway or a roll could pass the end of its doors. Each entry is
 // how far past the post they run: [towards the gate's local +x, towards -x].
 const WINGS = {
-  blades: { g3: [3, 3.3], g4: [3, 0], g6: [0, 3] },
-  boneyard: { g1: [3, 3] },
-  chess: { g3: [3, 0] },
-  choco: { g5: [2.4, 3.4] }
+  anvil: { g3: [3, 0] },
+  birthday: { g3: [3, 0] },
+  blades: { g3: [3, 3.3], g4: [3, 3], g5: [3, 3], g6: [3, 3] },
+  boneyard: { g1: [3, 3], g2: [3, 3], g3: [3, 3] },
+  chess: { g1: [3, 3], g3: [3, 3] },
+  choco: { g4: [3, 3] },
+  hoard: { g4: [3, 0] },
+  hourglass: { g2: [3, 3] },
+  titanwalk: { g1: [3, 3], g2: [3, 0] },
+  rave: { g2: [0, 3] },
+  jelly: { g2: [0, 4] }
 };
 // a second shut gate on another way round: it asks for the same rooms as the gate it backs up, so they open together
 const GATES = {
@@ -47,8 +54,11 @@ const WALLS = {
   eyes: [[-6.3, -29.3, -6.3, -37.6, 18, { skin: 'branch' }]],
   hoard: [[-8.8, -28.1, -12.6, -29, 17.6, { skin: 'planks' }]],   // the plank wall beside g4, carried on west
   chess: [[-3.9, -29.4, -7.2, -29.4, 14]],
-  choco: [[-17.15, -2.4, -17.15, -10.2, 0],                 // the rail that stops a roll over the river on to g1's far side
-    [-41, -9.1, -36.3, -9.1, -5]]                          // the other open side of the piston's cage
+  choco: [[-17.15, -2.4, -17.15, -10.2, 0, { foot: -6 }],    // the rail that stops a roll over the river on to g1's far side, footed in its bed
+    [-41, -9.1, -36.3, -9.1, -5],                          // the other open side of the piston's cage
+    // the wrapping terrace's river edge, either side of the chute's gate: a roll cleared the river from here. The rail
+    // stands right on the lip, so there is no ledge behind it to get stranded on
+    [26.3, 5.4, 25.7, 4.9, 6], [25.7, 4.9, 17.3, 4.9, 6], [31.5, 5.4, 32.1, 4.9, 6], [32.1, 4.9, 34.3, 4.9, 6]]
 };
 // scenery the art draws over open floor, where a goblin walked inside it and was lost to the camera:
 // [x, z, w, d, floor height, height]
@@ -57,14 +67,18 @@ const SOLIDS = {
   hoard: [[-6.6, -25.6, 3.2, 2.8, 18, 2], [-4.7, -25.3, 2.2, 2, 18, 1.4]]        // the sleeping dragon's head and snout
 };
 // a wall stands 3 above its floor (no jump clears that) and reaches down past a ledge's lip
-const wall = (x0, z0, x1, z1, y, look) => ({ k: 'wall', a: [x0, y - 2, z0], b: [x1, y - 2, z1], h: 5, t: .7, ...look });
+const wall = (x0, z0, x1, z1, y, { foot = y - 2, top = y + 3, ...look } = {}) => ({ k: 'wall', a: [x0, foot, z0], b: [x1, foot, z1], h: top - foot, t: .7, ...look });
 for (const [id, map] of Object.entries(MAPS)) {
   const add = [], gates = [...(map.gates ?? []), ...(GATES[id] ?? [])];
   for (const [gid, [plus, minus]] of Object.entries(WINGS[id] ?? {})) {
     const g = gates.find(q => q.id === gid);
     if (!g) continue;
     const c = Math.cos(g.yaw ?? 0), s = -Math.sin(g.yaw ?? 0), post = g.w / 2 + .6;
-    for (const [e, len] of [[1, plus], [-1, minus]]) if (len) add.push(wall(g.x + c * e * post, g.z + s * e * post, g.x + c * e * (post + len), g.z + s * e * (post + len), g.y));
+    for (const [e, len] of [[1, plus], [-1, minus]]) if (len) {
+      const run = (share, look) => wall(g.x + c * e * post, g.z + s * e * post, g.x + c * e * (post + len * share), g.z + s * e * (post + len * share), g.y, look);
+      // two steps of stone under it, so that a wall out over a drop is carried by the gate and does not hang in the air
+      add.push(run(1), run(.62, { foot: g.y - 3.4, top: g.y - 2 }), run(.3, { foot: g.y - 4.8, top: g.y - 3.4 }));
+    }
   }
   for (const w of WALLS[id] ?? []) add.push(wall(...w));
   for (const [x, z, w, d, y, h] of SOLIDS[id] ?? []) add.push({ k: 'block', x, z, w, d, y0: y, y1: y + h, hide: true });

@@ -494,14 +494,14 @@ export function createCrawl(api) {
   }
 
   // does a step from one spot to another go through a shut gate? (gate axes: z through it, x along its doors)
-  function barred(x0, z0, x1, z1, y) {
+  function barred(x0, z0, x1, z1, y, spare = 0) {     // spare: count the gate's line this far past its doors too
     return !!run.deep?.signs.some(q => {
       const d = q.d, s = Math.sin(d.yaw ?? 0), c = Math.cos(d.yaw ?? 0);
       if (q.open || y < d.y - 1.5 || y > d.y + 3) return false;
       const a = (x0 - d.x) * s + (z0 - d.z) * c, b = (x1 - d.x) * s + (z1 - d.z) * c;
       if (a * b > 0 || a === b) return false;
       const k = a / (a - b);
-      return Math.abs((x0 + (x1 - x0) * k - d.x) * c - (z0 + (z1 - z0) * k - d.z) * s) <= (d.w ?? 4) / 2 + .3;
+      return Math.abs((x0 + (x1 - x0) * k - d.x) * c - (z0 + (z1 - z0) * k - d.z) * s) <= (d.w ?? 4) / 2 + .3 + spare;
     });
   }
   // whatever moved it (a rush, a shove, a trick), a monster on a 3D floor ends each frame on ground that holds it
@@ -2597,5 +2597,5 @@ export function createCrawl(api) {
     saga.render(renderer);
     return true;
   }
-  return { abilities: abil, kits: KITS, typeKeys: TYPE_KEYS, mobById, foes, chestLoot, decoy, share, tilt: aspect => run.temple ? -.6 : run.open ? -.36 - .12 * wide(aspect) : 0, lift: aspect => run.temple && !run.boss ? 4.4 : run.open ? .7 + .25 * wide(aspect) : 0, pull: () => run.temple ? 1.6 : 1, forceTemple: () => run.forceTemple = true, interact, nearLabel, spend, stat, isOpen: () => run.open || run.temple, elsewhere, hostPeer: () => run.hostPeer, cameraShot, bossCam, ridePose, cue, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, goto, warn, frozen, render, goblinScene, stageCam, sceneCamera: camera => run.on && stories.camera(camera), sceneActive: () => stories.active, sway: () => run.layout && !frozen() ? rooms.sway() : 0, camp: () => run.on && run.beat === 'camp', saga, stories, host: H, rooms, types: TYPES, themed: THEMED, BOSSES: [...Object.keys(BOSSES), 'titan:tallyho'] };
+  return { abilities: abil, kits: KITS, typeKeys: TYPE_KEYS, mobById, foes, chestLoot, decoy, share, tilt: aspect => run.temple ? -.6 : run.open ? -.36 - .12 * wide(aspect) : 0, lift: aspect => run.temple && !run.boss ? 4.4 : run.open ? .7 + .25 * wide(aspect) : 0, pull: () => run.temple ? 1.6 : 1, forceTemple: () => run.forceTemple = true, interact, nearLabel, spend, stat, isOpen: () => run.open || run.temple, elsewhere, hostPeer: () => run.hostPeer, cameraShot, bossCam, ridePose, cue, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, goto, warn, frozen, sealed: () => run.on && !!run.deep?.signs.some(q => !q.open), barred, render, goblinScene, stageCam, sceneCamera: camera => run.on && stories.camera(camera), sceneActive: () => stories.active, sway: () => run.layout && !frozen() ? rooms.sway() : 0, camp: () => run.on && run.beat === 'camp', saga, stories, host: H, rooms, types: TYPES, themed: THEMED, BOSSES: [...Object.keys(BOSSES), 'titan:tallyho'] };
 }
