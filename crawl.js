@@ -1377,7 +1377,7 @@ export function createCrawl(api) {
   const exitKit = { emit, fx, tone, shake };
   const EXITS = { ...attempt('exits', () => createExitsA(THREE, kit, exitKit), {}), ...attempt('exits', () => createExitsB(THREE, kit, exitKit), {}) };
   function buildExit() {
-    const def = (run.layout && EXITS[run.sk]) || EXITS.default;
+    const def = (run.layout && EXITS[run.sk]) || portals.exitFor(run.sk);      // no floor has a bare portal
     const at = run.deep?.map.exit, x = at ? at[0] : api.toWorld(run.exit[0]), z = at ? at[2] : api.toWorld(run.exit[1]), y = at ? at[1] : api.heightAt(x, z), ex = def.build(x, y, z);
     scene.add(ex.group);
     if (at) { const own = api.layers.exit(); if (own) own.ex.group.visible = false; }      // one way out, not two on one spot
@@ -1407,7 +1407,7 @@ export function createCrawl(api) {
     const o = run.out;
     if (!o) return;
     if (o.open) o.t += dt;
-    if (run.beat === 'board' && !run.ride) { run.ride = { t: 0, x: me.x, z: me.z, pose: null }; openExit(); toast(o.def.name); for (const [mesh, m] of o.solid) mesh.material = m; }
+    if (!run.ride && (run.beat === 'board' || run.beat === 'home' && run.count > 0 && o.def.ask)) { run.ride = { t: 0, x: me.x, z: me.z, pose: null }; openExit(); toast(o.def.name); for (const [mesh, m] of o.solid) mesh.material = m; }
     const r = run.ride;
     shut.value = r ? 0 : 1;                                        // whole again while the goblins ride it
     if (r) {
@@ -1420,6 +1420,10 @@ export function createCrawl(api) {
   }
   // how the engine should draw each goblin during the ride (null: as usual), side by side so all of them show
   function ridePose(peer) {
+    if (run.beat === 'camp' && portals.ride) {
+      const crew = party().map(q => q.peer).sort(), who = peer ?? api.myPeer();
+      return portals.pose(Math.max(0, crew.indexOf(who)), crew.length, party().find(q => q.peer === who));
+    }
     const p = run.ride?.pose, o = run.out;
     if (!p || !o) return null;
     const crew = party().map(q => q.peer).sort(), aside = (Math.max(0, crew.indexOf(peer ?? api.myPeer())) - (crew.length - 1) / 2) * .65 * p.scale;
@@ -1704,10 +1708,8 @@ export function createCrawl(api) {
     }
     const spare = nooks.find(p => !run.den || far(p, [run.den.x, run.den.y, run.den.z]) > 8);
     if (spare && run.floor > 1 && (run.forceTemple || seeded(run.seed * 31 + run.gen)() < .015)) {
-      const [x, y, z] = spare, g = new THREE.Group(), b = kit.builder(1);
-      for (let q = 0; q < 12; q++) { const a = q / 12 * 6.283; b.box(Math.sin(a) * 1.3, .08, Math.cos(a) * 1.3, .5, .06, .2, '#3a8aff', 'plain', 0, a); }
-      b.box(0, .1, 0, .9, .06, .9, '#8ac8ff', 'plain', 0, .785); b.mesh(g, kit.MATS.glow); g.position.set(x, y, z); scene.add(g);
-      run.rune = { x, y, z, g };
+      const [x, y, z] = spare, hatch = portals.hatch(x, y, z); scene.add(hatch.group);
+      run.rune = { x, y, z, g: hatch.group, hatch };
     }
   }
 
@@ -1722,10 +1724,8 @@ export function createCrawl(api) {
       }
     }
     if (run.floor > 1 && (run.forceTemple || seeded(run.seed * 31 + run.gen)() < .015)) {
-      const [x, z] = spot(layout.nooks[0]), y = api.heightAt(x, z), g = new THREE.Group(), b = kit.builder(1);
-      for (let q = 0; q < 12; q++) { const a = q / 12 * 6.283; b.box(Math.sin(a) * 1.3, .08, Math.cos(a) * 1.3, .5, .06, .2, '#3a8aff', 'plain', 0, a); }
-      b.box(0, .1, 0, .9, .06, .9, '#8ac8ff', 'plain', 0, .785); b.mesh(g, kit.MATS.glow); g.position.set(x, y, z); scene.add(g);
-      run.rune = { x, y, z, g };
+      const [x, z] = spot(layout.nooks[0]), y = api.heightAt(x, z), hatch = portals.hatch(x, y, z); scene.add(hatch.group);
+      run.rune = { x, y, z, g: hatch.group, hatch };
     }
   }
   function spawnDen() {
@@ -1868,7 +1868,7 @@ export function createCrawl(api) {
         addNpc(true);
         const npc = run.at.npc, gift = run.deep ? spotNear(api.layers, npc.x, npc.y, npc.z, 1, 2, 0) : [npc.x, undefined, npc.z + 1.4];
         if (run.host) dropLoot(gift[0], gift[2], [...party().map(() => weapon('event')), 40, 43, 43, 43], gift[1]);
-        toast('Take your gift, then step into the door');
+        toast(run.out?.def.ask ? 'Take your gift, then ride home' : 'Take your gift, then head for the way out');
       }
     } else if (beat === 'spoils') { run.wait = 30; }
     if (run.host) api.send?.();
@@ -1902,7 +1902,52 @@ export function createCrawl(api) {
   // the top of a road map: its own boss if it has one, else straight to the payoff
   const roadEnd = id => BOSSES['mb_' + id] && api.layers ? goTo('boss', 'boss:mb_' + id) : goTo('payoff', id);
 
-  // the camp: lessons for the newcomer, a hello for the guests, and the gates
+  /* ---------- getting from place to place (portals.js): a button, a ride, everyone together ---------- */
+  function travel(what) {                       // the host does it; a guest asks
+    if (run.host) return board(what);
+    run.trip = { n: ++run.hseq, what, born: run.time };
+  }
+  function board(what) {                        // a place id, '>' for the floor's way on, or 'skip'
+    if (what === 'skip') { if (portals.ride) portals.skip(); else if (run.ride) { run.ride.t = rideTime() + .25; if (run.beat === 'home') run.count = .05; } }
+    else if (what === 'down') { if (run.rune && run.beat === 'calm') run.rune.taken = true; }
+    else if (what === '>') { if (exitAsk()) run.count = run.beat === 'home' ? rideTime() + .3 : .05; }
+    else if (run.beat === 'camp' && run.beatT > 1.2 && !frozen()) portals.depart(what);
+  }
+  // the floor's way on, when it is one of ours and waiting to be boarded
+  function exitAsk() {
+    const o = run.out;
+    if (!o?.def.ask || !o.open || run.count || run.ride || !run.layout) return null;
+    return run.beat === 'calm' && !rooms.busy() || run.beat === 'home' && run.beatT > 1 ? o.def.ask : null;
+  }
+  const byExit = () => !!run.out && Math.hypot(me.x - run.out.x, me.z - run.out.z) < run.out.def.radius + .6 && Math.abs((me.y ?? run.out.y) - run.out.y) < 2;
+  const byHatch = () => !!run.rune && run.beat === 'calm' && run.beatT > 2 && Math.hypot(me.x - run.rune.x, me.z - run.rune.z) < 2 && Math.abs(me.y - run.rune.y) < 2;
+  function stepTravel(dt) {
+    let button = [];
+    if (run.beat === 'camp') {
+      if (frozen()) portals.end();
+      if (portals.ride) {                       // the goblins are cargo until they arrive
+        run.boardedAt ??= [me.x, me.z]; [me.x, me.z] = run.boardedAt; me.kx = me.kz = 0;
+        if (portals.step(dt) && run.host) { const id = portals.ride.id; portals.end(); enterGate(id); }
+      } else {
+        run.boardedAt = null;
+        for (const g of saga.camp.gates()) g.gate.block(me);
+        const g = run.ready && run.beatT > 1.2 && !frozen() && !saga.map.visible && portals.nearest(me);
+        if (g) button = [g.go, 'to ' + g.name, () => travel(g.id)];
+      }
+    } else {
+      run.boardedAt = null;
+      const a = !frozen() && me.dead <= 0 && byExit() && exitAsk();
+      if (a) button = [a.big, run.beat === 'home' ? 'and head home' : a.small, () => travel('>')];
+      else if (!frozen() && me.dead <= 0 && byHatch()) button = ['Climb down the hatch', 'to the Hollow Temple', () => travel('down')];
+    }
+    const riding = !!portals.ride || !!run.ride && (run.beat === 'board' || run.beat === 'home');
+    portals.ask(...button);
+    portals.offerSkip(riding ? () => travel('skip') : null);
+    if (run.ride && run.out?.def.ask && riding) portals.fade(clamp((run.ride.t - rideTime() + .3) / .35, 0, 1));
+    else portals.settle(dt);
+  }
+
+  // the camp: lessons for the newcomer, a hello for the guests, and the contraptions out of it
   function stepCamp(dt) {
     me.x = clamp(me.x, -14, 14); me.z = clamp(me.z, -12, 8); me.y = 0;
     if (run.opening && run.host && !stories.active) { run.opening = false; stories.play('prologue', campStage(), null); return; }
@@ -1914,11 +1959,12 @@ export function createCrawl(api) {
       if (r.say && run.told !== r.say[1]) { run.told = r.say[1]; api.say(r.say[0], r.say[1], r.say[0] === 'Gran' ? '#ffb0d0' : '#7dff8a'); saga.camp.speak?.(r.say[0], 3.5); }
       run.lesson = r.prompt; taught = r.step === 'done'; run.campMark = r.at;
     } else run.lesson = '';
+    saga.camp.hold?.(!taught);
     if (taught) { const g = saga.camp.gates()[0]?.gate.group.position; run.campMark = g ? { x: g.x, y: .5, z: g.z } : null; }
     run.lastSwing = me.castN;
     if (me.emoteT > 2 && me.emote === 2 && !(run.helloed > run.time)) { run.helloed = run.time + 2.5; saga.camp.hello(me); }
     saga.camp.offer?.(run.host ? null : run.hostGates);
-    if (run.host && taught && run.beatT > 1.2) for (const g of saga.camp.gates()) if (party().some(q => q.alive && g.gate.entered(q))) return void enterGate(g.id);
+    run.ready = taught;                        // nobody sets off in the middle of a lesson
   }
 
   const inDoor = () => { const o = run.out; return !!o && party().some(q => q.alive && Math.hypot(q.x - o.x, q.z - o.z) < o.def.radius + .2 && Math.abs((q.y ?? o.y) - o.y) < 2); };
@@ -1927,15 +1973,15 @@ export function createCrawl(api) {
     const b = run.beat;
     if (b === 'arrive') { if (!stories.active) step('calm'); }
     else if (b === 'calm') {
-      if (run.rune && run.beatT > 2 && party().some(q => q.alive && Math.hypot(q.x - run.rune.x, q.z - run.rune.z) < 1.5)) { run.from = run.sk; run.forceTemple = false; return goTo('temple', 'temple'); }
-      if (!run.count) { if (run.beatT > 1 && !rooms.busy() && run.out?.open && inDoor()) { run.count = 3; tone(440, 880, .3, 'triangle', .1); } }
+      if (run.rune?.taken) { run.from = run.sk; run.forceTemple = false; return goTo('temple', 'temple'); }
+      if (!run.count) { if (run.beatT > 1 && !rooms.busy() && run.out?.open && !run.out.def.ask && inDoor()) { run.count = 3; tone(440, 880, .3, 'triangle', .1); } }
       else if ((run.count -= dt) <= 0) { run.count = 0; run.beat = 'board'; run.beatT = 0; api.send?.(); }
     } else if (b === 'board') { if (run.ride && run.ride.t >= rideTime() + .25) ROAD_OF[run.sk] ? roadEnd(run.sk) : goTo('piece', run.sk); }
     else if (b === 'piece') { if (run.skipPiece || H.done()) goTo('payoff', run.sk); }
     else if (b === 'payoff') { if (!stories.active && run.beatT > .5) step('home'); }
     else if (b === 'home') {
       if (run.layout && run.out) {
-        if (!run.count) { if (run.beatT > 4 && inDoor()) run.count = 3; }
+        if (!run.count) { if (run.beatT > 4 && !run.out.def.ask && inDoor()) run.count = 3; }
         else if ((run.count -= dt) <= 0) return goTo('camp', 'camp');
         if (run.beatT > 60) goTo('camp', 'camp');
       } else if (run.beatT > 25) goTo('camp', 'camp');
@@ -1959,7 +2005,6 @@ export function createCrawl(api) {
   function clearScenery() {
     bobbing.length = 0;
     if (!scenery) return;
-    saga.camp.hold?.(!taught);
     scene.remove(scenery); scenery.traverse(o => { o.geometry?.dispose(); if (o.userData.own) o.material.dispose(); }); scenery = null;
   }
   const unlit = (color, o = {}) => new THREE.MeshBasicMaterial({ color, fog: false, ...o });
@@ -2106,6 +2151,9 @@ export function createCrawl(api) {
   const near = () => run.events.find(e => !e.used && Math.abs(e.y - me.y) < 1 && Math.hypot(e.x - me.x, e.z - me.z) < 2.6);
   const nearLabel = () => near() ? 'Arise' : null;
   function interact() {
+    if (run.beat === 'camp') { const g = !portals.ride && run.ready && portals.nearest(me); if (g) travel(g.id); return !!g; }
+    if (byExit() && exitAsk()) { travel('>'); return true; }
+    if (byHatch()) { travel('down'); return true; }
     const e = near();
     if (!e || run.choosing || me.dead > 0) return false;
     run.choosing = true;
@@ -2225,6 +2273,7 @@ export function createCrawl(api) {
       if (run.decoy && run.decoy.until > run.time) c.dc = [r1(run.decoy.x), r1(run.decoy.z), r1(run.decoy.until - run.time)];
       if (stories.active && stories.myVote) c.sv = 1;
       c.dr = run.asks.filter(a => run.time - a.born < 2.5).slice(-3).map(a => [a.n, a.x, a.z, a.kinds]);
+      if (run.trip && run.time - run.trip.born < 2.5) c.tr = [run.trip.n, run.trip.what];
       return c;
     }
     const paid = gear.loot.got(); c.lg = paid[4] | paid[5] << 2;       // legendaries and mythics already handed out
@@ -2236,7 +2285,7 @@ export function createCrawl(api) {
     c.ch = chairs();
     c.sc = stories.state();
     c.sg = saga.state();
-    if (run.beat === 'camp') c.cg = saga.camp.ids?.() ?? [];
+    if (run.beat === 'camp') { c.cg = saga.camp.ids?.() ?? []; if (portals.ride) c.dp = portals.state(); }
     if (run.layout) c.fr = rooms.state();
     if (run.deep) c.ly = api.layers.state();
     if (run.den) c.dz = run.den.asleep ? 1 : 0;
@@ -2286,6 +2335,7 @@ export function createCrawl(api) {
     if (c.sg) attempt('saga sync', () => saga.apply(c.sg));
     run.hostGates = Array.isArray(c.cg) ? c.cg.filter(id => typeof id === 'string' && (shipped(id) || id.startsWith('boss_') && BOSS_GATES[id.slice(5)])).slice(0, 4) : null;
     if (num(c.ct)) run.count = c.ct;
+    if (run.beat === 'camp') portals.apply(c.dp);
     if (num(c.ch)) run.hostChairs = c.ch;
     if (run.den && num(c.dz)) run.den.asleep = !!c.dz;
     if (run.temple && typeof c.from === 'string') run.from = c.from;
@@ -2405,7 +2455,7 @@ export function createCrawl(api) {
 
   function start(join, forever) {          // join: the host's packet, if the party is already out
     run.stats = { might: 0, vit: 0, swift: 0, arc: 0 }; run.points = 0;
-    Object.assign(run, { on: true, floor: chairs() + 1, lives: 3, level: 1, xp: 0, kills: 0, relics: [], choosing: false, combo: 0, comboT: 0, picked: 0, age: join ? -2000 : 0, host: !join, lastPacket: null, hits: [], hseq: 0, done: new Map(), beats: new Map(), clockAt: null, joinAt: null, hostPeer: null, eseq: 0, tag: Math.random().toString(36).slice(2, 5), time: 0, wait: 0, armed: new Set(), laid: new Map(), asks: [], lootSeed: null, decoy: null, fangs: false, weak: 1, start: null, finishing: null, from: null, lesson: '', told: false, hostGates: null, hostChairs: null, hauled: 0, held: null, gen: 0, fresh: false, beat: 'camp', sk: 'camp' });
+    Object.assign(run, { on: true, floor: chairs() + 1, lives: 3, level: 1, xp: 0, kills: 0, relics: [], choosing: false, combo: 0, comboT: 0, picked: 0, age: join ? -2000 : 0, host: !join, lastPacket: null, hits: [], hseq: 0, done: new Map(), beats: new Map(), clockAt: null, joinAt: null, hostPeer: null, eseq: 0, tag: Math.random().toString(36).slice(2, 5), time: 0, wait: 0, armed: new Set(), laid: new Map(), asks: [], lootSeed: null, decoy: null, fangs: false, weak: 1, start: null, finishing: null, from: null, lesson: '', told: false, hostGates: null, hostChairs: null, hauled: 0, held: null, gen: 0, trip: null, ready: false, boardedAt: null, fresh: false, beat: 'camp', sk: 'camp' });
     run.forever = join ? !!join.fv : !!forever;
     ST.reset(true);
     run.seed = join ? join.seed : 1 + (Math.random() * 1e6 | 0);
@@ -2418,6 +2468,7 @@ export function createCrawl(api) {
   function stop() {
     clearFloor(); clearScenery(); world.clear(); fx.clear(); api.horizon(false); leaveCamp();
     for (let guard = 60; saga.cine.active && guard--;) saga.cine.skip();
+    portals.hideUI();
     run.on = false; $('points').hidden = true; drawBar(); api.holdMusic?.(null);
   }
 
@@ -2474,6 +2525,8 @@ export function createCrawl(api) {
           given = n; dropLoot(x, z, kinds.map(k => k === 46 ? weapon('event') : k));
         }
         run.done.set(visit + '/drop', given);
+        const t = q.c.tr;
+        if (Array.isArray(t) && num(t[0]) && typeof t[1] === 'string' && t[0] > (run.done.get(visit + '/trip') ?? 0)) { run.done.set(visit + '/trip', t[0]); board(t[1]); }
       }
     }
     for (let k = timers.length - 1; k >= 0; k--) if ((timers[k].t -= dt) <= 0) timers.splice(k, 1)[0].f();
@@ -2508,12 +2561,13 @@ export function createCrawl(api) {
       if (run.deep) stepDeep(dt);
     }
     if (run.npc) run.npc.pose(run.time);
-    if (run.rune) { run.rune.g.rotation.y = run.time * .7; if (Math.random() < dt * 6) emit(run.rune.x + rand(-1, 1), run.rune.y + .2, run.rune.z + rand(-1, 1), ['#3a8aff', '#8ac8ff'], { n: 1, speed: .1, up: 1.4, g: -1, life: 1.2, size: .1 }); }
+    if (run.rune) { run.rune.hatch.update(dt); if (Math.random() < dt * 6) emit(run.rune.x + rand(-1, 1), run.rune.y + .2, run.rune.z + rand(-1, 1), ['#3a8aff', '#8ac8ff'], { n: 1, speed: .1, up: 1.4, g: -1, life: 1.2, size: .1 }); }
     if (run.beat === 'piece' && H.active) attempt('set piece', () => H.update(dt));
     attempt('scene', () => stories.update(dt));
     if (saga.cine.active || saga.map.visible) saga.update(dt, run.time);
     else if (run.beat === 'camp') saga.camp.update(dt, run.time, me, party());
     if (run.beat === 'camp') stepCamp(dt);
+    stepTravel(dt);
     if (run.host) {
       if (run.beat !== 'camp') direct(dt);
       if (run.beat === 'boss' && !run.boss && !run.bossDone && !frozen() && run.beatT > .3) startBoss(bossOf(run.sk));
@@ -2535,7 +2589,7 @@ export function createCrawl(api) {
   function goalLine() {
     const b = run.beat, out = run.out?.def;
     if (b === 'camp') { const gate = progress(saga.save).gate; if (run.lesson) return '';      // the lesson has its own big prompt
-      return (gate ? `${BOSS_GATES[gate].name} is waiting` : run.host ? 'Walk into a gate' : 'The host picks a gate'); }
+      return (gate ? `${BOSS_GATES[gate].name} is waiting` : portals.ride ? 'All aboard!' : 'Walk up to a ride and climb aboard'); }
     if (run.deep && b === 'calm') return run.count > 0 ? `${ROAD_OF[run.sk] ? 'Up and on' : 'Boarding'} in ${Math.ceil(run.count)}` : rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : run.out?.open ? `Find your way to ${out?.name ?? 'the way out'}` : 'Find the ringed arena and win to open the way');
     const next = rooms.rooms().find(r => !r.done), close = next && me.z < next.z + next.R + 12;      // a shut gate is only news once you are near it
     if (b === 'calm') return run.count > 0 ? `Boarding in ${Math.ceil(run.count)}` : (rooms.busy() || close) && rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : `Follow the road to ${out?.name ?? 'the way out'}`);
@@ -2543,7 +2597,7 @@ export function createCrawl(api) {
     if (b === 'piece') return H.hud();
     if (b === 'boss') return run.boss ? run.boss.words || 'Defeat the boss' : '';
     if (b === 'spoils') return 'Choose your prize';
-    if (b === 'home') return !run.layout ? 'Gather the spoils' : run.count > 0 ? `Home in ${Math.ceil(run.count)}` : 'Take your gift, then step into the door';
+    if (b === 'home') return !run.layout ? 'Gather the spoils' : run.count > 0 ? `Home in ${Math.ceil(run.count)}` : `Take your gift, then ${out?.ask ? 'ride home from' : 'head for'} ${out?.name ?? 'the way out'}`;
     if (b === 'temple') return run.stage >= 4 ? 'Claim your reward' : run.gaze ? 'DO NOT MOVE' : run.stage === 3 ? `Hold the altar · ${Math.min(10, Math.floor(run.prove))} of 10` : run.stage === 2 ? 'Praise him when called' : 'Worship: be still when watched';
     return '';
   }
@@ -2567,7 +2621,7 @@ export function createCrawl(api) {
       if (show) { m.bar.style.left = (v.x + 1) / 2 * W + 'px'; m.bar.style.top = (1 - v.y) / 2 * H_ + 'px'; m.fill.style.width = m.hp / m.max * 100 + '%'; }
     }
     let goal = null;
-    if (!run.ride && !frozen()) {
+    if (!run.ride && !portals.ride && !frozen()) {
       if (run.beat === 'calm' && run.deep) goal = rooms.busy() ? rooms.target() : run.out?.open ? run.out : rooms.rooms().find(r => !r.done && run.deep.gating.has(r.site)) ?? run.out;
       else if (run.beat === 'calm' && run.layout) goal = rooms.target() ?? (rooms.busy() ? null : run.out);
       else if (run.beat === 'home' && run.layout) goal = run.out;
@@ -2575,9 +2629,10 @@ export function createCrawl(api) {
     }
     const arrow = $('arrow');
     if (run.beat === 'camp') {                   // the camp is drawn by the saga, with its own camera
-      goal = frozen() ? null : run.campMark;
+      goal = frozen() || portals.ride ? null : run.campMark;
       camera = saga.camp.camera; camera.updateMatrixWorld();
     }
+    portals.place(run.beat === 'camp' && run.ready && saga.camp.visible && !frozen() && !portals.ride, camera, W, H_);
     if (!goal) { arrow.hidden = true; return; }
     const gy = (goal.y ?? api.heightAt(goal.x, goal.z)) + 1; v.set(goal.x, gy, goal.z).applyMatrix4(camera.matrixWorldInverse);
     const behind = v.z > 0; v.set(goal.x, gy, goal.z).project(camera);

@@ -1529,7 +1529,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       if (intro && !save.seen.includes('spill') && !save.q.some(v => v)) play('spill');
       sync();
     },
-    hide() { CP.on = false; for (const g of CP.gates) g.gate.dispose(); CP.gates = []; CP.sig = ''; },
+    hide() { CP.on = false; portals?.end?.(); for (const g of CP.gates) g.gate.dispose(); CP.gates = []; CP.sig = ''; },
     // a guest shows the host's gates, not its own save's
     offer(ids) { CP.offer = ids && ids.length ? [...ids] : null; },
     ids: () => CP.gates.map(g => g.id),
@@ -1591,7 +1591,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       if (PEOPLE && act_ >= 1 && save.q.some(v => v) && Math.random() < dt * .8) c.fx.add((Math.random() - .5) * 14, 1.5, 3.8, '#ffd23d', { v: [0, .7, 0], jit: .2, life: 1.2, size: .09 });
       c.fx.step(dt);
       layGates();
-      for (const g of CP.gates) { g.gate.update(dt, CP.t, c.camera, me); if (me && g.gate.entered(me)) { const f = CP.onEnter; CP.onEnter = null; f?.(g.id); } }
+      for (const g of CP.gates) g.gate.update(dt, CP.t, c.camera, me);      // crawl.js asks the party aboard
     },
     render(renderer) {
       if (!CP.on || !THREE || cine) return;
@@ -1604,6 +1604,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
         const pan = aspect < 1 ? Math.sin(CP.t * .22) * 8 : 0;
         look = [pan, 1.6, -1]; pos = [pan * .6 + sway * k, 10 * k, 18 * k];
       }
+      [pos, look] = portals?.shot?.(pos, look) ?? [pos, look];      // a departure takes the camera
       c.camera.position.set(...pos); c.camera.lookAt(...look);
       draw(renderer, c.scene, c.camera, box);
     }
