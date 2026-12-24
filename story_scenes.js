@@ -1113,10 +1113,13 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   };
 
   /* ---------- the resident, waiting on the floor through the calm ---------- */
-  S.npc = (id, at, { scene, face, solved = false } = {}) => {
+  // team(): the goblins, so they can turn to whoever is nearest, wave and say their piece; ground(x, z): the floor,
+  // so they only potter over to their broken thing when there is something to stand on; say(name, line, color).
+  S.npc = (id, at, { scene, face, solved = false, team, ground, say } = {}) => {
     if (!LOOK[id] || !scene) return null;
     const a = resident(scene, id);
-    a.place(at, face ? Math.atan2(face.x - at.x, face.z - at.z) : 0);
+    const home = { x: at.x, y: at.y, z: at.z }, homeYaw = face ? Math.atan2(face.x - at.x, face.z - at.z) : 0;
+    a.place(at, homeYaw);
     const thing = model(scene, (v, g) => THING[id](v, g, solved));
     // set down exactly where the arrival scene had it: `face` is the way the team came from
     let fx = 0, fz = -1;
@@ -1124,15 +1127,46 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     thing.position.set(at.x - fz * 1.85 - fx * .45, at.y, at.z + fx * 1.85 - fz * .45);
     if (face) thing.rotation.y = Math.atan2(face.x - thing.position.x, face.z - thing.position.z) * .6;
     thing.scale.setScalar(1.3);
-    let last = null;
+    // half way to their thing: where they go to fuss over it
+    const tx = thing.position.x - at.x, tz = thing.position.z - at.z, tl = Math.hypot(tx, tz) || 1;
+    const work = { x: at.x + tx / tl * .9, y: at.y, z: at.z + tz / tl * .9 };
+    const h = ground?.(work.x, work.z), canWalk = !ground || Number.isFinite(h) && Math.abs(h - at.y) < .2;
+    const [, , , , mood0, joy] = LOOK[id], seed = a.seed * 3;
+    let last = null, close = false, greetT = 9, quiet = null, hushed = false, going = '';
+    const go = (to, name) => { if (going === name) return; going = name; if (canWalk && Math.hypot(to.x - a.x, to.z - a.z) > .1) a.go(to, Math.hypot(to.x - a.x, to.z - a.z) / 1.3); };
     return {
       root: a.rig.root, actor: a, thing,
       pose(t, mood) {
         const dt = last === null ? .016 : clamp(t - last, 0, .1); last = t;
-        a.set(mood ?? (solved ? (Math.sin(t * .6) > .6 ? 'wave' : 'idle') : (Math.sin(t * .5) > .3 ? LOOK[id][4] : 'idle')));
+        let near = null, d = 8;
+        for (const q of team?.() ?? []) { const e = Math.hypot(q.x - a.x, q.z - a.z); if (e < d && Math.abs((q.y ?? a.y) - a.y) < 2.5) { near = q; d = e; } }
+        if (!close && d < 4.2) { close = true; greetT = 0; }
+        else if (close && d > 6) close = false;
+        greetT += dt;
+        let m = 'idle', talking = false;
+        if (near && d < 6) {                                   // somebody is here: stop, turn, and keep watching them
+          if (a.path) a.place({ x: a.x, y: a.y, z: a.z });
+          going = '';
+          a.face = near; a.eyesOn = near;
+          if (close && greetT < 1.3) m = 'wave';
+          else if (close) {
+            const line = solved ? '' : WORDS[id]?.go;       // the payoff scene has only just said thank you
+            if (!hushed && line) { hushed = true; say?.(PEOPLE[id].npc, line, PEOPLE[id].color); try { quiet = babble(tone, PEOPLE[id].vo, line); } catch {} }
+            talking = !!line && greetT < 4.6;
+            // once said, they fidget the way they are: worried, waving you on, or dancing for joy
+            if (!talking) { const beat = (greetT + seed) % 9; m = solved ? (beat < 2.5 ? joy : 'idle') : beat < 1.8 ? 'point' : beat > 5 && beat < 7 ? mood0 : 'idle'; if (m === 'point') a.face = work; }
+          }
+        } else {                                               // nobody about: their own round, on the wall clock
+          const beat = (Date.now() / 1000 + PEOPLE[id].npc.length) % 18;
+          a.eyesOn = near;
+          if (beat < 8) { go(work, 'work'); a.face = thing.position; m = solved ? (beat > 5 ? joy : 'nod') : beat < 3.5 ? mood0 : beat < 6 ? 'think' : 'point'; }
+          else { go(home, 'home'); a.face = face ?? { x: a.x + Math.sin(homeYaw), z: a.z + Math.cos(homeYaw) }; m = beat < 13 ? 'look' : beat < 15.5 ? (solved ? 'wave' : 'sad') : 'idle'; }
+        }
+        a.talking = talking;
+        a.set(mood ?? m);
         a.update(dt, t);
       },
-      dispose() { a.dispose(); scrap(thing); }
+      dispose() { quiet?.(); a.dispose(); scrap(thing); }
     };
   };
 

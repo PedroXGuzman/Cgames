@@ -1164,9 +1164,9 @@ const hoard = (() => {
       b.box(0, .6, 0, 3.2, 2, 2.8, red, 'scale'); b.box(1.9, .3, .3, 2.2, 1.3, 2, red, 'scale'); b.box(2.8, .9, .9, .4, .3, .4, redD, 'scale'); b.box(2.8, .9, -.3, .4, .3, .4, redD, 'scale');
       for (let i = 0; i < 4; i++) b.box(1.2 + i * .55, -.42, 1.24, .2, .4, .12, horn, 'bone');
       for (const s of [-1, 1]) { b.box(-1, 2.2, s * .9, .5, 1.8, .5, horn, 'bone', s * .2, 0, .6); b.box(-1.9, 3.1, s * 1.1, .34, 1, .34, horn, 'bone', s * .3, 0, .9); }
-      b.box(.5, 1.45, 1.42, 1, .2, .16, redD, 'scale', 0, 0, -.1); b.box(.5, 1.12, 1.42, .9, .12, .1, '#2a0a10');        // a shut eye
+      for (const s of [-1, 1]) { b.box(.5, 1.45, s * 1.42, 1, .2, .16, redD, 'scale', 0, 0, -.1); b.box(.5, 1.12, s * 1.42, .9, .12, .1, '#2a0a10'); }        // two shut eyes, one each side
     });
-    const eye = a.group(-6.1, 19.32, -24.12, (b, l) => { l.box(0, 0, 0, .8, .3, .06, '#ffe25a'); l.box(0, 0, .05, .16, .3, .04, '#3a0a10'); });
+    const eye = a.group(-6.1, 19.32, -24.12, (b, l) => { for (const s of [1, -1]) { const z = s > 0 ? 0 : -2.96; l.box(0, 0, z, .8, .3, .06, '#ffe25a'); l.box(0, 0, z + s * .05, .16, .3, .04, '#3a0a10'); } });
     a.anim((dt, t) => { const k = 1 + Math.sin(t * 1.1) * .035; head.scale.set(1, k, 1); eye.visible = (t % 9) > 8.1; });
     for (const s of [-1, 1]) {                                                        // wings
       const bx = -9.6 + s * 2;

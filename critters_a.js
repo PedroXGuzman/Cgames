@@ -120,10 +120,9 @@ export function createCrittersA(THREE, kit) {
     for (const s of [-1, 1]) for (let k = 0; k < 3; k++) lid.add([[s * .39, .01, .86 - k * .19, .06, .11, .08, CREAM, 'bone']]);
     const pillow = R.joint(lid, 0, .34, .22);
     pillow.add([...lump(0, 0, 0, .78, .32, .36, WHITE, 'cloth'), [-.41, .11, .02, .12, .12, .14, sheet, 'cloth', 0, 0, .6], [.41, .11, .02, .12, .12, .14, sheet, 'cloth', 0, 0, -.6]]);
-    const shut = R.joint(pillow), open = R.joint(pillow);
-    for (const s of [-1, 1]) { shut.add([[s * .16, .01, .19, .17, .035, .02, DARK], [s * .16, -.02, .19, .05, .03, .02, DARK]]); open.glow([[s * .16, .02, .19, .17, .12, .02, '#ff3a5a'], [s * .16, .02, .205, .055, .09, .012, '#ffe080']]); open.add([[s * .16, .1, .2, .22, .045, .03, DARK, 'plain', 0, 0, s * .42]]); }
-    const glare = R.joint(lid, 0, .2, 1.03);
-    for (const s of [-1, 1]) { glare.add([[s * .25, .1, 0, .28, .25, .17, sheet, 'cloth'], [s * .25, .25, .04, .32, .08, .17, DARK, 'plain', 0, 0, s * .36]]); glare.glow([[s * .25, .1, .09, .21, .17, .02, '#ffe23a'], [s * .22, .08, .105, .09, .13, .014, '#ff2a4a'], [s * .28, .14, .112, .04, .04, .008, WHITE]]); }
+    // one pair of eyes, on the quilt's lip: shut lines while it sleeps, a yellow glare when it wakes
+    const glare = R.joint(lid, 0, .2, 1.03), shut = R.joint(glare), open = R.joint(glare);
+    for (const s of [-1, 1]) { glare.add([[s * .25, .1, 0, .28, .25, .17, sheet, 'cloth'], [s * .25, .25, .04, .32, .08, .17, DARK, 'plain', 0, 0, s * .36]]); shut.add([[s * .25, .08, .09, .2, .035, .02, DARK], [s * .25, .05, .09, .06, .03, .02, DARK]]); open.glow([[s * .25, .1, .09, .21, .17, .02, '#ffe23a'], [s * .22, .08, .105, .09, .13, .014, '#ff2a4a'], [s * .28, .14, .112, .04, .04, .008, WHITE]]); }
     const tongue = R.joint(body, 0, .2, .32), tip = R.joint(tongue, 0, 0, .3);
     tongue.add([[0, 0, .14, .3, .07, .34, '#ff6a94', 'scale'], [0, .04, .14, .04, .02, .3, '#c83a6a']]); tip.add([[0, -.01, .12, .26, .06, .26, '#ff6a94', 'scale'], [0, -.01, .27, .14, .055, .08, '#ff86a8']]);
     const zed = R.joint(body, .2, 1.12, -.2); zed.glow([[0, .08, 0, .2, .045, .03, WHITE], [0, 0, 0, .045, .2, .03, WHITE, 'plain', 0, 0, -.75], [0, -.08, 0, .2, .045, .03, WHITE], [.19, .24, 0, .11, .03, .025, '#d8c8ff'], [.19, .2, 0, .03, .11, .025, '#d8c8ff', 'plain', 0, 0, -.75], [.19, .16, 0, .11, .03, .025, '#d8c8ff']]);
@@ -137,7 +136,7 @@ export function createCrittersA(THREE, kit) {
       body.rotation.set(air ? -.25 : swing(m, sin(g * 2) * .09 * a, -.3, .2), 0, sin(g) * .17 * a);
       lid.rotation.x = air ? -.95 : swing(m, -(breathe * .045 + .06) - abs(sin(g * 1.5)) * .2 * a, -1.15, .02);
       pillow.rotation.x = swing(m, breathe * .03, .5, 0); pillow.scale.y = 1 + breathe * .05;
-      shut.visible = !awake; open.visible = awake; glare.visible = awake; zed.visible = !awake && a < .5;
+      shut.visible = !awake; open.visible = awake; zed.visible = !awake && a < .5;
       zed.position.y = 1.12 + sin(t * 1.3 + m.id) * .1; zed.scale.setScalar(.85 + sin(t * 1.3 + m.id) * .2);
       tongue.rotation.x = swing(m, .12 + sin(t * 3 + m.id) * .05, -.25, .28); tongue.position.z = .32 + swing(m, 0, -.1, .2);
       tip.rotation.x = .3 + sin(t * 4 + m.id) * .2 + swing(m, 0, -.5, -.1); cap.rotation.z = sin(t * 1.7 + m.id) * .12 + sin(g * 2) * .18 * a;
