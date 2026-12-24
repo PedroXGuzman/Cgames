@@ -1523,22 +1523,25 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
     for (const id of ids) if (!save.seen.includes(id)) play(id);
     return res.events;
   };
-  let seen = null, followed = null;
+  let seen = null, followed = null, owed = [];   // owed: a guest's films still to come, in case the host leaves
+  // the host left while its films were running: play the ones this device has not seen
+  S.takeOver = () => { for (const id of owed) if (!save.seen.includes(id) && cine?.id !== id && !queue.includes(id)) play(id); owed = []; followed = null; };
   S.state = () => pack(save, { ...run, cine: cine?.id ?? null, shot: cine?.i ?? 0, cursor: M.on ? M.cursor : -1 });
   S.apply = obj => {
     if (!obj) return null;
     const r = unpack(obj);
     // keep only what was finished while we watched: never the host's whole history
     if (seen) {
-      for (let i = 0; i < 59; i++) for (let k = 0; k < 2; k++) if (r.q[i] >> k & 1 && !(seen.q[i] >> k & 1)) save = complete(save, MAP_IDS[i], k).save;
-      for (let i = 0; i < 20; i++) if (r.boss >> i & 1 && !(seen.boss >> i & 1)) save = complete(save, BOSS_IDS[i]).save;
+      const took = res => { save = res.save; owed.push(...res.events.filter(e => e.k === 'cine' || e.k === 'memory').map(e => e.id)); };
+      for (let i = 0; i < 59; i++) for (let k = 0; k < 2; k++) if (r.q[i] >> k & 1 && !(seen.q[i] >> k & 1)) took(complete(save, MAP_IDS[i], k));
+      for (let i = 0; i < 20; i++) if (r.boss >> i & 1 && !(seen.boss >> i & 1)) took(complete(save, BOSS_IDS[i]));
       persist();
     }
     seen = { q: r.q, boss: r.boss };
     if (r.run.cine) {
       if (followed !== r.run.cine) { followed = r.run.cine; if (cine?.id !== followed) { queue.length = 0; if (cine) endCine(); play(followed); } }
       if (cine?.id === r.run.cine) while (cine && cine.i < r.run.shot && cine.i < cine.def.shots.length - 1) S.cine.next();
-    } else if (followed) { if (cine?.id === followed) S.cine.skip(); followed = null; }
+    } else if (followed) { if (cine?.id === followed) S.cine.skip(); followed = null; owed = []; }
     if (r.run.cursor >= 0 && r.run.cursor < 59) { if (!M.on && !cine) S.map.show({ isHost: false }); if (M.on && M.cursor !== r.run.cursor) select(MAP_IDS[r.run.cursor]); }
     else if (M.on && !M.isHost) S.map.hide();
     return r.run;

@@ -505,6 +505,7 @@ export function createEventsD(ctx) {
 
     const stonesIn = () => { const l = []; for (let i = 0; i < 6; i++) if (S[13 + i]) l.push([i, ...unpack(S[13 + i])]); return l; };
     let mx = 0, mz = 0;                                       // the host's fine position of the moving stone
+    let thrown = false, bonks = 0;                            // bonked a stone this end; stones bonked in all (one stray press never wins)
     function newThrow(t) { const i = stoneOf(S[7]); S[13 + i] = pack(0, HACK); S[10] = i; S[11] = S[12] = 0; S[8] = 0; S[9] = t; S[20] = 0; }
     function shoot(t, dx, dz, v) { [mx, mz] = unpack(S[13 + S[10]]); S[11] = dx * v; S[12] = dz * v; S[8] = 1; S[9] = t; S[19]++; }
     function tally() {
@@ -525,7 +526,7 @@ export function createEventsD(ctx) {
         if (S[8] === 0) {
           if (idx < 3) {
             const hit = age > .5 && swings.find(s => dist(s.x, s.z, 0, HACK) <= 2.7);
-            if (hit) { const [dx, dz] = aimDir(hit); shoot(t, dx, dz, speed(meter(t))); }
+            if (hit) { thrown = true; bonks++; const [dx, dz] = aimDir(hit); shoot(t, dx, dz, speed(meter(t))); }
             else if (age > 22) shoot(t, 0, -1, speed(.12));              // nobody bonked: a timid shove
           } else if (age > 1.1) {                           // Grunkle's kick
             const n = (S[6] * 6 + S[7]) * 3, wob = (S[2] >= 2 ? 4.6 : living(party).length > 1 ? 2.9 : 3.3) + Math.min(2, S[6] * .4);   // he tires
@@ -576,10 +577,10 @@ export function createEventsD(ctx) {
           if (r.pts > 0) S[4] += r.pts; else S[5] -= r.pts;
         } else if (age > 2) {
           // first to 2 (1 once eased); then whoever leads after two ends, a tie after three; after four he yawns and concedes
-          if (S[4] >= (S[2] >= 2 ? 1 : 2) || (S[6] >= 1 && S[4] > S[5]) || (S[6] >= 2 && S[4] >= S[5]) || S[6] >= 3) return m.win();
+          if (thrown && bonks >= 2 && S[4] >= 1 && (S[4] >= (S[2] >= 2 ? 1 : 2) || (S[6] >= 1 && S[4] > S[5]) || (S[6] >= 2 && S[4] >= S[5]) || S[6] >= 3)) return m.win();
           if (S[5] >= 3) { m.fail(); S[4] = S[5] = 0; }
           for (let i = 0; i < 6; i++) S[13 + i] = 0;
-          S[6]++; S[7] = 0; newThrow(t);
+          S[6]++; S[7] = 0; thrown = false; newThrow(t);
         }
       },
       draw(dt, t, party, prev, won) {
@@ -642,7 +643,7 @@ export function createEventsD(ctx) {
         }
         if (won) { for (let i = 0; i < 4; i++) confetti((i - 1.5) * 3, 3.4, HOUSE + (i % 2) * 2, 35); ctx.say?.('Grunkle', 'Best ice I seen in three hundred winters. Take the stone. No. Leave the stone.', '#7aa0b4'); }
       },
-      hud: () => `Goblins ${S[4]} : ${S[5]} Grunkle · ${S[8] === 3 ? 'counting...' : S[10] < 3 ? `your stone ${(S[10] % 3) + 1}/2` : 'troll stone'}`,
+      hud: () => `Goblins ${S[4]} : ${S[5]} Grunkle · ${S[8] === 3 ? 'counting...' : S[10] < 3 ? `BONK your stone ${(S[10] % 3) + 1}/2` : 'troll stone'}`,
       target: () => S[8] === 1 && S[13 + S[10]] ? { x: unpack(S[13 + S[10]])[0], y: iceY(unpack(S[13 + S[10]])[1]), z: unpack(S[13 + S[10]])[1] } : S[8] === 0 && S[10] < 3 ? { x: 0, y: 2.4, z: HACK } : { x: 0, y: .9, z: HOUSE },
       camera: (t) => {
         if (S[8] === 0 && S[10] < 3) return view(18.5, .88, 0, -2.5, .65, 1.4);
@@ -847,7 +848,7 @@ export function createEventsD(ctx) {
         if (S[5] > prev[5] && S[0] !== 2) { ctx.callout?.(`${S[5]} OF 3: MORE WORM!`); ctx.boom?.(0, 0, -11); ctx.shake?.(.6); emit(0, .5, -11, ['#8a4a2c', '#b87448', '#e8b880'], { n: 60, speed: 7, up: 9, g: 14, life: 1.4, size: .3 }); ctx.say?.('Sir Wiggleton', S[5] === 1 ? 'Mmf?! (That was only my chin!)' : 'MMMFF! (Unhand my middle!)', '#ff9ab8'); }
         if (won) { ctx.boom?.(0, 0, -11); for (let i = 0; i < 4; i++) emit((i - 1.5) * 1.6, 1, -11, ['#8a4a2c', '#b87448', '#ff9ab8', '#ffd23d'], { n: 45, speed: 9, up: 12, g: 14, life: 1.8, size: .3 }); confetti(0, 5, -4, 60); ctx.say?.('Sir Wiggleton', 'Pfah! Keep your rope. I was only holding it for a friend.', '#ff9ab8'); }
       },
-      hud: (t, party) => party[0] && !onRope(party[0]) ? 'Get to the rope!' : `Worm ${Math.min(3, S[5] + 1)}/3 · pull ${Math.round((S[4] + 8) / 16 * 100)}%`,
+      hud: (t, party) => party[0] && !onRope(party[0]) ? 'Get to the rope!' : `Bonk GOLD, not purple · Worm ${Math.min(3, S[5] + 1)}/3 · pull ${Math.round((S[4] + 8) / 16 * 100)}%`,
       target: (t, party) => onRope(party[0]) ? null : { x: 0, y: 0, z: 6 },
       camera: () => S[0] === 2 ? view(18, .66, 0, -5, .8, 3.5) : view(15, .74, 1.2, -1.5, .58, 1.2)
     };
@@ -929,7 +930,7 @@ export function createEventsD(ctx) {
     const notes = has('thimble_notes'), die = has('loaded_die'), rnd = Array.from({ length: 128 }, () => R()), extra = new THREE.Group();
     const HOMES = [cellAt(1, 1), cellAt(5, 1), cellAt(3, 2), cellAt(3, 0)], PAWN_HOME = [cellAt(2, 6), cellAt(4, 6)];
     const turnLen = () => (living(ctx.party()).length < 2 ? 7.5 : 6.5) + (S[2] >= 2 ? 3 : 0) + (S[19] === 0 ? 3.5 : 0);
-    const need = () => S[2] >= 2 ? 1 : 2;
+    const need = () => S[2] >= 2 || living(ctx.party()).length < 2 ? 1 : 2;      // a goblin on its own can only be in one place
     const dangerNow = () => { const set = new Set(); for (let k = 0; k < 4; k++) if (S[6 + k] >= 0 && k !== S[16]) for (const q of strikes(KINDS[k], S[6 + k], S[4])) set.add(q); return set; };
     const pawnsAt = () => [S[14], S[15]].filter(c => c >= 0);
     const squaresOf = party => living(party).map(p => sqAt(p.x, p.z)).filter(c => c >= 0);
@@ -1766,7 +1767,7 @@ export function createEventsD(ctx) {
         }
         if (won) { for (let i = 0; i < 6; i++) confetti(Math.sin(i) * 7, 2.5, Math.cos(i) * 7, 30); TUNE.forEach((f, i) => { note(f, .35, i * .16, 'triangle', .09); note(f * .75, .35, i * .16, 'sine', .06); }); ctx.say?.('Maestro Gulp', 'Exquisite. I wept. The pond is mostly my tears now.', '#8affc8'); }
       },
-      hud: () => `Verse ${Math.min(3, S[4] + 1)}/3 · voices ${S[7]}/${S[13]}${padOf(me()) < 0 ? ' · get on a pad' : ''}`,
+      hud: () => `Bonk as the ring closes · Verse ${Math.min(3, S[4] + 1)}/3 · voices ${S[7]}/${S[13]}${padOf(me()) < 0 ? ' · get on a pad' : ''}`,
       target: () => {
         const p = me(), t = ctx.time(), at = padOf(p);
         if (at >= 0 && awake(at, nextBeat(at, t))) return null;

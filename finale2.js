@@ -1147,7 +1147,7 @@ export function createFinale(ctx) {
     }
     if (S.hits !== L.hitsSeen) {
       L.hitsSeen = S.hits;
-      if (k === 'spin' && S.hits % 3 === 2) talk('chair' + S.hits, 'Grandma Gristle', ['Hang on! Chef Crumb has got one corner!', 'That is Farmer Posy on the hem! Pull!', 'Both armies are sitting on it! HA!'][(S.hits / 3 | 0) % 3], '#ffc83d');
+      if (k === 'spin' && S.hits % 3 === 2) talk('chair' + S.hits, 'Gran', ['Hang on! Chef Crumb has got one corner!', 'That is Farmer Posy on the hem! Pull!', 'Both armies are sitting on it! HA!'][(S.hits / 3 | 0) % 3], '#ffc83d');
       const tg = A.target(t, S.step); if (tg) ctx.floatText(tg.x, (tg.gy ?? 0) + 3.4, tg.z, Math.max(0, S.need - S.hits) + ' MORE!', '#ffe14d');
     }
     if (S.end && !L.ended) { L.ended = true; ctx.flash('#ffffff'); ctx.shake(1.2); tone(120, 500, .5, 'sawtooth', .24); ctx.callout(['', 'PTOOIE!', 'HE LET GO!', 'HE DROPPED IT!', 'DOWN IT GOES!'][a]); }
@@ -1405,7 +1405,7 @@ export function createFinale(ctx) {
       if (hit(.02)) { ctx.banner('BOTTOMLESS', 'He flipped the table', '#c85aff'); tone(200, 40, 1.4, 'sawtooth', .2); talk('p3-nib', 'Nib', 'Oh no. He is doing the table thing. HOLD ON!', '#7dff8a'); }
       if (hit(1.25)) { ctx.flash('#ffffff'); ctx.shake(1.2); tone(90, 25, 1.5, 'sawtooth', .3); tone(1600, 200, .7, 'square', .12); for (let k = 0; k < 30; k++) { const x = rand(-24, 24), z = rand(-16, 14); if (Math.hypot(x, z - CZ) > 16) ctx.emit(x, 0, z, ['#a83442', CLOTH, GOLD], { n: 8, speed: 6, up: 12, size: .42 }); } }
       if (hit(3.05)) { ctx.shake(1); ctx.flash('#b06bff'); tone(100, 40, 2, 'sawtooth', .28); for (let k = 0; k < 5; k++) ctx.ring(0, .1, -11, k % 2 ? '#ff5ad8' : '#b06bff', 4 + k * 5, .5 + k * .18); ctx.fx?.pillar?.(0, -14, BZ, '#c85aff', 9, 46, 1.6); }
-      if (hit(3.8)) talk('p3-gran', 'Grandma Gristle', 'Nobody eats before the family does. LADLES UP!', '#ffc83d');
+      if (hit(3.8)) talk('p3-gran', 'Gran', 'Nobody eats before the family does. LADLES UP!', '#ffc83d');
     }
   }
 
@@ -1431,7 +1431,7 @@ export function createFinale(ctx) {
     }
     if (hit(3.25)) { thud(0, -1.5, .5, false); tone(500, 900, .12, 'square', .12); }
     if (hit(3.55)) { ctx.floatText(0, 3.8, -1.5, 'hic.', '#ffffff'); tone(700, 1100, .1, 'square', .16); }
-    if (hit(3.9)) talk('d-gran', 'Grandma Gristle', 'Pudding. Supper. Your bowl is inside now, love.', '#ffc83d');
+    if (hit(3.9)) talk('d-gran', 'Gran', 'Pudding. Supper. Your bowl is inside now, love.', '#ffc83d');
     if (hit(4.5)) { talk('d-nib2', 'Nib', 'Budge up, everyone. I kept you a chair.', '#7dff8a'); tone(300, 200, .3, 'square', .1); }
     if (hit(4.3)) { ctx.floatText(0, 3.8, -1.5, 'burp', '#c8ff7a'); tone(160, 60, .4, 'sawtooth', .16); for (let k = 0; k < 3; k++) tone([523, 659, 784][k], [523, 659, 784][k], .5, 'triangle', .1, k * .12); }
   }
@@ -1571,7 +1571,7 @@ export function createFinale(ctx) {
           }
         }
       }
-      if (S.phase === 1 && !S.act) talk('p1-gran', 'Grandma Gristle', 'Nobody swings in anger. He is hungry, not wicked. Feed him a beating.', '#ffc83d');
+      if (S.phase === 1 && !S.act) talk('p1-gran', 'Gran', 'Nobody swings in anger. He is hungry, not wicked. Feed him a beating.', '#ffc83d');
     }
     // the pose: idle, then whatever the move, the course change, the entrance or the end adds
     const rise = S.phase === 3 ? (S.trans ? ramp(TR[3] - S.trans, 2.2, 3.6) : 1) : 0, fall = S.phase === 3 ? (S.trans ? ramp(TR[3] - S.trans, 1.2, 3.6) : 1) : 0;

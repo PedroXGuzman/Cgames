@@ -1597,7 +1597,8 @@ export function createCrawl(api) {
   function enterBeat(beat, sk) {
     const was = run.beat;
     run.beat = beat; run.sk = sk; run.beatT = 0; run.count = 0; run.skipPiece = false; run.wait = 0; run.picked = 0;
-    if (beat !== 'piece') { me.dead = 0; me.hp = Math.max(me.hp, 60); }
+    me.dead = 0; me.hp = Math.max(me.hp, 60);
+    if (beat === 'piece') run.lives = Math.max(run.lives, 1);      // a set piece costs nothing, so nobody sits one out
     if (beat === 'camp' || beat === 'arrive' || beat === 'boss' || beat === 'temple') { run.lives = Math.max(3, 3 + has('life')); me.hp = 100; }
     if (beat === 'camp') {
       loadCamp();
@@ -1607,6 +1608,7 @@ export function createCrawl(api) {
       if (beat === 'arrive') stories.arrive(sk, floorStage(), null);
       else addNpc(false);
       if (beat === 'board') run.beat = 'calm';
+      if (beat !== 'arrive') armLate();
     } else if (beat === 'piece') loadPiece(sk);
     else if (beat === 'payoff' || beat === 'home' && !bossOf(sk)) {
       run.finishing = sk;
@@ -1623,10 +1625,15 @@ export function createCrawl(api) {
     showPoints();
     if (was === 'camp' && beat !== 'camp') $('points').hidden = true;
   }
+  // a run that starts on a later floor: one weapon per goblin at their feet, once the goblins can walk
+  function armLate() {
+    if (!run.host || run.armed || run.floor <= 1) return;
+    run.armed = true; api.drop(me.x, me.z + 1.5, party().map(() => api.lootWeapon(run.floor, 'starter')));
+  }
   // a step inside the same place: nothing is rebuilt
   function step(beat) {
     run.beat = beat; run.beatT = 0; run.count = 0;
-    if (beat === 'calm') addNpc(false);
+    if (beat === 'calm') { addNpc(false); armLate(); }
     else if (beat === 'home') {
       if (run.layout && run.at) {
         addNpc(true);
@@ -2160,7 +2167,7 @@ export function createCrawl(api) {
     ST.reset(true);
     run.seed = join ? join.seed : 1 + (Math.random() * 1e6 | 0);
     me.swift = 0;
-    run.noLesson = !!join;
+    run.noLesson = !!join || chairs() > 0;            // anyone with a chair at the table knows the buttons
     run.opening = !join && !saga.save.seen.includes('spill') && !saga.save.q.some(Boolean);
     if (join) { run.fresh = true; run.joinAt = 1.5; follow(join); if (run.fresh) enterBeat('camp', 'camp'); run.fresh = !join.bt; }
     else goTo('camp', 'camp');
@@ -2198,6 +2205,7 @@ export function createCrawl(api) {
     } else {
       if (!wasHost) {                                             // take over cleanly: drop half-finished attacks
         toast('You are running the adventure now');
+        attempt('films', () => saga.takeOver());                    // films the old host still had to show
         for (const m of run.mobs) { m.path = []; m.think = 0; m.rest = 1; m.kx = m.kz = m.wind = m.charging = m.leap = 0; }
         const b = run.boss;
         if (b && !b.custom) { Object.assign(b, { cool: 1.5, move: null, wind: 0, casting: 0, breathing: 0, charging: 0, air: 0, fist: null, net: null }); b.y = 0; b.queue ??= []; }

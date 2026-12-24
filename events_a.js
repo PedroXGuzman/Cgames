@@ -755,6 +755,7 @@ export function createEventsA(ctx) {
       if (i % 3 === 2) peaks.push({ D: 36 + i * 30 + 15, x: clamp(x + rr(-3, 3), -9, 9), h: rr(3, 6.5) });
     }
     const S = new Array(14).fill(0);
+    let lit = [0, 0];                                     // burner bonks at the last two hoops (host only)
     const ringViews = [], peakViews = [], clouds = [], rivals = [];
     let basket, envelope, flame, ventFlap, cushion, hint, gauge, needles, vd = 0, vx = 0, va = 6, flare = 0, F = C.frame(0, 0);
 
@@ -860,7 +861,8 @@ export function createEventsA(ctx) {
         if (r && S[2] >= r.D) {
           S[7]++;
           const [tx, ty] = tol();
-          if (S[8] >= 20 || (Math.abs(r.x - S[3]) < tx && Math.abs(r.alt - S[4]) < ty)) S[6]++; else if (++S[8] % 6 === 0) S[1]++;
+          const flew = S[10] > lit[1] && S[4] > .5; lit = [S[10], lit[0]];
+          if (flew && Math.abs(r.x - S[3]) < tx && Math.abs(r.alt - S[4]) < ty) S[6]++; else if (++S[8] % 6 === 0) S[1]++;
           if (S[7] >= rings.length - 1) S[7] = 0, S[2] = 0, S[12] = 0;      // the course loops if need be
         }
         const q = peaks[S[12]];
@@ -915,7 +917,7 @@ export function createEventsA(ctx) {
         cushion.visible = cloudOn();
         basket.rotation.z = -lean(2.8, 3)[0] * .012;
       },
-      hud() { return `Hoops ${S[6]}/${BAL.NEED}  height ${Math.round(S[4])}${S[9] > 0 && head() === 1 ? '  vent open' : ''}`; },
+      hud() { return `Hoops ${S[6]}/${BAL.NEED}  height ${Math.round(S[4])}${S[9] > 0 && head() === 1 ? '  vent open' : S[4] < 1 ? '  BONK the burner!' : ''}`; },
       target() { const r = rings[S[7]]; if (!r) return null; const q = C.spot(F, r.D, r.x); return { x: q.x, y: r.alt - S[4] + 1, z: q.z }; },
       centre: () => ({ x: 0, y: 2, z: -5 }),
       camera: () => S[0] === 0 || S[13] > 0 ? view(0, 6, -1, 34, .18, 0) : view(0, -.2, -2.4, 14, .7, .25)
@@ -1044,12 +1046,16 @@ export function createEventsA(ctx) {
           S[6] = lumps.findIndex(q => q.D > c + 4); if (S[6] < 0) S[6] = lumps.length;
           S[7] = CUP.GAPS.filter(q => q <= c + 2).length;
         }
-        if (S[2] >= END && !S[14]) S[14] = .01;
+        if (S[2] >= END && !S[14]) {
+          if (S[10] >= 2) S[14] = .01;                     // nobody is carried home: at least two hops are yours
+          else { S[2] = S[3] = S[4] = S[6] = S[7] = S[8] = S[9] = 0; }
+        }
       },
       react(P) {
         if (S[11] > P[11]) { ctx.floatText(0, 2.6, 0, 'SPLOSH! ROLL TOGETHER!', '#ffb870'); puff(0, 0, -2, ['#a8582a', '#e8a860', '#fff2d8'], 70, 8, 8, .26); }
         if (S[5] > P[5]) { ctx.shake(.55); thud(); tone(1400, 500, .2, 'triangle', .1); puff(S[12] * 4.6, .4, -1, [WHITE, '#ffd8e8', '#e8b84a'], 34, 7, 5, .22); if (S[4] < 3 && S[11] === P[11]) ctx.floatText(S[12] * 3, 2.4, 0, S[4] === 2 ? 'ONE MORE CHIP!' : 'OVER THE EDGE!', RED); }
         if (S[10] > P[10]) { whoosh(); chime(784, .1); ctx.floatText(0, 3, 0, 'WHEEE!', GOLD); puff(0, -.6, 3, [WHITE, '#ffd8e8'], 30, 6, 2, .18); }
+        if (P[2] - S[2] > END / 2 && S[1] === P[1]) ctx.callout('ROUND AGAIN! ROLL over 2 tea rivers');
         if (S[13] > P[13]) { beep(700 + (S[13] % 5) * 90); puff(0, .8, -2, [WHITE, '#fff2a8'], 10, 3, 3, .12); }
         if (Math.abs(C.bend(P[2] + 9)) < .012 && Math.abs(C.bend(S[2] + 9)) >= .012) { ctx.callout(C.bend(S[2] + 9) > 0 ? 'BEND! LEAN RIGHT' : 'BEND! LEAN LEFT'); beep(520); }
         const G = gapAt(), t = (G - S[2]) / speed();
@@ -1836,15 +1842,15 @@ export function createEventsA(ctx) {
       host(dt, hits) {
         const n = head(), [bx, bz] = SNAIL.BASE;
         for (const h of hits) {
-          if (Math.hypot(h.x - bx, h.z - bz) < 2.3) { S[4] = clamp(S[4] + (h.x < bx ? 1 : -1), -1, 1); S[11]++; S[5] = 0; }
-          else if (h.z < -1.2 && inReach()) S[9]++, S[10]++;
+          if (h.z < -1.2 && inReach()) S[9]++, S[10]++;          // at a hedge every swing up front chops, rod or no rod
+          else if (Math.hypot(h.x - bx, h.z - bz) < 2.3) { S[4] = clamp(S[4] + (h.x < bx ? 1 : -1), -1, 1); S[11]++; S[5] = 0; }
         }
         if (n > 1) { if (near(bx, bz, 2.4).length) S[5] = 0; else if ((S[5] += dt) > 3.5) S[4] = 0; }
         const q = things[S[8]], was = S[2];
         S[3] = clamp(S[3] + S[4] * 2.7 * dt, -SNAIL.HALF, SNAIL.HALF);
         let v = speed();
         const hp = toughness(), stuck = q?.type === 'bramble' && S[9] < hp && S[2] >= q.D - 3;
-        if (stuck) { v = 0; if ((S[12] += dt) > 5) { S[12] = 0; S[6]++; S[7]++; S[9] = hp; } }
+        if (stuck) v = 0;                                // it waits until somebody chops
         S[2] = Math.min(END, S[2] + v * dt);
         if (SNAIL.CP.some(c => c > 0 && was < c && S[2] >= c)) S[6] = 0;
         if (q) {

@@ -1001,6 +1001,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     let s = shotNow();
     const dur = shotTime(s);
     // a guest never runs ahead of the host: it holds on the end of the shot until the host moves on
+    if (r.hold && isHost(r)) r.hold = false;                                 // the host left: this device turns the pages now
     if (r.t >= dur) {
       if (r.hold) r.t = dur;
       else if (r.i + 1 < r.made.shots.length) { startShot(r.i + 1); s = shotNow(); }

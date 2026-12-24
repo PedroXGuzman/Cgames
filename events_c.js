@@ -1574,7 +1574,7 @@ export function createEventsC(ctx) {
       // what this goblin should do next, by how high it has got
       const goalNow = me => {
         const at = (x, y, z) => ({ x, y, z });
-        if (me.y > 21) return at(0, 22, -1.5);
+        if (me.y > 21 && S[10] >= pumps()) return at(0, 22, -1.5);
         const i = me.y > 10 ? 1 : 0;
         if (S[5 + i] < S[8] && me.y < gates[i].g.y + .6) return at(gates[i].wx, gates[i].wy, gates[i].wz);
         const need = pumps();
@@ -1592,7 +1592,7 @@ export function createEventsC(ctx) {
       M.hud = () => {
         if (S[3]) return 'Glug glug glug!';
         const me = M.me();
-        if (me.y > 21) return `Heave the plug ${S[7]}/${S[8] || 3}`;
+        if (me.y > 21 && S[10] >= pumps()) return `Heave the plug ${S[7]}/${S[8] || 3}`;
         const i = me.y > 10 ? 1 : 0;
         return S[5 + i] < (S[8] || 3) && me.y < GRATES[i].y + .6 ? `Whack the grate valve ${S[5 + i]}/${S[8] || 3}` : S[9 + i] < pumps() ? `Board the soap, whack its tap ${S[9 + i]}/${pumps()}` : 'Ride the soap up!';
       };
@@ -2037,7 +2037,7 @@ export function createEventsC(ctx) {
         const me = M.me(), at = (x, y, z) => ({ x, y, z });
         if (me.y > 5) return at(0, 6, -26.6);
         if (me.y > 2) return me.x > 5 ? (me.z > -16.5 && me.y < 3.5 ? at(10, 3, -16) : at(4.5, 6, -24)) : at(-3.5, 3, -13);
-        if (me.z > 6) return at(0, 0, 14.5);
+        if (me.z > 6) return me.z < 11.5 ? at(-4, 0, 1.5) : at(0, 0, 14.5);      // aboard the raft at its far end, the way is onward
         return me.z < -2 ? at(-10, 3, -12) : at(-7, 0, -2);
       };
       M.hud = () => S[3] ? 'Bless you!' : `Tickles ${S[4]}/${S[5] || 3}${hidden(ctx.time()) ? ' · wait for it' : ''}`;
