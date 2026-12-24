@@ -87,7 +87,8 @@ export function createArmory(G) {
     pep: n => pep.gain(n),
     coin: (x, z) => { me.coins++; G.floatText(x, G.heightAt(x, z) + 1.4, z, '+1 coin', '#ffc83d'); },
     decoy: (x, z, secs) => { if (inDungeon()) G.crawl().decoy(x, z, secs); },
-    place: (x, z) => { if (G.solid(G.toCell(x), G.toCell(z))) return; me.x = x; me.z = z; me.y = G.heightAt(x, z); },
+    // (a weapon that steps you somewhere never steps past a shut gate, however far the throw or wide of its doors)
+    place: (x, z) => { if (G.solid(G.toCell(x), G.toCell(z)) || (inDungeon() && G.crawl().barred(me.x, me.z, x, z, me.y, 4))) return; me.x = x; me.z = z; me.y = G.heightAt(x, z); },
     banner: (name, color) => G.banner(name.toUpperCase(), '', color),
     sky,
     tint: (color, alpha, secs) => { tintEl.style.background = color; tintFx = { t: 0, secs, alpha }; }

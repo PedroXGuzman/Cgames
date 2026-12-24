@@ -179,6 +179,8 @@ export function createMechanics({ THREE, kit, map, root, writer, own, puff, sing
     else { M.set(s.flag, true); e.until = t + (s.secs ?? 6); }
     sing(s.k === 'bell' ? 880 : 330, s.k === 'bell' ? 870 : 520, s.k === 'bell' ? .6 : .14, 'triangle', .12);
   }
+  // a flag with several switches stays up as long as the last one worked says: an untouched twin must not drop it
+  const lasts = flag => sw.reduce((t, e) => e.s.flag === flag ? Math.max(t, e.until) : t, 0);
   /** an attack at (x, y, z): which switches it reaches; the host also works them */
   M.hit = (x, y, z, r, host) => {
     const got = [];
@@ -207,12 +209,12 @@ export function createMechanics({ THREE, kit, map, root, writer, own, puff, sing
         if (on && !e.down) { if (mode === 'hold') { M.set(s.flag, true); sing(440, 660, .1, 'square', .08); } else press(e, t); }
         if (mode === 'hold') {
           if (on) e.until = t + (party.length < 2 ? 6 : 0);                // a lone goblin gets six seconds to run through
-          else if (t >= e.until && M.flag(s.flag) && !sw.some(o => o !== e && o.s.flag === s.flag && o.down)) M.set(s.flag, false);
+          else if (t >= lasts(s.flag) && M.flag(s.flag) && !sw.some(o => o !== e && o.s.flag === s.flag && o.down)) M.set(s.flag, false);
         }
         e.down = on;
       }
-      if (mode !== 'toggle' && mode !== 'once' && mode !== 'hold' && M.flag(s.flag) && t >= e.until) M.set(s.flag, false);
-      if (mode === 'hold' && s.k !== 'plate' && M.flag(s.flag) && t >= e.until) M.set(s.flag, false);
+      if (mode !== 'toggle' && mode !== 'once' && mode !== 'hold' && M.flag(s.flag) && t >= lasts(s.flag)) M.set(s.flag, false);
+      if (mode === 'hold' && s.k !== 'plate' && M.flag(s.flag) && t >= lasts(s.flag)) M.set(s.flag, false);
     }
     lights.forEach((l, i) => {                              // carried lamps go to whoever touches them first
       if (!l.carry || !host || holder[i] >= 0) return;

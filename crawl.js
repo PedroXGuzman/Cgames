@@ -12,7 +12,8 @@ import { createBaseB } from './base_b.js';
 import { createBaseC } from './base_c.js';
 import { createExitsA } from './exits_a.js';
 import { createExitsB } from './exits_b.js';
-import { createFightRooms, createFightTypes } from './fightrooms.js';
+import { createFightRooms, createFightTypes, PLAN as ROOM_PLAN } from './fightrooms.js';
+import { map3d, plan3d, gateOpen, spotNear } from './places3d.js';
 import { createEventHost, SET_PIECES } from './eventhost.js';
 import { createEventsA } from './events_a.js';
 import { createEventsB } from './events_b.js';
@@ -24,8 +25,11 @@ import { createSaga, setShipped, progress, allies, BOSS_GATES, MAP_IDS, PEOPLE }
 import { createStoryScenes } from './story_scenes.js';
 import { createPortals } from './portals.js';
 import { SAGA } from './loot.js';
+import { ROAD_OF, ROAD_TITAN, MAP_BOSS, ROOMS as ROAD_ROOMS, LIKE, stopOf } from './roads.js';
 import { STATUSES } from './statuses.js';
 
+// the road maps' own boss fights; a missing file only means those maps end at their way out
+const fightMods = await Promise.all(['a', 'b'].map(k => import(`./bosses_${k}.js`).catch(e => { console.warn('bosses', k, e); return null; })));
 // the colossal fights; a missing file only means the plain boss stands at that gate
 const TITAN_IDS = ['gloop', 'headwaiter', 'mordax', 'tallyho', 'baron', 'undertow', 'vell'];
 const titanMods = await Promise.all(TITAN_IDS.map(id => import(`./titan_${id}.js`).catch(e => { console.warn('titan', id, e); return null; })));
@@ -198,8 +202,9 @@ export function createCrawl(api) {
   // which monsters live on a floor, weighted: the place's own creatures, a few base mobs that fit, the old foes
   function cast(sk, floor, R) {
     const times = (list, n) => list.flatMap(k => Array(n).fill(k));
-    if (THEMED[sk]) {
-      const themed = THEMED[sk], base = shuffled(Object.keys(FITS).filter(k => FITS[k].includes(sk)), R).slice(0, 3), foes = SCENE[sk].foes.filter(k => TYPES[k]);
+    const key = LIKE[sk] ?? sk;                 // a road map borrows the creatures of a place like it
+    if (THEMED[key]) {
+      const themed = THEMED[key], base = shuffled(Object.keys(FITS).filter(k => FITS[k].includes(key)), R).slice(0, 3), foes = SCENE[key].foes.filter(k => TYPES[k]);
       return { themed, base, foes, list: [...times(themed, 3), ...times(base, 2), ...foes] };
     }
     const base = shuffled(Object.keys(FITS).filter(k => FITS[k].includes('dungeon')), R).slice(0, 5), foes = ROSTER[Math.min(ROSTER.length - 1, floor - 1)];
@@ -209,7 +214,7 @@ export function createCrawl(api) {
 
   /* ---------- run state ---------- */
   // beat: camp | arrive | calm | board | piece | payoff | boss | spoils | home | temple. Only the host moves it on.
-  const run = { beat: 'camp', beatT: 0, count: 0, finishing: null, from: null, den: null, rune: null, at: null, npc: null, bossDone: false, campOn: false, frame: 0, struckAt: -9, struck: 0, beats: new Map(), actor: null, allies: [], events: [], trash: [], layout: null, sk: 'camp', gen: 0, roster: [], themed: [], base: [], foes: [], tint: null, scene: null, ftime: 0, out: null, ride: null, stats: { might: 0, vit: 0, swift: 0, arc: 0 }, points: 0, host: true, age: 0, hits: [], hseq: 0, asks: [], done: new Map(), seen: new Set(), blasts: [], shotsSent: [], killed: [], eseq: 0, tag: 'x', seed: 1, picked: 0, on: false, floor: 1, lives: 3, level: 1, xp: 0, kills: 0, coins: 0, relics: [], mobs: [], tele: [], bolts: [], boss: null, exit: [0, 0], biome: null, cine: 0, choosing: false, time: 0, combo: 0, comboT: 0, seq: 0 };
+  const run = { deep: null, fy: 0, beat: 'camp', beatT: 0, count: 0, finishing: null, from: null, den: null, rune: null, at: null, npc: null, bossDone: false, campOn: false, frame: 0, struckAt: -9, struck: 0, beats: new Map(), actor: null, allies: [], events: [], trash: [], layout: null, sk: 'camp', gen: 0, roster: [], themed: [], base: [], foes: [], tint: null, scene: null, ftime: 0, out: null, ride: null, stats: { might: 0, vit: 0, swift: 0, arc: 0 }, points: 0, host: true, age: 0, hits: [], hseq: 0, asks: [], done: new Map(), seen: new Set(), blasts: [], shotsSent: [], killed: [], eseq: 0, tag: 'x', seed: 1, picked: 0, on: false, floor: 1, lives: 3, level: 1, xp: 0, kills: 0, coins: 0, relics: [], mobs: [], tele: [], bolts: [], boss: null, exit: [0, 0], biome: null, cine: 0, choosing: false, time: 0, combo: 0, comboT: 0, seq: 0 };
   const RELICS = [
     ['vamp', 'Vampire Spoon', 'Heal 4 HP for every monster you beat'], ['boom', 'Volatile Remains', 'Monsters explode and hurt their friends'],
     ['chain', 'Static Socks', 'Hits sometimes arc lightning to a second foe'], ['armor', 'Pot Lid Armor', 'Take 18% less damage'],
@@ -243,6 +248,7 @@ export function createCrawl(api) {
     const label = document.createElement('div'); label.textContent = type === 'brute' ? 'Champion' : type === 'nest' ? 'Nest' : type === 'cage' ? 'Cage' : elite ? 'Elite ' + (d.name ?? type) : ''; bar.append(label, track); bar.hidden = true; $('tags').append(bar);
     const hp = Math.round(d.hp * (elite ? TUNE.elite.hp : 1) * TUNE.mobHp(hard(), type === 'mole' ? 1 : party().length));
     const mob = { id, type, d, rig, x, y, z, face: 0, hp, max: hp, elite, small: !!small, scale, k: scale, color, data: {}, gait: 0, moving: 0, wind: 0, strike: 0, rest: rand(.5, 1.5), stun: 0, leap: 0, kx: 0, kz: 0, path: [], think: 0, born: 0, dead: 0, charging: 0, bar, fill, awake: false };
+    if (run.deep) { mob.radius = Math.min(.45, d.r * scale); const g = api.layers.footing(x, z, y); if (g !== null) { mob.y = g; mob.safe = [x, g, z]; } }
     mob.target = { mob, bot: true, peer: 'm' + mob.id, x, y, z, r: d.r * scale, visible: true, flashT: 0, hurtX: 0, hurtZ: 0, color: 0, state: { flags: 0 }, height: type === 'mole' ? 1.2 : 1.6 * scale };
     run.mobs.push(mob);
     return mob;
@@ -259,7 +265,9 @@ export function createCrawl(api) {
   const lootOpts = creature => ({ creature, scene: run.sk, held: heldKeys() });
   function weapon(source, creature) { const key = gear.loot.roll(source, run.floor, lootOpts(creature)); return key ? gear.idOf(key) ?? null : null; }   // null: none this time
   const crate = rank => gear.idOf(gear.loot.draw(rank, lootOpts()));       // bought or forged: rare or epic at most
-  const dropLoot = (x, z, list) => { api.drop(x, z, list.filter(v => v != null)); keepGot(); };
+  const dropLoot = (x, z, list, y) => { api.drop(x, z, list.filter(v => v != null), y); keepGot(); };
+  // on a 3D floor several levels share a spot: every height, sight and footing question is asked from one level
+  const level = y => { if (run.deep) { run.fy = y; api.layers.focus(y); } };
   function chestLoot(crew) {                                             // a second roll for a party; nothing means coins
     const found = [weapon('chest'), crew > 1 ? weapon('chest') : null].filter(v => v != null);
     return found.length ? found : [43, 43];
@@ -294,6 +302,7 @@ export function createCrawl(api) {
     need.forEach((q, k) => {
       const side = [0, 1.7, -1.7, 3.4][crew.indexOf(q) % 4];
       let x = x0 + dx * 2.5 - dz * side, z = z0 + dz * 2.5 + dx * side;
+      if (run.deep) { const at = run.deep.map.start, spot = spotNear(api.layers, at[0], at[1], at[2], 1.5, 3, Math.PI + (side ? Math.sign(side) * .8 : 0)); api.lay(spot[0], spot[2], gear.idOf(keys[k]), spot[1]); run.armed.add(q.peer); return; }
       if (api.solid(api.toCell(x), api.toCell(z))) { x = x0 + dx * 1.6; z = z0 + dz * 1.6; }
       api.lay(x, z, gear.idOf(keys[k])); run.laid.set(q.peer, run.gen);
     });
@@ -364,7 +373,8 @@ export function createCrawl(api) {
   const warningFx = (name, factory) => VIS.set(name, factory);
   function warn(o) {                       // a danger marked on the floor that goes off after o.time seconds
     if (run.weak < 1 && o.dmg) o = { ...o, dmg: softer(o.dmg) };
-    const g = new THREE.Group(), color = o.color ?? '#ff3b4f', y = api.heightAt(o.x, o.z) + .09, own = [];
+    if (run.deep && o.y === undefined) o = { ...o, y: api.heightAt(o.x, o.z) };
+    const g = new THREE.Group(), color = o.color ?? '#ff3b4f', y = (o.y ?? api.heightAt(o.x, o.z)) + .09, own = [];
     let fill = null;
     if (o.fx === 'safe') {                 // two safe circles: everything outside them gets it
       for (const [x, z] of [[o.x, o.z], [o.dir, o.len]]) {
@@ -396,13 +406,14 @@ export function createCrawl(api) {
     if (w.fx === 'wave') { const d = Math.hypot(me.x - w.x, me.z - w.z); return d < w.r + .3 && d > (w.width ?? 0); }
     return w.r ? inCircle(w) : inLane(w);
   }
+  const offLevel = y => run.deep && y !== undefined && Math.abs(me.y - y) > 2.4;
   function goOff(w) {                       // every device judges its own goblin
-    const gy = api.heightAt(w.x, w.z);
+    const gy = w.y ?? api.heightAt(w.x, w.z);
     if (w.fx === 'boom') { boom(w.x, gy, w.z); emit(w.x, gy + .5, w.z, [w.color ?? '#ff3b4f', '#fff'], { n: 30, speed: 8, up: 6, size: .28 }); }
     if (w.fx === 'ring') { ring(w.x, gy, w.z, w.color, w.r + 1, .4); shake(.35); }
     if (w.fx === 'wave') { ring(w.x, gy, w.z, w.color, w.r + .5, .35); }
     if (w.fx === 'leap') { boom(w.x, gy, w.z); ring(w.x, gy, w.z, w.color, 6, .5); emit(w.x, .4, w.z, [w.color, '#fff'], { n: 70, speed: 9, up: 5, size: .3 }); shake(.6); if (run.boss) run.boss.squash = .55; }
-    if (w.dmg > 0 && struck(w)) {
+    if (w.dmg > 0 && !offLevel(w.y) && struck(w)) {
       strikePlayer(w.dmg, ...away(w.x, w.z), w.knock);
       const after = run.boss?.key === 'finale' && me.dodgeT <= 0 && BOTTOMLESS[w.fx]; if (after) ST.apply(after, {});        // Old Bottomless's cooking sticks
     }
@@ -427,8 +438,9 @@ export function createCrawl(api) {
   // an instant hit around a point: circle, ring (inner > 0) or cone (arc > 0)
   function blast(o, remote) {
     const e = { inner: 0, arc: 0, dir: 0, knock: 8, ...o, id: o.id ?? nextEvent(), born: run.time };
+    if (run.deep && e.y === undefined) e.y = api.heightAt(e.x, e.z);
     if (!remote) { e.dmg = softer(e.dmg); run.blasts.push(e); }
-    if (run.seen.has(e.id)) return;
+    if (run.seen.has(e.id) || offLevel(e.y)) return;
     const d = Math.hypot(me.x - e.x, me.z - e.z);
     if (d >= e.r + .3 || d < e.inner) return;
     if (e.arc && Math.abs(Math.atan2(Math.sin(Math.atan2(me.x - e.x, me.z - e.z) - e.dir), Math.cos(Math.atan2(me.x - e.x, me.z - e.z) - e.dir))) > e.arc) return;
@@ -450,21 +462,21 @@ export function createCrawl(api) {
   }
   const MERCY = .28;                        // shorter than the quickest repeating attack (the frost breath, .3 s)
   const away = (x, z) => { const d = Math.hypot(me.x - x, me.z - z); return d > .01 ? [(me.x - x) / d, (me.z - z) / d] : [0, 1]; };      // dead centre: out toward the camera
-  function bolt(x, y, z, dir, speed, color, dmg, size = .26, life = 2.6, id = null, age = 0) {
+  function bolt(x, y, z, dir, speed, color, dmg, size = .26, life = 2.6, id = null, age = 0, vy = run.aim ?? 0) {
     if (!id) dmg = softer(dmg);
-    const e = { id: id ?? nextEvent(), x, y, z, dir, speed, color, dmg, size, life, born: run.time };
+    const e = { id: id ?? nextEvent(), x, y, z, dir, speed, color, dmg, size, life, born: run.time, vy };
     if (!id) run.shotsSent.push(e);
-    x += Math.sin(dir) * speed * age; z += Math.cos(dir) * speed * age; life -= age;
+    x += Math.sin(dir) * speed * age; z += Math.cos(dir) * speed * age; y += vy * age; life -= age;
     const mesh = blocks([[color, size, size, size * 1.6, 0, 0, 0, 1], ['#ffffff', size * .5, size * .5, size * 2, 0, 0, 0, 1]]);
     mesh.position.set(x, y, z); mesh.rotation.y = dir; scene.add(mesh);
-    run.bolts.push({ mesh, x, y, z, dx: Math.sin(dir), dz: Math.cos(dir), speed, color, dmg, size, life });
+    run.bolts.push({ mesh, x, y, z, dx: Math.sin(dir), dz: Math.cos(dir), speed, color, dmg, size, life, vy });
   }
   function stepBolts(dt) {
     for (let k = run.bolts.length - 1; k >= 0; k--) {
-      const b = run.bolts[k]; if (!b) continue; b.life -= dt; const was = api.heightAt(b.x, b.z); b.x += b.dx * b.speed * dt; b.z += b.dz * b.speed * dt; b.y += api.heightAt(b.x, b.z) - was;
+      const b = run.bolts[k]; if (!b) continue; b.life -= dt; const was = run.deep ? 0 : api.heightAt(b.x, b.z); b.x += b.dx * b.speed * dt; b.z += b.dz * b.speed * dt; b.y += run.deep ? b.vy * dt : api.heightAt(b.x, b.z) - was;
       b.mesh.position.set(b.x, b.y, b.z); b.mesh.rotation.z += dt * 9;
       if (Math.random() < dt * 30) emit(b.x, b.y, b.z, b.color, { n: 1, speed: .4, up: .3, g: 0, life: .3, size: b.size * .4 });
-      let gone = b.life <= 0 || api.solid(api.toCell(b.x), api.toCell(b.z));
+      let gone = b.life <= 0 || (run.deep ? api.layers.blocksShot(b.x, b.y, b.z) : api.solid(api.toCell(b.x), api.toCell(b.z)));      // land and walls stop a shot
       if (!gone && gear.parry(b.x, b.y, b.z)) gone = true;            // a shield, a wall or a raised weapon ate it
       if (!gone && Math.hypot(b.x - me.x, b.z - me.z) < .45 + b.size / 2 && Math.abs(b.y - me.y - .7) < 1.1 && me.dodgeT <= 0) { strikePlayer(b.dmg, b.dx, b.dz, 5); gone = true; }
       if (gone && run.bolts[k] === b) { emit(b.x, b.y, b.z, b.color, { n: 8, speed: 3 }); scene.remove(b.mesh); run.bolts.splice(k, 1); }
@@ -475,6 +487,11 @@ export function createCrawl(api) {
   function walk(m, tx, tz, speed, dt, fly) {
     const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
     if (d < .05) return false;
+    if (run.deep) {                                                 // slopes, steps, kerbs and lifts are layers.js's business
+      const moved = api.layers.walk(m, tx, tz, speed, dt); m.walked = true;
+      m.face = turnTo(m.face, Math.atan2(dx, dz), dt * 10);
+      return moved;
+    }
     const step = Math.min(d, speed * dt), nx = m.x + dx / d * step, nz = m.z + dz / d * step;
     const ok = (x, z) => !api.solid(api.toCell(x), api.toCell(z)) && (fly || api.hazardAt(x, z) !== 1);
     let moved = false;
@@ -482,6 +499,42 @@ export function createCrawl(api) {
     if (ok(m.x, nz + Math.sign(dz) * .3)) { m.z = nz; moved = true; }
     m.face = turnTo(m.face, Math.atan2(dx, dz), dt * 10);
     return moved;
+  }
+
+  // does a step from one spot to another go through a shut gate? (gate axes: z through it, x along its doors)
+  function barred(x0, z0, x1, z1, y, spare = 0) {     // spare: count the gate's line this far past its doors too
+    return !!run.deep?.signs.some(q => {
+      const d = q.d, s = Math.sin(d.yaw ?? 0), c = Math.cos(d.yaw ?? 0);
+      if (q.open || y < d.y - 1.5 || y > d.y + 3) return false;
+      const a = (x0 - d.x) * s + (z0 - d.z) * c, b = (x1 - d.x) * s + (z1 - d.z) * c;
+      if (a * b > 0 || a === b) return false;
+      const k = a / (a - b);
+      return Math.abs((x0 + (x1 - x0) * k - d.x) * c - (z0 + (z1 - z0) * k - d.z) * s) <= (d.w ?? 4) / 2 + .3 + spare;
+    });
+  }
+  // whatever moved it (a rush, a shove, a trick), a monster on a 3D floor ends each frame on ground that holds it
+  function ground3(m, dt) {
+    const L = api.layers;
+    if (!m.walked) L.ride(m, dt);
+    m.walked = false;
+    if (m.safe && barred(m.safe[0], m.safe[2], m.x, m.z, m.y)) { m.x = m.safe[0]; m.z = m.safe[2]; m.charging = m.leap = m.kx = m.kz = 0; }      // no leaping a shut gate
+    let y = L.footing(m.x, m.z, m.y);
+    if (y === null && m.safe && L.footing(m.safe[0], m.safe[2], m.safe[1]) !== null) { [m.x, y, m.z] = m.safe; m.charging = m.leap = 0; }
+    for (let r = .6; y === null && r < 6; r += .6) for (let k = 0; y === null && k < 8; k++) {
+      const x = m.x + Math.sin(k * .785) * r, z = m.z + Math.cos(k * .785) * r, g = L.footing(x, z, m.y);
+      if (g !== null) { m.x = x; m.z = z; y = g; }
+    }
+    if (y === null) return;
+    m.y = y; m.safe = [m.x, y, m.z];
+  }
+  const sees = (m, q) => run.deep ? api.layers.canSee(m, { x: q.x, y: q.y ?? m.y, z: q.z }) : api.inSight(m.x, m.z, q.x, q.z);
+  const waypoint = c => run.deep ? [c.x, c.z] : [api.toWorld(c[0]), api.toWorld(c[1])];
+  // one fresh route a frame on a 3D floor: the walking graph of a big map is not free
+  function wayTo(m, q) {
+    if (!run.deep) return api.route(m, q).slice(0, 8);
+    if (run.routed === run.frame) { m.think = 0; return m.path; }
+    run.routed = run.frame;
+    return api.layers.route(m, { x: q.x, y: q.y ?? m.y, z: q.z }, 8).slice(1);
   }
 
   /* ---------- nobody stands inside a goblin: they would hide it completely ---------- */
@@ -537,7 +590,8 @@ export function createCrawl(api) {
       if (q) { m.spin = (m.spin ?? Math.atan2(m.x - q.x, m.z - q.z)) + dt * 7; const x = q.x + Math.sin(m.spin) * 1.8, z = q.z + Math.cos(m.spin) * 1.8; if (!api.solid(api.toCell(x), api.toCell(z))) { m.x = x; m.z = z; } }
     }
     if (bit(m, 7)) m.charging = m.leap = 0;
-    const seen = prey.alive;
+    const seen = prey.alive && (!run.deep || Math.abs((prey.y ?? m.y) - m.y) < 4.5);      // another storey is out of mind
+    if (m.detour > 0) m.detour -= dt;
     if (m.tag === 'den' && run.den && denRests(m, d, dt, t)) return true;
     if (m.d.still) {                                                // nests and cages just sit there
       m.kx = m.kz = m.wind = 0; m.y = api.heightAt(m.x, m.z);
@@ -563,7 +617,7 @@ export function createCrawl(api) {
     let busy = false;
     if (kit_ && m.awake && !(run.ftime - m.seatedAt < .25)) {       // a rider or a ringleader is the room's to move
       if (afraid || turned) abil.interrupt(m);
-      else busy = abil.step(m, dt, { ...prey, alive: seen && (fly || d < 2.5 || api.inSight(m.x, m.z, prey.x, prey.z)) }) === 'busy';
+      else busy = abil.step(m, dt, { ...prey, alive: seen && (fly || d < 2.5 || sees(m, prey)) }) === 'busy';
     }
     const glued = busy && (m._ab?.riding || (abil.bits(m) & 16) || m.leap > 0);      // held fast to a goblin, or in the air
     const hook = hookOf(m);                                         // the creature's own trick, thought up by the host
@@ -619,8 +673,9 @@ export function createCrawl(api) {
           }
           else if (A.ranged) {
             const dir = Math.atan2(dx, dz), out = A.big ? 1.4 : .5;
+            if (run.deep) run.aim = clamp(((prey.y ?? m.y) - m.y) * (A.blink ? 6.5 : 9.5) / Math.max(1, d), -5, 5);      // up or down the slope
             for (const off of A.big ? [-.44, -.22, 0, .22, .44] : m.elite ? [-.22, 0, .22] : [0]) bolt(m.x + Math.sin(dir) * out, m.y + .9, m.z + Math.cos(dir) * out, dir + off, A.blink ? 6.5 : 9.5, A.ranged, A.dmg, A.big ? .42 : A.blink ? .36 : .18);
-            tone(700, 300, .15, 'triangle', .07);
+            run.aim = 0; tone(700, 300, .15, 'triangle', .07);
           } else {
             blast({ x: m.x, z: m.z, r: A.reach * m.k + .1, dir: Math.atan2(dx, dz), arc: 1.3, dmg: A.dmg, knock: m.elite ? 10 : 6 });
             fx.slash(m.x, m.y + .8, m.z, m.face, m.elite ? '#ffb02e' : '#ff8a96', A.reach * m.k + .25, { arc: 2.6, flip: m.id % 2 ? 1 : -1 });
@@ -630,7 +685,7 @@ export function createCrawl(api) {
         }
       } else {
         m.rest -= dt; m.think -= dt;
-        const clear = d < 11 && api.inSight(m.x, m.z, prey.x, prey.z), path = clear && (fly || !lavaBetween(m, prey));      // lava: seen across, not walked across
+        const clear = d < 11 && sees(m, prey), path = clear && !(m.detour > 0) && (fly || !lavaBetween(m, prey));      // lava: seen across, not walked across
         let W = D.alt && (D.alt.burrow || !m.plain && !(D.alt.charge && d < 4)) ? D.alt : D;        // no room to rush: slam instead
         if (W.charge && !D.alt && d <= 2) W = { ...D, charge: false, spin: false, leaper: false, burrow: false, ranged: null, blink: false, bomb: false, summons: false, slam: false, reach: 2 / m.k, wind: .55 };      // too close to rush: a short swipe
         const turns = run.mobs.filter(o => o !== m && !o.dead && (o.wind > 0 || o.charging > 0 || o.leap > 0)).length < TUNE.tokens(hard(), party().length);
@@ -644,10 +699,10 @@ export function createCrawl(api) {
         else if (keep) {
           m.face = turnTo(m.face, Math.atan2(dx, dz), dt * 8);
           if (d > keep + .5 || !clear) {
-            if (m.think <= 0) { m.think = .5 + Math.random() * .3; m.path = path ? [] : api.route(m, prey).slice(0, 8); }
+            if (m.think <= 0) { m.think = .5 + Math.random() * .3; m.path = path ? [] : wayTo(m, prey); }
             const c = m.path[0];
-            if (c) { const px = api.toWorld(c[0]), pz = api.toWorld(c[1]); moving = walk(m, px, pz, speed, dt, fly); if (Math.hypot(px - m.x, pz - m.z) < .4) m.path.shift(); }
-            else moving = walk(m, prey.x, prey.z, speed, dt, fly);
+            if (c) { const [px, pz] = waypoint(c); moving = walk(m, px, pz, speed, dt, fly); if (Math.hypot(px - m.x, pz - m.z) < .4) m.path.shift(); }
+            else { moving = walk(m, prey.x, prey.z, speed, dt, fly); if (run.deep && !moving) m.detour = 2.5; }
           } else if (d < keep - 1.2) moving = walk(m, m.x - dx, m.z - dz, speed * .7, dt, fly);
           else moving = walk(m, m.x - dz / (d || 1) * (m.id % 2 ? 1 : -1), m.z + dx / (d || 1) * (m.id % 2 ? 1 : -1), speed * .35, dt, false);
         }
@@ -671,15 +726,16 @@ export function createCrawl(api) {
             let gx = prey.x + Math.sin(a) * ring2, gz = prey.z + Math.cos(a) * ring2;
             if (api.solid(api.toCell(gx), api.toCell(gz)) || !fly && (api.hazardAt(gx, gz) === 1 || lavaBetween(m, { x: gx, z: gz }))) { gx = prey.x; gz = prey.z; }      // no standing room there
             moving = walk(m, gx, gz, speed * (wait ? .7 : 1.1), dt, fly); m.face = turnTo(m.face, Math.atan2(dx, dz), dt * 8);
+            if (run.deep && !moving && Math.hypot(gx - m.x, gz - m.z) > .5) m.detour = 2.5;      // a ledge between: go round
           } else if (D.weave && path && d > 2 && d < 8) {
             const zig = Math.sin(t * 5 + m.id) * .9; moving = walk(m, m.x + dx / d - dz / d * zig, m.z + dz / d + dx / d * zig, speed, dt, false);
           } else if (d > (D.charge ? 2 : D.reach * .75)) {
-            if (m.think <= 0) { m.think = .5 + Math.random() * .3; m.path = path ? [] : api.route(m, prey).slice(0, 8); }
+            if (m.think <= 0) { m.think = .5 + Math.random() * .3; m.path = path ? [] : wayTo(m, prey); }
             const c = m.path[0];
             if (c) {
-              const px = api.toWorld(c[0]), pz = api.toWorld(c[1]); moving = walk(m, px, pz, speed, dt, fly); if (Math.hypot(px - m.x, pz - m.z) < .4) m.path.shift();
-              if (!moving) walk(m, api.toWorld(api.toCell(m.x)), api.toWorld(api.toCell(m.z)), speed, dt, fly);      // snagged on a lava lip: square up first
-            } else moving = walk(m, prey.x, prey.z, speed, dt, fly);
+              const [px, pz] = waypoint(c); moving = walk(m, px, pz, speed, dt, fly); if (Math.hypot(px - m.x, pz - m.z) < .4 || run.deep && !moving) m.path.shift();
+              if (!moving && !run.deep) walk(m, api.toWorld(api.toCell(m.x)), api.toWorld(api.toCell(m.z)), speed, dt, fly);      // snagged on a lava lip: square up first
+            } else { moving = walk(m, prey.x, prey.z, speed, dt, fly); if (run.deep && !moving) m.detour = 2.5; }
           }
         } else { moving = walk(m, m.x - dz / (d || 1) * (m.id % 2 ? 1 : -1), m.z + dx / (d || 1) * (m.id % 2 ? 1 : -1), speed * .55, dt, false); m.face = turnTo(m.face, Math.atan2(dx, dz), dt * 12); }   // archers strafe
       }
@@ -689,7 +745,7 @@ export function createCrawl(api) {
     if (rushing) { const s = Math.sin(m.face), c = Math.cos(m.face), along = m.kx * s + m.kz * c; m.kx = s * along; m.kz = c * along; }
     else if (!glued) for (const o of run.mobs) if (o !== m && !o.dead) { const ex = m.x - o.x, ez = m.z - o.z, q = Math.hypot(ex, ez), min = m.target.r + o.target.r + .3; if (q > .001 && q < min) walk(m, m.x + ex, m.z + ez, (min - q) * 4, dt, false); }
     if (Math.hypot(m.kx, m.kz) > .05) { const nx = m.x + m.kx * dt, nz = m.z + m.kz * dt; if (!api.solid(api.toCell(nx), api.toCell(m.z))) m.x = nx; if (!api.solid(api.toCell(m.x), api.toCell(nz))) m.z = nz; const f = Math.exp(-9 * dt); m.kx *= f; m.kz *= f; }
-    m.y = api.heightAt(m.x, m.z);
+    if (run.deep) ground3(m, dt); else m.y = api.heightAt(m.x, m.z);
     m.moving += ((moving ? 1 : 0) - m.moving) * Math.min(1, dt * 10); m.gait += dt * speed * 1.6 * m.moving + (m.charging > 0 ? dt * 6 : 0);
     animateMob(m, dt, t);
     return true;
@@ -808,6 +864,9 @@ export function createCrawl(api) {
     run.killed.push({ id: m.id, by, born: run.time });
     killFx(m, by);
     if (quiet) return;
+    const back = run.fy; level(m.y); try { spoils(m, by); } finally { level(back); }
+  }
+  function spoils(m, by) {
     if (abil.kitOf(m)) abil.death(m, by);
     if (m.tag === 'decoy' || m.summoned) return;                  // called up by an ability: no hoard in them
     if (hookOf(m)?.death) { run.actor = m; attempt(m.type, () => hookOf(m).death(m, hookCtx)); run.actor = null; }
@@ -815,15 +874,15 @@ export function createCrawl(api) {
       const x = m.x + side * .7; if (api.solid(api.toCell(x), api.toCell(m.z))) continue;
       const o = spawnMob('slime', api.toCell(x), api.toCell(m.z), false); o.x = x; o.z = m.z; o.scale = .65; o.max = o.hp = Math.round(o.max * .45); o.awake = true; o.tag = m.tag; o.kx = side * 9; o.rest = .9; o.target.r = o.d.r * .65;
     }
-    if (m.type === 'brute') dropLoot(m.x, m.z, [weapon('champion', m.d.sig), 40, 44, 43, 43, 43, 43]);
+    if (m.type === 'brute') dropLoot(m.x, m.z, [weapon('champion', m.d.sig), 40, 44, 43, 43, 43, 43], m.y);
     const booms = api.boomsOf(by);
     if (booms) { ring(m.x, m.y, m.z, '#ff8c32', 2.6); emit(m.x, m.y + .5, m.z, ['#ff8c32', '#ffd23d'], { n: 24, speed: 7 }); for (const q of run.mobs) if (!q.dead && Math.hypot(q.x - m.x, q.z - m.z) < 2.6) applyHit(q.id, Math.round(14 * booms * (1 + hard() * .1)), 0, 0, 0, 0, by); }
     const drop = Math.random();
-    if (m.elite && !m.plainLoot) return dropLoot(m.x, m.z, [weapon('elite', m.type), 40, 43, 43]);
+    if (m.elite && !m.plainLoot) return dropLoot(m.x, m.z, [weapon('elite', m.type), 40, 43, 43], m.y);
     const found = m.type === 'brute' || m.kin || m.small ? null : weapon('trash', m.type);      // hatchlings carry nothing
-    if (found != null) api.drop(m.x, m.z, [found]);
-    else if (drop < TUNE.soupChance) api.drop(m.x, m.z, [40]);
-    else if (drop < .46) api.drop(m.x, m.z, [43]);
+    if (found != null) api.drop(m.x, m.z, [found], m.y);
+    else if (drop < TUNE.soupChance) api.drop(m.x, m.z, [40], m.y);
+    else if (drop < .46) api.drop(m.x, m.z, [43], m.y);
   }
   function killFx(m, by) {                  // what everyone sees, and shared experience
     m.dead = .001; m.bar.remove(); run.kills++;
@@ -1097,6 +1156,7 @@ export function createCrawl(api) {
     const n = b.net;
     if (!run.host && n) { b.hp = n.hp; b.max = n.max; b.invuln = n.invuln; if (Math.abs(b.intro - n.intro) > .6) b.intro = n.intro; }
     b.custom.update(b, dt, run.host);
+    if (run.host && b.custom.map && b.hp <= 0 && b.intro <= 0) return killBoss();
     const words = b.custom.hud?.(b); b.words = typeof words === 'string' ? words : '';
     if (bossWords.textContent !== b.words) bossWords.textContent = b.words;
     $('bossFill').style.width = Math.max(0, b.hp / b.max * 100) + '%';
@@ -1318,8 +1378,9 @@ export function createCrawl(api) {
   const EXITS = { ...attempt('exits', () => createExitsA(THREE, kit, exitKit), {}), ...attempt('exits', () => createExitsB(THREE, kit, exitKit), {}) };
   function buildExit() {
     const def = (run.layout && EXITS[run.sk]) || EXITS.default;
-    const x = api.toWorld(run.exit[0]), z = api.toWorld(run.exit[1]), y = api.heightAt(x, z), ex = def.build(x, y, z);
+    const at = run.deep?.map.exit, x = at ? at[0] : api.toWorld(run.exit[0]), z = at ? at[2] : api.toWorld(run.exit[1]), y = at ? at[1] : api.heightAt(x, z), ex = def.build(x, y, z);
     scene.add(ex.group);
+    if (at) { const own = api.layers.exit(); if (own) own.ex.group.visible = false; }      // one way out, not two on one spot
     run.out = { def, ex, x, y, z, open: false, t: 0, solid: [] };
     seeBehind(run.out);
   }
@@ -1337,7 +1398,8 @@ export function createCrawl(api) {
     const o = run.out;
     if (!o || o.open) return;
     o.open = true; o.ex.group.visible = true; attempt('exit', () => o.ex.open()); seeBehind(o);
-    if (run.layout) world.lightExit(true);
+    if (run.deep) api.layers.still(o.x, o.y, o.z, o.def.radius + 1);      // no zip or pad takes a goblin out of the door
+    if (run.layout && !run.deep) world.lightExit(true);
   }
   const WALK_IN = 1;                                                // everyone gathers on the spot, then the ride
   const rideTime = () => WALK_IN + (run.out?.def.seconds ?? 2.5);
@@ -1351,7 +1413,7 @@ export function createCrawl(api) {
     if (r) {
       r.t += dt; run.cine = Math.max(run.cine, .2);
       const k = ease(Math.min(1, r.t / WALK_IN));
-      me.x = r.x + (o.x - r.x) * k; me.z = r.z + (o.z - r.z) * k; me.y = api.heightAt(me.x, me.z); me.face = Math.PI; me.kx = me.kz = 0; me.shieldT = Math.max(me.shieldT, .5);
+      me.x = r.x + (o.x - r.x) * k; me.z = r.z + (o.z - r.z) * k; me.y = run.deep ? (r.y ??= me.y) + (o.y - r.y) * k : api.heightAt(me.x, me.z); me.face = Math.PI; me.kx = me.kz = 0; me.shieldT = Math.max(me.shieldT, .5);
       r.pose = r.t < WALK_IN ? null : o.ex.ride(clamp((r.t - WALK_IN) / o.def.seconds, 0, 1));
     }
     o.ex.update(dt);
@@ -1365,8 +1427,9 @@ export function createCrawl(api) {
   }
 
   /* ---------- the story: the save, the camp, floor scenes, set pieces and fight rooms ---------- */
-  const shipped = id => !!SCENE[id] && !!SET_PIECES[id];
-  setShipped(shipped, Object.fromEntries(Object.entries(SET_PIECES).map(([k, r]) => [k, r.title])));
+  // a floor is in the game with its set piece; a road map with its 3D map (no set piece: the climb is the thing)
+  const shipped = id => ROAD_OF[id] ? !!map3d(id) : !!SCENE[id] && !!SET_PIECES[id];
+  setShipped(shipped, Object.fromEntries([...Object.entries(SET_PIECES).map(([k, r]) => [k, r.title]), ...Object.keys(ROAD_OF).map(k => [k, stopOf(k)])]));
   const portals = createPortals(THREE, kit, { tone, renderer: api.renderer });
   const saga = createSaga({ THREE, kit, tone, say: (who, text, color) => api.say(who, text, color), portals });
   const stories = createStoryScenes({ THREE, kit, tone, stage: want => stageFor(want) });
@@ -1388,7 +1451,8 @@ export function createCrawl(api) {
     },
     mobs: tag => run.mobs.filter(m => !m.dead && (!tag || m.tag === tag)),
     warn: o => warn(o), blast: o => blast(o), bolt: (...a) => bolt(...a), strike: strikePlayer,
-    drop: (x, z, kinds) => api.drop(x, z, kinds), openWay: (k, instant) => openWay(k, instant),
+    drop: (x, z, kinds, y) => api.drop(x, z, kinds, y), openWay: (k, instant) => openWay(k, instant),
+    ground: (x, z, y) => api.layers.footing(x, z, y), won: (site, instant) => roomWon(site, instant),
     swings: () => api.swings(), push: api.push, pin: api.pin, place: api.place, hold: api.hold, hideMe: api.hideMe,
     has: () => false, allies: () => allies(saga.save),
     // a big fight's cooking sticks like any monster's would; in a set piece it stays a short stumble, so the ride is never taken over
@@ -1403,13 +1467,18 @@ export function createCrawl(api) {
   // the big fights: Old Bottomless, and the colossal ones at the act gates
   BOSSES.finale = createFinale(shared);
   TITAN_IDS.forEach((id, k) => { const def = titanMods[k] && attempt('titan ' + id, () => titanMods[k].createTitan(shared), null); if (def) BOSSES['tn_' + id] = def; });
-  const cueOf = key => key.startsWith('tn_') ? 'boss:titan:' + key.slice(3) : 'boss:' + key;
+  // the road maps' bosses (mb_<map>) and the titan at the end of each road (rd_<road>; its older small fight if the
+  // titan's file is missing)
+  const roadFights = Object.assign({}, ...fightMods.map((m, i) => m && attempt('bosses', () => (i ? m.createBossesB : m.createBossesA)(shared), {})));
+  for (const [map, id] of Object.entries(MAP_BOSS)) if (roadFights[id]) BOSSES['mb_' + map] = roadFights[id];
+  for (const [r, id] of Object.entries(ROAD_TITAN)) { const def = BOSSES['tn_' + id] ?? roadFights[id]; if (def) BOSSES['rd_' + r] = def; }
+  const cueOf = key => key.startsWith('tn_') ? 'boss:titan:' + key.slice(3) : key.startsWith('rd_') ? 'boss:titan:' + ROAD_TITAN[key.slice(3)] : key.startsWith('mb_') ? 'boss:' + MAP_BOSS[key.slice(3)] : 'boss:' + key;
   for (const [key, def] of Object.entries(BOSSES)) if (def.custom?.song) api.addSong?.(cueOf(key), def.custom.song);
-  const GATE_BOSS = { slimeking: 'tn_gloop', wyrm: 'wyrm', colossus: 'tn_headwaiter', titan: 'titan', voidking: 'tn_mordax', finale: 'finale' };
+  const GATE_BOSS = { slimeking: 'tn_gloop', wyrm: 'wyrm', colossus: 'tn_headwaiter', titan: 'titan', voidking: 'tn_mordax', finale: 'finale', road_sky: 'rd_sky', road_river: 'rd_river', road_shadow: 'rd_shadow', road_parlour: 'rd_parlour' };
   const PLAIN = { slimeking: 'slimeking', colossus: 'colossus', voidking: 'voidking', finale: 'finale' };
   // the last supper has two possible guests of honour: Old Bottomless, or the game mistress
   function bossKey(gate) {
-    const key = gate === 'finale' && BOSSES.tn_tallyho && seeded(run.seed + 77)() < .5 ? 'tn_tallyho' : GATE_BOSS[gate];
+    const key = gate === 'finale' && BOSSES.tn_tallyho && !allies(saga.save).reroll && seeded(run.seed + 77)() < .5 ? 'tn_tallyho' : GATE_BOSS[gate];      // not twice: her own road ends with her
     return BOSSES[key] ? key : PLAIN[gate];
   }
   // which fights get a story scene first (Gloop and Mordax say those lines themselves as they arrive)
@@ -1420,7 +1489,8 @@ export function createCrawl(api) {
   const at3 = (x, z) => ({ x, y: api.heightAt(x, z), z });
   const voters = () => api.mates().map(q => q.peer);
   const castStage = anchors => ({ scene, camera: api.camera, anchors, heightAt: api.heightAt, chairs: partyChairs(), party: api.sceneParty(), hide: [...api.sceneHide(), ...run.mobs.map(m => m.rig.root), ...(run.boss ? [run.boss.rig.root] : [])], host: () => run.host, voters });
-  const floorStage = () => castStage(run.at);
+  // on a 3D floor the walls a camera must not look through can be further off
+  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {}, { sub: stopOf(run.sk), again: saga.save.q[MAP_IDS.indexOf(run.sk)] > 0 });      // again: that chair is already at the table
   const campStage = () => ({ saga, scene: saga.camp.scene, camera: saga.camp.camera, host: () => run.host, voters });
   const arenaStage = () => castStage({ start: at3(me.x, me.z), door: at3(api.toWorld(run.exit[0]), api.toWorld(run.exit[1])) });
   // a guest is told which scene the host is in, and asks where to play it
@@ -1436,6 +1506,7 @@ export function createCrawl(api) {
     stories.finish?.(true);
     attempt('set piece', () => H.dispose());
     attempt('rooms', () => rooms.dispose());
+    dropDeep();
     dropBoss();
     if (run.out) { scene.remove(run.out.ex.group); attempt('exit', () => run.out.ex.dispose()); run.out = null; }
     run.ride = null; run.count = 0; run.den = null; run.at = null; run.cine = 0;
@@ -1476,9 +1547,10 @@ export function createCrawl(api) {
   }
 
   function loadFloor(id, cleared) {
+    if (api.layers && map3d(id)) try { return loadDeep(id, cleared, map3d(id)); } catch (e) { console.warn('3D floor', id, e); clearFloor(); }
     clearFloor(); clearScenery(); world.clear(); leaveCamp();
     N = 61; api.setSize(N);
-    const index = MAP_IDS.indexOf(id), biome = REALMS.find(r => r.key === id), place = SCENE[id];
+    const index = MAP_IDS.indexOf(id), biome = REALMS.find(r => r.key === (LIKE[id] ?? id)), place = SCENE[LIKE[id] ?? id];
     const layout = world.plan(biome, seeded(run.seed + index * 7919), N), crew = cast(id, hard(), seeded(run.seed * 13 + index * 101));
     Object.assign(run, { biome, open: true, temple: false, layout, exit: layout.exit, ftime: 0, scene: place, roster: crew.list, themed: crew.themed, base: crew.base, foes: crew.foes, tint: place?.tint ?? null, bossDone: false, lastPlace: id });
     run.seen.clear();
@@ -1503,6 +1575,142 @@ export function createCrawl(api) {
     if (!cleared) sideThings(id, layout);
     api.music('floor:' + id);
   }
+  /* ---------- a floor on a 3D map (places3d.js): the same story, on land you can climb ---------- */
+  // the grid floor that lies underneath, put away while layers.js has the map up
+  const underneath = biome => ({ custom: true, dress: null, theme: biome.theme, spawns: [[30, 30]], chests: Array(6).fill([30, 30]), build(m) { m.floor(29, 29, 31, 31); } });
+  const spotOf = ([x, y, z]) => ({ x, y, z });
+  function loadDeep(id, cleared, map) {
+    clearFloor(); clearScenery(); world.clear(); leaveCamp();
+    N = 61; api.setSize(N);
+    const L = api.layers, index = MAP_IDS.indexOf(id), biome = REALMS.find(r => r.key === (LIKE[id] ?? id)), place = SCENE[LIKE[id] ?? id], crew = cast(id, hard(), seeded(run.seed * 13 + index * 101));
+    const exit = [api.toCell(map.exit[0]), api.toCell(map.exit[2])];
+    Object.assign(run, { biome, open: true, temple: false, layout: null, exit, ftime: 0, scene: place, roster: crew.list, themed: crew.themed, base: crew.base, foes: crew.foes, tint: place?.tint ?? null, bossDone: false, lastPlace: id });
+    run.seen.clear(); run.decoy = null; lootFloor();
+    api.loadLevel(underneath(biome), N);
+    L.load(map, seeded(run.seed + index * 7919));
+    L.host(run.host);
+    const rooms3 = cleared ? [] : plan3d(map, ROAD_ROOMS[id] ?? ROOM_PLAN[id] ?? [{ area: 1 }]);
+    // on a road map the way out waits for every arena, so no climb ends by walking past them all
+    const D = run.deep = { map, id, rooms: rooms3, cleared: new Set(), signs: [], told: 0, gating: new Set(rooms3.filter(r => ROAD_OF[id] || (map.gates ?? []).some(g => g.needs?.includes(r.site))).map(r => r.site)) };
+    run.layout = { deep: true, map, rooms: rooms3, nooks: [] };
+    for (const r of rooms3) L.doze(r.site, true);
+    for (const g of map.gates ?? []) if (gateOpen(g, rooms3, D.cleared)) L.openGate(g.id, true); else D.signs.push(gateSign(g));
+
+    // one chest, in one of the map's own nooks: on the very first floor the one nearest the start
+    const R = seeded(run.seed + index * 131), far = p => Math.hypot(p[0] - map.start[0], p[1] - map.start[1], p[2] - map.start[2]);
+    const chests = map.chests ?? [], chest = cleared ? null : run.floor === 1 ? [...chests].sort((a, b) => far(a) - far(b))[0] : chests[R() * chests.length | 0];
+    api.setChests(chest ? 1 : 0, run.floor);
+    if (chest) api.chestsAt([chest]);
+
+    const npc = map.sites.npc;
+    let start = map.start, keeper = [npc.x, npc.y, npc.z];
+    if (cleared) {                                        // the payoff is played at the way out: nobody walks the map twice
+      const [x, y, z] = map.exit, back = Math.atan2(map.start[0] - x, map.start[2] - z);
+      start = spotNear(L, x, y, z, 3, 8, back);
+      keeper = spotNear(L, x, y, z, 2.5, 4, back + 1);
+    }
+    const mates = party().map(q => q.peer).sort(), k = Math.max(0, mates.indexOf(api.myPeer())), side = (k - (mates.length - 1) / 2) * .9;
+    const sx = L.footing(start[0] + side, start[2], start[1]) === null ? start[0] : start[0] + side;
+    run.start = cleared ? null : [api.toCell(map.start[0]), api.toCell(map.start[2])];
+    api.place(sx, start[1], start[2], Math.atan2(keeper[0] - sx, keeper[2] - start[2]));
+    level(start[1]);
+
+    rooms.start(id, run.layout, { seed: run.seed + index * 7919, roster: run.roster, cleared });
+    buildExit();
+    if (cleared) api.layers.still(map.exit[0], map.exit[1], map.exit[2], 10);      // the payoff: a short walk to the door, on foot
+    if (!D.gating.size) openExit();                       // otherwise it stands shut until the arenas that bar the way are won
+    else if (ROAD_OF[id]) run.out.ex.group.visible = true;      // a road's goal can be seen from the start, dark until then
+    run.at = { start: spotOf(start), npc: spotOf(keeper), door: spotOf(map.exit) };
+    L.route(run.at.start, run.at.npc, 2);                 // the walking graph is drawn now, not in the middle of the first fight
+    if (!cleared) sideNooks(map, chest, R);
+    api.music('floor:' + id);
+  }
+  // an arena is won: its area rests for good, the barriers that waited for it fall, and the way out lights up
+  function roomWon(site, instant) {
+    const D = run.deep; if (!D) return;
+    D.cleared.add(site);
+    api.layers.done(site, instant);
+    api.layers.doze(site, false);
+    for (const g of D.map.gates ?? []) if (gateOpen(g, D.rooms, D.cleared)) api.layers.openGate(g.id, instant);
+    if ([...D.gating].every(id => D.cleared.has(id)) && !run.out?.open) { openExit(); if (!instant) api.callout('THE WAY OUT IS OPEN'); }
+  }
+  // over every barrier that is shut: what it wants, a lamp for each arena it waits for
+  function gateSign(d) {
+    const root = new THREE.Group(), L = api.layers, asks = d.needs.filter(id => run.deep.rooms.some(r => r.site === id));
+    root.position.set(d.x, d.y, d.z); root.rotation.y = d.yaw ?? 0; scene.add(root);
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+    const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c), mat = kit.seeThrough(new THREE.MeshBasicMaterial({ map: tex, transparent: true }), 1.02, .5);
+    const plain = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false });
+    const write = (text, color) => {
+      if (!g) return;
+      g.fillStyle = '#140c1e'; g.fillRect(0, 0, c.width, c.height);
+      g.strokeStyle = color; g.lineWidth = 8; g.strokeRect(6, 6, c.width - 12, c.height - 12);
+      g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+      let size = 46; g.font = `900 ${size}px system-ui, sans-serif`;
+      while (size > 18 && g.measureText?.(text)?.width > c.width - 40) g.font = `900 ${size -= 2}px system-ui, sans-serif`;
+      g.fillText(text, c.width / 2, c.height / 2 + 2); tex.needsUpdate = true;
+    };
+    // hung across the doors themselves, where the high camera can read it from right up close
+    const w = Math.max(3.6, Math.min(6, (d.w ?? 4) + .2)), plane = new THREE.PlaneGeometry(w, w * 96 / 512), board = new THREE.Group(); root.add(board);
+    for (const turn of [0, Math.PI]) { const m = new THREE.Mesh(plane, mat); m.position.y = 1.4; m.rotation.y = turn; m.position.z = turn ? -.6 : .6; m.renderOrder = 6; board.add(m); }
+    const gem = new THREE.OctahedronGeometry(.3), lamps = [];
+    for (const side of [.52, -.52]) asks.forEach((id, i) => { const m = new THREE.Mesh(gem, new THREE.MeshBasicMaterial({ color: '#ff3b5c' })); m.position.set((i - (asks.length - 1) / 2) * .9, .55, side); root.add(m); lamps.push({ m, id }); });
+    write(asks.length > 1 && !d.any ? 'WIN BOTH ARENAS TO OPEN' : 'WIN THE ARENA TO OPEN', '#ffd23d');
+    return { d, root, board, lamps, write, tex, mat, plain, open: false, t: 0, dispose() { scene.remove(root); plane.dispose(); gem.dispose(); tex.dispose(); mat.dispose(); plain.dispose(); for (const l of lamps) l.m.material.dispose(); } };
+  }
+  function stepDeep(dt) {
+    const D = run.deep, L = api.layers;
+    // a monster's grab, throw or swallow moves you without asking the walls: none of it takes you past a shut gate
+    const was = D.was;
+    if (was && me.dead <= 0 && Math.hypot(me.x - was[0], me.z - was[1]) < 6 && barred(was[0], was[1], me.x, me.z, me.y)) { me.x = was[0]; me.z = was[1]; me.kx = me.kz = me.vx = me.vz = 0; }
+    D.was = [me.x, me.z];
+    for (const q of D.signs) {
+      for (const l of q.lamps) { l.m.rotation.y = run.time * 2; l.m.material.color.set(D.cleared.has(l.id) ? '#6aff8a' : '#ff3b5c'); }
+      if (!q.open && gateOpen(q.d, D.rooms, D.cleared)) { q.open = true; q.write('THE WAY IS OPEN', '#7dff9a'); for (const l of q.lamps) l.m.visible = false; }
+      // a gate seen nearly edge-on would show its board as a line: turn it to the camera, shrink it and hang it
+      // out on the side of the doors you are standing, where it stays on the screen
+      const yaw = q.d.yaw ?? 0, turn = (api.camYaw?.() ?? 0) - yaw, side = Math.abs(Math.sin(turn)) > .6;
+      const near = Math.sign((me.x - q.d.x) * Math.sin(yaw) + (me.z - q.d.z) * Math.cos(yaw)) || 1;
+      q.board.rotation.y = side ? turn : 0; q.board.scale.set(side ? .66 : 1, side ? .8 : 1, side ? .66 : 1);
+      q.board.position.z = side ? near * 2.2 : 0;
+      for (const m of q.board.children) m.material = side ? q.plain : q.mat;    // drawn over the doors, and never dissolved
+      if (q.open) q.t += dt;
+      q.board.position.y = (side ? 1.1 : 0) + (q.open ? Math.min(3.4, q.t * 3) : 0);
+      if (q.open && q.t > 4) q.root.visible = false;                              // the board lifts out of the way
+    }
+    for (const e of L.events()) {                          // what the map itself does: hammers, falling pieces, tides
+      if (e.type === 'warn') warn({ x: e.x, y: e.y, z: e.z, r: e.r, time: Math.max(.3, e.in), color: '#ffb02e', local: true });
+      else if (e.type === 'strike' && me.dead <= 0 && me.dodgeT <= 0 && Math.hypot(me.x - e.x, me.z - e.z) < e.r + .2 && Math.abs(me.y - e.y) < 2) strikePlayer(12, ...away(e.x, e.z), 10);
+      else if (e.type === 'tide' && D.told++ < 3) toast('The water is rising. Float up with it');
+    }
+  }
+  function dropDeep() {
+    if (!run.deep) return;
+    for (const q of run.deep.signs) q.dispose();
+    run.deep = null; run.layout = null;
+    api.layers.clear();
+  }
+  // the sleeping den and the rare temple rune, in nooks of the map that have room for them
+  function sideNooks(map, chest, R) {
+    const L = api.layers, far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const roomy = p => Array.from({ length: 8 }, (_, k) => L.footing(p[0] + Math.sin(k * .785) * 1.8, p[2] + Math.cos(k * .785) * 1.8, p[1])).filter(v => v !== null).length >= 6;
+    const nooks = [...(map.secrets ?? []), ...(map.chests ?? [])].filter(p => p !== chest && far(p, map.start) > 12 && far(p, map.exit) > 12 && roomy(p));
+    if (run.host) for (const p of map.secrets ?? []) api.drop(p[0], p[2], [43], p[1]);      // a coin where exploring pays
+    if (nooks[0] && run.deep.id !== 'birthday') {
+      const [x, y, z] = nooks[R() * nooks.length | 0];
+      run.den = { x, y, z, asleep: true, paid: false, had: 0, zzz: 0 };
+      if (run.host) spawnDen();
+      level(me.y);
+    }
+    const spare = nooks.find(p => !run.den || far(p, [run.den.x, run.den.y, run.den.z]) > 8);
+    if (spare && run.floor > 1 && (run.forceTemple || seeded(run.seed * 31 + run.gen)() < .015)) {
+      const [x, y, z] = spare, g = new THREE.Group(), b = kit.builder(1);
+      for (let q = 0; q < 12; q++) { const a = q / 12 * 6.283; b.box(Math.sin(a) * 1.3, .08, Math.cos(a) * 1.3, .5, .06, .2, '#3a8aff', 'plain', 0, a); }
+      b.box(0, .1, 0, .9, .06, .9, '#8ac8ff', 'plain', 0, .785); b.mesh(g, kit.MATS.glow); g.position.set(x, y, z); scene.add(g);
+      run.rune = { x, y, z, g };
+    }
+  }
+
   // off the road: a sleeping den, and very rarely a rune that leads to the Hollow Temple
   function sideThings(id, layout) {
     const spot = n => [api.toWorld(n.i), api.toWorld(n.j)];
@@ -1521,6 +1729,7 @@ export function createCrawl(api) {
     }
   }
   function spawnDen() {
+    level(run.den.y);
     const d = run.den, count = 2 + party().length, kinds = run.roster.filter(k => !TYPES[k].bomb && !TYPES[k].summons && !TYPES[k].still);
     for (let k = 0; k < count; k++) {
       const a = k / count * 6.283, i = api.toCell(d.x + Math.sin(a) * 2.2), j = api.toCell(d.z + Math.cos(a) * 2.2);
@@ -1548,7 +1757,7 @@ export function createCrawl(api) {
     const mine = run.mobs.filter(m => !m.dead && Math.hypot(m.x - d.x, m.z - d.z) < 11);
     if (run.host) {
       d.asleep = mine.every(m => m.tag !== 'den' || !m.awake);
-      if (d.had && !d.paid && !run.mobs.some(m => m.tag === 'den' && !m.dead)) { d.paid = true; dropLoot(d.x, d.z, [weapon('elite'), 40, 43, 43]); api.callout('DEN CLEARED'); }
+      if (d.had && !d.paid && !run.mobs.some(m => m.tag === 'den' && !m.dead)) { d.paid = true; dropLoot(d.x, d.z, [weapon('elite'), 40, 43, 43], d.y); api.callout('DEN CLEARED'); }
     }
     if (d.asleep && mine.length && (d.zzz -= dt) <= 0) { d.zzz = 1.2; const m = pick(mine); floatText(m.x, m.y + 1.8, m.z, 'z z z', '#bff2ff'); }
   }
@@ -1564,6 +1773,7 @@ export function createCrawl(api) {
     clearFloor(); clearScenery(); world.clear(); leaveCamp();
     N = 41; api.setSize(N);
     const def = BOSSES[key];
+    if (def.custom?.map) return loadBossMap(key, def);
     let layout, biome = BIOMES[0];
     if (def.custom) {
       const plate = def.custom.layout(N);
@@ -1575,6 +1785,27 @@ export function createCrawl(api) {
     Object.assign(run, { biome, open: false, temple: false, exit: layout.exit, ftime: 0, bossDone: false, roster: crew.list, themed: [], base: crew.base, foes: crew.foes, tint: null, scene: null });
     run.seen.clear(); run.start = null; lootFloor();
     api.loadLevel(floorDef(layout, biome), N); api.setChests(0, run.floor); api.place(layout.start, layout.exit); api.horizon(false);
+    api.music(cueOf(key));
+  }
+
+  // a road map's boss brings a layered arena of its own (bosses_a.js, bosses_b.js)
+  function loadBossMap(key, def) {
+    const L = api.layers, map = def.custom.map({}), biome = REALMS.find(r => r.key === LIKE[key.slice(3)]) ?? BIOMES[0], crew = cast('crypt', 4, seeded(run.seed + 3));
+    N = 61; api.setSize(N);
+    Object.assign(run, { biome, open: true, temple: false, layout: null, exit: [30, 30], ftime: 0, bossDone: false, roster: crew.list, themed: [], base: crew.base, foes: crew.foes, tint: null, scene: null });
+    run.seen.clear(); run.start = null; lootFloor();
+    api.loadLevel(underneath(biome), N);
+    L.load(map, seeded(run.seed + 9));
+    L.host(run.host);
+    run.deep = { map, id: key, rooms: [], cleared: new Set(), signs: [], told: 0, gating: new Set() };
+    run.layout = { deep: true, map, rooms: [], nooks: [] };
+    api.setChests(0, run.floor);
+    const mates = party().map(q => q.peer).sort(), k = Math.max(0, mates.indexOf(api.myPeer())), side = (k - (mates.length - 1) / 2) * 1.1;
+    const [x, y, z] = map.start, sx = L.footing(x + side, z, y) === null ? x : x + side;
+    api.place(sx, y, z, Math.PI);
+    level(y);
+    const own = L.exit(); if (own) own.ex.group.visible = false;
+    rooms.start(key, run.layout, { seed: run.seed, roster: run.roster, cleared: true });
     api.music(cueOf(key));
   }
 
@@ -1635,7 +1866,8 @@ export function createCrawl(api) {
     else if (beat === 'home') {
       if (run.layout && run.at) {
         addNpc(true);
-        if (run.host) dropLoot(run.at.npc.x, run.at.npc.z + 1.4, [...party().map(() => weapon('event')), 40, 43, 43, 43]);
+        const npc = run.at.npc, gift = run.deep ? spotNear(api.layers, npc.x, npc.y, npc.z, 1, 2, 0) : [npc.x, undefined, npc.z + 1.4];
+        if (run.host) dropLoot(gift[0], gift[2], [...party().map(() => weapon('event')), 40, 43, 43, 43], gift[1]);
         toast('Take your gift, then step into the door');
       }
     } else if (beat === 'spoils') { run.wait = 30; }
@@ -1665,8 +1897,10 @@ export function createCrawl(api) {
   }
   function enterGate(id) {
     if (id.startsWith('boss_')) return goTo('boss', 'boss:' + bossKey(id.slice(5)));
-    if (shipped(id)) goTo('arrive', id);
+    if (shipped(id) && !saga.roadFilm(id, () => goTo('arrive', id))) goTo('arrive', id);      // a new road has its own film first
   }
+  // the top of a road map: its own boss if it has one, else straight to the payoff
+  const roadEnd = id => BOSSES['mb_' + id] && api.layers ? goTo('boss', 'boss:mb_' + id) : goTo('payoff', id);
 
   // the camp: lessons for the newcomer, a hello for the guests, and the gates
   function stepCamp(dt) {
@@ -1694,20 +1928,23 @@ export function createCrawl(api) {
     if (b === 'arrive') { if (!stories.active) step('calm'); }
     else if (b === 'calm') {
       if (run.rune && run.beatT > 2 && party().some(q => q.alive && Math.hypot(q.x - run.rune.x, q.z - run.rune.z) < 1.5)) { run.from = run.sk; run.forceTemple = false; return goTo('temple', 'temple'); }
-      if (!run.count) { if (run.beatT > 1 && !rooms.busy() && inDoor()) { run.count = 3; tone(440, 880, .3, 'triangle', .1); } }
+      if (!run.count) { if (run.beatT > 1 && !rooms.busy() && run.out?.open && inDoor()) { run.count = 3; tone(440, 880, .3, 'triangle', .1); } }
       else if ((run.count -= dt) <= 0) { run.count = 0; run.beat = 'board'; run.beatT = 0; api.send?.(); }
-    } else if (b === 'board') { if (run.ride && run.ride.t >= rideTime() + .25) goTo('piece', run.sk); }
+    } else if (b === 'board') { if (run.ride && run.ride.t >= rideTime() + .25) ROAD_OF[run.sk] ? roadEnd(run.sk) : goTo('piece', run.sk); }
     else if (b === 'piece') { if (run.skipPiece || H.done()) goTo('payoff', run.sk); }
     else if (b === 'payoff') { if (!stories.active && run.beatT > .5) step('home'); }
     else if (b === 'home') {
-      if (run.layout) {
+      if (run.layout && run.out) {
         if (!run.count) { if (run.beatT > 4 && inDoor()) run.count = 3; }
         else if ((run.count -= dt) <= 0) return goTo('camp', 'camp');
         if (run.beatT > 60) goTo('camp', 'camp');
       } else if (run.beatT > 25) goTo('camp', 'camp');
     } else if (b === 'spoils') {
       const all = party();
-      if (run.beatT > 5 && (all.every(q => q.picked === run.gen) || run.beatT > run.wait)) step('home');
+      if (run.beatT > 5 && (all.every(q => q.picked === run.gen) || run.beatT > run.wait)) {
+        const k = bossOf(run.sk);
+        if (k?.startsWith('mb_')) goTo('payoff', k.slice(3)); else step('home');       // a map's boss leads back to its host
+      }
     } else if (b === 'temple') {
       if (run.shrine?.done) {
         if (!run.tleft) { run.tleft = 30; toast('The god will let you go soon'); }
@@ -1940,7 +2177,7 @@ export function createCrawl(api) {
   }
   function nearestPlayer(x, z) {
     let best = null, d = Infinity;
-    for (const q of party()) if (q.alive) { const on = statusOf(q.peer); let e = Math.hypot(q.x - x, q.z - z); if (on.some(s => s.key === 'swallow' || s.key === 'stone')) e += 1000; else if (on.some(s => s.key === 'mark')) e *= .45; if (e < d) { d = e; best = q; } }
+    for (const q of party()) if (q.alive) { const on = statusOf(q.peer); let e = Math.hypot(q.x - x, q.z - z, run.deep ? (q.y - run.fy) * 2 : 0); if (on.some(s => s.key === 'swallow' || s.key === 'stone')) e += 1000; else if (on.some(s => s.key === 'mark')) e *= .45; if (e < d) { d = e; best = q; } }
     return best ?? { x: me.x, z: me.z, alive: false };
   }
   // another run in the same room: a finished one, or one we have finished with
@@ -1970,10 +2207,10 @@ export function createCrawl(api) {
   const HEX = /^#[0-9a-f]{6}$/i;
   const F = { charge: 1, stun: 2, elite: 4, leap: 8, small: 16, job: 32, den: 64, decoy: 128 };
   const mobRow = m => [n36(m.id), n36(TYPE_KEYS.indexOf(m.type)), n36(m.x, 20), n36(m.z, 20), n36(m.face, 20), n36(Math.max(0, m.hp)), n36(m.max), n36(m.wind, 50), n36(m.strike, 10),
-    n36((m.charging > 0 ? F.charge : 0) | (m.stun > 0 ? F.stun : 0) | (m.elite ? F.elite : 0) | (m.leap > 0 ? F.leap : 0) | (m.small ? F.small : 0) | (m.tag ? F.job : 0) | (m.tag === 'den' ? F.den : 0) | (m.tag === 'decoy' ? F.decoy : 0)), n36(m.moving, 10), n36(m.sb ?? 0), n36(abil.bits(m))];
-  const warnRow = w => [w.id, n36(w.x, 10), n36(w.z, 10), n36(w.r, 10), n36(w.dir, 100), n36(w.len, 10), n36(w.width, 10), n36(w.time, 100), n36(w.t, 100), w.color ? w.color.slice(1) : '', w.fx ?? '', n36(w.dmg), n36(w.knock)];
-  const boltRow = e => [e.id, n36(e.x, 10), n36(e.y, 10), n36(e.z, 10), n36(e.dir, 100), n36(e.speed, 10), e.color.slice(1), n36(e.dmg), n36(e.size, 100), n36(run.time - e.born, 100)];
-  const blastRow = e => [e.id, n36(e.x, 10), n36(e.z, 10), n36(e.r, 10), n36(e.inner, 10), n36(e.dir, 100), n36(e.arc, 100), n36(e.dmg), n36(e.knock)];
+    n36((m.charging > 0 ? F.charge : 0) | (m.stun > 0 ? F.stun : 0) | (m.elite ? F.elite : 0) | (m.leap > 0 ? F.leap : 0) | (m.small ? F.small : 0) | (m.tag ? F.job : 0) | (m.tag === 'den' ? F.den : 0) | (m.tag === 'decoy' ? F.decoy : 0)), n36(m.moving, 10), n36(m.sb ?? 0), n36(abil.bits(m)), run.deep ? n36(m.y, 10) : ''];
+  const warnRow = w => [w.id, n36(w.x, 10), n36(w.z, 10), n36(w.r, 10), n36(w.dir, 100), n36(w.len, 10), n36(w.width, 10), n36(w.time, 100), n36(w.t, 100), w.color ? w.color.slice(1) : '', w.fx ?? '', n36(w.dmg), n36(w.knock), run.deep ? n36(w.y, 10) : ''];
+  const boltRow = e => [e.id, n36(e.x, 10), n36(e.y, 10), n36(e.z, 10), n36(e.dir, 100), n36(e.speed, 10), e.color.slice(1), n36(e.dmg), n36(e.size, 100), n36(run.time - e.born, 100), e.vy ? n36(e.vy, 10) : ''];
+  const blastRow = e => [e.id, n36(e.x, 10), n36(e.z, 10), n36(e.r, 10), n36(e.inner, 10), n36(e.dir, 100), n36(e.arc, 100), n36(e.dmg), n36(e.knock), run.deep ? n36(e.y, 10) : ''];
   function bossRow(b) {
     if (b.custom) return ['f', Math.max(0, Math.round(b.hp)), Math.round(b.max), r1(b.intro), r1(b.invuln), b.dead ? 1 : 0, b.custom.state(b)];
     return [BOSS_KEYS.indexOf(b.key), r1(b.x), r1(b.y), r1(b.z), r2(b.face), Math.max(0, Math.round(b.hp)), b.max, b.rage ? 1 : 0, b.def.moves.indexOf(b.move), r2(b.wind), r1(b.strike), r1(b.casting), r1(b.breathing), r1(b.charging), r1(b.air), r1(b.invuln), r2(b.squash), r1(b.moving), b.dead ? 1 : 0, b.fist ? [b.fist.side, r1(b.fist.x), r1(b.fist.y), r1(b.fist.z)] : 0];
@@ -2000,6 +2237,7 @@ export function createCrawl(api) {
     c.sg = saga.state();
     if (run.beat === 'camp') c.cg = saga.camp.ids?.() ?? [];
     if (run.layout) c.fr = rooms.state();
+    if (run.deep) c.ly = api.layers.state();
     if (run.den) c.dz = run.den.asleep ? 1 : 0;
     if (run.beat === 'piece' && H.active) c.ev = H.state();
     if (run.temple) { c.tt = r2(run.tt ?? 0); c.sa = r2(run.stageAt ?? 0); c.wv = run.stage ?? 1; c.pv = r1(run.prove ?? 0); c.from = run.from ?? ''; }
@@ -2051,25 +2289,29 @@ export function createCrawl(api) {
     if (run.den && num(c.dz)) run.den.asleep = !!c.dz;
     if (run.temple && typeof c.from === 'string') run.from = c.from;
     if (run.layout && Array.isArray(c.fr)) attempt('rooms sync', () => rooms.apply(c.fr));
+    if (run.deep && Array.isArray(c.ly)) attempt('floor sync', () => api.layers.apply(c.ly));
     if (run.beat === 'piece' && H.active && Array.isArray(c.ev)) attempt('set piece sync', () => H.apply(c.ev));
     if (run.beat === 'boss' && !run.boss && !run.bossDone && c.b && !stories.active) startBoss(bossOf(run.sk));
     const keep = new Set();
     if (Number.isInteger(c.lg)) gear.loot.setGot({ 4: c.lg & 3, 5: c.lg >> 2 & 3 });
-    for (const row of unpack(c.m, 13, 48)) {
-      const [id, type, x20, z20, f20, hp, max, w50, s10, flags, mv10, sb, ab] = row.map(v => parseInt(v, 36));
+    for (const row of unpack(c.m, 14, 48)) {
+      const [id, type, x20, z20, f20, hp, max, w50, s10, flags, mv10, sb, ab, y10] = row.map(v => parseInt(v, 36));
       if (![id, type, x20, z20, f20, hp, max, w50, s10, flags, mv10, sb, ab].every(Number.isFinite) || !TYPE_KEYS[type]) continue;
       keep.add(id);
       const x = x20 / 20, z = z20 / 20;
       let m = run.mobs.find(m => m.id === id);
+      const y = run.deep && Number.isFinite(y10) ? y10 / 10 : undefined;
       if (!m) {
+        level(y ?? me.y);
         m = spawnMob(TYPE_KEYS[type], api.toCell(x), api.toCell(z), !!(flags & F.elite), id, !!(flags & F.small));
-        run.seq = Math.max(run.seq, id); m.x = x; m.z = z;
+        run.seq = Math.max(run.seq, id); m.x = x; m.z = z; if (y !== undefined) m.y = y;
+        level(me.y);
       }
       if (flags & F.leap) { if (!(m.leap > 0) && !m.wasLeap) m.leap = .45; m.wasLeap = true; } else m.wasLeap = false;
       if (flags & F.charge) { if (!m.wasCharge) m.charging = .75; m.wasCharge = true; } else { m.wasCharge = false; m.charging = 0; }
       if (flags & F.decoy) m.tag = 'decoy'; else if (flags & F.job) m.tag ??= flags & F.den ? 'den' : m.d.still ? 'frp' : 'fr';
       m.bits = ab;
-      m.net = { x, z, face: f20 / 20, moving: mv10 / 10 }; m.hp = hp; m.max = max; m.wind = w50 / 50; m.strike = Math.max(m.strike, s10 / 10); m.stun = flags & F.stun ? .2 : 0; m.awake = true; m.sb = sb;
+      m.net = { x, y, z, face: f20 / 20, moving: mv10 / 10 }; m.hp = hp; m.max = max; m.wind = w50 / 50; m.strike = Math.max(m.strike, s10 / 10); m.stun = flags & F.stun ? .2 : 0; m.awake = true; m.sb = sb;
     }
     for (const r of rows(c.k, 2, 16)) { const m = run.mobs.find(m => m.id === r[0]); if (m && !m.dead) { m.hp = 0; killFx(m, String(r[1])); } }
     if (!c.mp) for (let i = run.mobs.length - 1; i >= 0; i--) if (!run.mobs[i].dead && !keep.has(run.mobs[i].id)) { removeMob(run.mobs[i]); run.mobs.splice(i, 1); }
@@ -2092,10 +2334,10 @@ export function createCrawl(api) {
     if (num(c.wv)) run.stage = c.wv;
     if (num(c.pv)) run.prove = c.pv;
     const listed = new Set();
-    for (const r of unpack(c.w, 13, 32)) {
-      const [id, x, z, rad, dir, len, width, time, t, color, fx, dmg, knock] = r;
+    for (const r of unpack(c.w, 14, 32)) {
+      const [id, x, z, rad, dir, len, width, time, t, color, fx, dmg, knock, y] = r;
       const v = (s, k = 1) => s === '' ? undefined : parseInt(s, 36) / k;
-      const o = { id, x: v(x, 10), z: v(z, 10), r: v(rad, 10) || undefined, dir: v(dir, 100), len: v(len, 10), width: v(width, 10), time: v(time, 100), t: v(t, 100), color: HEX.test('#' + color) ? '#' + color : undefined, fx: fx || undefined, dmg: v(dmg), knock: v(knock) };
+      const o = { id, x: v(x, 10), z: v(z, 10), r: v(rad, 10) || undefined, dir: v(dir, 100), len: v(len, 10), width: v(width, 10), time: v(time, 100), t: v(t, 100), color: HEX.test('#' + color) ? '#' + color : undefined, fx: fx || undefined, dmg: v(dmg), knock: v(knock), y: v(y, 10) };
       listed.add(id);
       if (!num(o.x) || !num(o.z) || !num(o.time) || !num(o.t) || run.seen.has('w' + id) || o.t >= o.time) continue;
       run.seen.add('w' + id);
@@ -2103,15 +2345,15 @@ export function createCrawl(api) {
     }
     // a marker the host has called off goes away here too (only when the list is complete)
     if (c.wn === listed.size) for (let k = run.tele.length - 1; k >= 0; k--) { const w = run.tele[k]; if (!w.local && !listed.has(w.id) && w.time - w.t > .3) { run.tele.splice(k, 1); dropWarning(w, false); } }
-    for (const r of unpack(c.bl, 9, 6)) {
-      const [x, z, rad, inner, dir, arc, dmg, knock] = r.slice(1).map(v => parseInt(v, 36));
-      if ([x, z, rad, inner, dir, arc, dmg, knock].every(Number.isFinite)) blast({ id: r[0], x: x / 10, z: z / 10, r: rad / 10, inner: inner / 10, dir: dir / 100, arc: arc / 100, dmg, knock }, true);
+    for (const r of unpack(c.bl, 10, 6)) {
+      const [x, z, rad, inner, dir, arc, dmg, knock, y] = r.slice(1).map(v => parseInt(v, 36));
+      if ([x, z, rad, inner, dir, arc, dmg, knock].every(Number.isFinite)) blast({ id: r[0], x: x / 10, z: z / 10, r: rad / 10, inner: inner / 10, dir: dir / 100, arc: arc / 100, dmg, knock, y: Number.isFinite(y) ? y / 10 : undefined }, true);
     }
-    for (const r of unpack(c.bo, 10, 28)) {
-      const [id, x, y, z, dir, speed, color, dmg, size, age] = r;
+    for (const r of unpack(c.bo, 11, 28)) {
+      const [id, x, y, z, dir, speed, color, dmg, size, age, vy] = r;
       const v = [x, y, z, dir, speed, dmg, size, age].map(s => parseInt(s, 36));
       if (!v.every(Number.isFinite) || !HEX.test('#' + color) || run.seen.has('b' + id)) continue;
-      run.seen.add('b' + id); bolt(v[0] / 10, v[1] / 10, v[2] / 10, v[3] / 100, v[4] / 10, '#' + color, v[5], v[6] / 100, 2.6, id, v[7] / 100);
+      run.seen.add('b' + id); bolt(v[0] / 10, v[1] / 10, v[2] / 10, v[3] / 100, v[4] / 10, '#' + color, v[5], v[6] / 100, 2.6, id, v[7] / 100, parseInt(vy || '0', 36) / 10);
     }
     abil.apply(c.ab);                                             // after the monsters, so every event finds its caster
   }
@@ -2120,6 +2362,7 @@ export function createCrawl(api) {
     if ((run.joinAt -= dt) > 1 || !num(host.x) || !num(host.z)) return;
     run.joinAt = 0;
     if (Math.hypot(host.x - me.x, host.z - me.z) < 9) return;
+    if (run.deep) { if (num(host.y)) api.place(host.x, host.y, host.z, me.face); return; }
     const i = api.toCell(host.x), j = api.toCell(host.z);
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0, 0]]) {
       if (api.solid(i + a, j + b) || api.hazardAt(api.toWorld(i + a), api.toWorld(j + b)) === 1) continue;
@@ -2132,7 +2375,8 @@ export function createCrawl(api) {
     const n = m.net;
     if (n) { const k = Math.hypot(n.x - m.x, n.z - m.z) > 3.5 ? 1 : Math.min(1, dt * 14); m.x += (n.x - m.x) * k; m.z += (n.z - m.z) * k; m.face = turnTo(m.face, n.face, k); m.moving += (n.moving - m.moving) * Math.min(1, dt * 10); }
     m.strike = Math.max(0, m.strike - dt * 4.5); m.leap = Math.max(0, m.leap - dt); if (m.charging > 0) m.charging = Math.max(.001, m.charging - dt);
-    m.y = api.heightAt(m.x, m.z); m.gait += dt * m.d.speed * 1.6 * m.moving + (m.charging > 0 ? dt * 6 : 0);
+    if (run.deep && n?.y !== undefined) m.y += (n.y - m.y) * Math.min(1, dt * 14); else m.y = api.heightAt(m.x, m.z);
+    m.gait += dt * m.d.speed * 1.6 * m.moving + (m.charging > 0 ? dt * 6 : 0);
     animateMob(m, dt, t);
     return true;
   }
@@ -2243,9 +2487,11 @@ export function createCrawl(api) {
       const m = run.mobs[k];
       if ((quiet || run.cine > 0 || (run.temple && run.gaze)) && !m.dead) { m.rig.pose(m, run.time); continue; }
       run.weak = run.host ? weakness(m) : 1;
+      level(m.y);
       if (!(run.host ? stepMob : mirrorMob)(m, dt, run.time)) { removeMob(m); run.mobs.splice(k, 1); }
       run.weak = 1;
     }
+    level(me.y);
     if (quiet) clearDangers();
     if (run.boss && run.host) run.weak = weakness(run.boss);
     stepBoss(dt, run.time); run.weak = 1; abil.update(dt); stepWarnings(dt); stepBolts(dt);
@@ -2253,9 +2499,12 @@ export function createCrawl(api) {
     stepAllies(dt); if (run.temple) stepTemple(dt);
     for (const e of run.events) e.anim(run.time, dt);
     if (run.layout) {
-      world.update(dt, me, (x, z) => api.solid(api.toCell(x), api.toCell(z)));
+      if (!run.deep) world.update(dt, me, (x, z) => api.solid(api.toCell(x), api.toCell(z)));
+      else { api.layers.host(run.host); level(rooms.level() ?? me.y); }
       attempt('rooms', () => rooms.update(dt));
+      level(me.y);
       stepDen(dt);
+      if (run.deep) stepDeep(dt);
     }
     if (run.npc) run.npc.pose(run.time);
     if (run.rune) { run.rune.g.rotation.y = run.time * .7; if (Math.random() < dt * 6) emit(run.rune.x + rand(-1, 1), run.rune.y + .2, run.rune.z + rand(-1, 1), ['#3a8aff', '#8ac8ff'], { n: 1, speed: .1, up: 1.4, g: -1, life: 1.2, size: .1 }); }
@@ -2286,6 +2535,7 @@ export function createCrawl(api) {
     const b = run.beat, out = run.out?.def;
     if (b === 'camp') { const gate = progress(saga.save).gate; if (run.lesson) return '';      // the lesson has its own big prompt
       return (gate ? `${BOSS_GATES[gate].name} is waiting` : run.host ? 'Walk into a gate' : 'The host picks a gate'); }
+    if (run.deep && b === 'calm') return run.count > 0 ? `${ROAD_OF[run.sk] ? 'Up and on' : 'Boarding'} in ${Math.ceil(run.count)}` : rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : run.out?.open ? `Find your way to ${out?.name ?? 'the way out'}` : 'Find the ringed arena and win to open the way');
     const next = rooms.rooms().find(r => !r.done), close = next && me.z < next.z + next.R + 12;      // a shut gate is only news once you are near it
     if (b === 'calm') return run.count > 0 ? `Boarding in ${Math.ceil(run.count)}` : (rooms.busy() || close) && rooms.hud() || (run.den && !run.den.asleep ? 'The den is awake!' : `Follow the road to ${out?.name ?? 'the way out'}`);
     if (b === 'board') return out?.name ?? '';
@@ -2317,7 +2567,8 @@ export function createCrawl(api) {
     }
     let goal = null;
     if (!run.ride && !frozen()) {
-      if (run.beat === 'calm' && run.layout) goal = rooms.target() ?? (rooms.busy() ? null : run.out);
+      if (run.beat === 'calm' && run.deep) goal = rooms.busy() ? rooms.target() : run.out?.open ? run.out : rooms.rooms().find(r => !r.done && run.deep.gating.has(r.site)) ?? run.out;
+      else if (run.beat === 'calm' && run.layout) goal = rooms.target() ?? (rooms.busy() ? null : run.out);
       else if (run.beat === 'home' && run.layout) goal = run.out;
       else if (run.beat === 'piece') goal = H.target();
     }
@@ -2387,5 +2638,5 @@ export function createCrawl(api) {
     saga.render(renderer);
     return true;
   }
-  return { abilities: abil, kits: KITS, typeKeys: TYPE_KEYS, mobById, foes, chestLoot, decoy, share, tilt: aspect => run.temple ? -.6 : run.open ? -.36 - .12 * wide(aspect) : 0, lift: aspect => run.temple && !run.boss ? 4.4 : run.open ? .7 + .25 * wide(aspect) : 0, pull: () => run.temple ? 1.6 : 1, forceTemple: () => run.forceTemple = true, interact, nearLabel, spend, stat, isOpen: () => run.open || run.temple, elsewhere, hostPeer: () => run.hostPeer, cameraShot, bossCam, ridePose, cue, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, goto, warn, frozen, render, goblinScene, stageCam, sceneCamera: camera => run.on && stories.camera(camera), sceneActive: () => stories.active, sway: () => run.layout && !frozen() ? rooms.sway() : 0, camp: () => run.on && run.beat === 'camp', saga, stories, host: H, rooms, types: TYPES, themed: THEMED, BOSSES: [...Object.keys(BOSSES), 'titan:tallyho'] };
+  return { abilities: abil, kits: KITS, typeKeys: TYPE_KEYS, mobById, foes, chestLoot, decoy, share, tilt: aspect => run.temple ? -.6 : run.open ? -.36 - .12 * wide(aspect) : 0, lift: aspect => run.temple && !run.boss ? 4.4 : run.open ? .7 + .25 * wide(aspect) : 0, pull: () => run.temple ? 1.6 : 1, forceTemple: () => run.forceTemple = true, interact, nearLabel, spend, stat, isOpen: () => run.open || run.temple, elsewhere, hostPeer: () => run.hostPeer, cameraShot, bossCam, ridePose, cue, lock, pack, run, start, stop, isHost: () => run.host, update, targets, hit: hitMob, onDeath, placeBars, tier, has, spawnMob, startBoss, goto, warn, frozen, sealed: () => run.on && !!run.deep?.signs.some(q => !q.open), barred, render, goblinScene, stageCam, sceneCamera: camera => run.on && stories.camera(camera), sceneActive: () => stories.active, sway: () => run.layout && !frozen() ? rooms.sway() : 0, camp: () => run.on && run.beat === 'camp', saga, stories, host: H, rooms, types: TYPES, themed: THEMED, BOSSES: [...Object.keys(BOSSES), 'titan:tallyho'] };
 }

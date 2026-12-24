@@ -1,6 +1,8 @@
 // Packet 8 of the map catalog (CONTRACT3_MAPS 12): hive, river_market, game_ladders, library, jelly, seed.
 // Each map is plain data plus art(a). Art never collides, and the painter drops any box that would sit in a way.
 // hive, game_ladders, library, jelly and seed stand on solid land (terrain.js); river_market stays a treetop.
+// Every gate stands in the only way between two parts of its map: no walk, drop, jump, ride or climb goes round it.
+// A new way up must start and end on the same side of each gate (zips and slides may only lead back down).
 import { surfacesAt } from './layers.js';
 
 const PI = Math.PI, TAU = PI * 2;
@@ -208,62 +210,74 @@ function painter(map, a) {
 const hive = (() => {
   const P = ways(plan());
   const wax = { kind: 'sticky', period: 18, on: 8 };                 // wax that softens to honey and sets again
+  const bee = (b, l) => {
+    b.box(0, -1.5, -.2, 2.4, .5, 2.4, '#4a2a18', 'fur'); for (const e of [-1, 1]) { b.box(e * 2.6, -.5, -.3, 2.6, .1, 1.6, '#e8f6ff'); b.box(e * .55, .0, 1.9, .14, 1, .14, '#3a2008'); } l.box(0, -1.85, -1.6, .3, .3, .5, '#fff2a0');
+  };
   const G = ground(P, { base: -8, y: 0, skin: 'floor', rock: 'comb' });
   // the walls of the hollow: ragged comb, low on the south side where the camera looks over it
-  G.lv(-45, -45, 45, -43.5, 30);
-  [[-41, -37, 9, 26], [-28, -43, 9, 34], [-12, -44, 8, 24], [20, -45, 9, 30], [39, -40, 9, 22], [-45, -20, 6, 24], [-45, 36, 7, 10], [45, 24, 7, 20], [-18, 45, 6, 5]]
+  G.up(-45, -45, 45, -43.5, 30);
+  [[-41, -37, 9, 26], [-28, -43, 9, 34], [-12, -44, 8, 24], [20, -45, 9, 30], [39, -40, 9, 22], [-45, -20, 6, 24], [-45, 36, 7, 10]]
     .forEach(([x, z, r, y]) => G.knob(x, z, r, y));
-  // wax terraces: nursery, wax works, pollen store, royal hall, honey balcony, crown vent
-  G.lv(-22.5, 0, -3, 22.5, 4);
+  // wax terraces: nursery (and its spur to the web), wax works, pollen store and piper shelf
+  G.lv(-22.5, 0, -3, 22.5, 4); G.up(-22.5, -16.5, -7.5, 0, 4);
   G.lv(9, 9, 28.5, 27, 12);
-  G.lv(-42, -15, -22.5, 3, 12);
-  G.lv(-37.5, -28.5, -24, -15, 12);                  // the shelf below the balcony, where the web climb starts
+  G.lv(-42, -15, -22.5, 3, 12); G.up(-45, -28.5, -19.5, -15, 12);
+  G.up(-45, -43.5, -24, -28.5, 12);                  // the old comb behind the piper shelf
+  // the royal hall, high in the middle, and the two ledges before its two doors
   G.lv(-4.5, -22.5, 16.5, -1.5, 20);
-  G.lv(21, -6, 27, 0, 16);                           // a wax ledge halfway up
-  G.lv(-24, -31.5, -12, -21, 28);
-  G.lv(21, -39, 31.5, -28.5, 24);
-  G.lv(-1.5, -42, 7.5, -37.5, 20);                   // the ledge behind the queen
+  G.lv(-15, -21, -7.5, -3, 20); G.up(-12, -28.5, -7.5, -21, 20);                    // west ledge: the web door
+  G.lv(19.5, -16.5, 30, -4.5, 20);                   // east ledge: the comb door
   G.lv(28.5, -18, 43.5, 4.5, 20);                    // the drone massif
-  // old comb heaps on the honey floor: the way across bends round them
-  G.knob(-7, 34, 4.5, 6); G.knob(8, 36, 4, 5); G.knob(-33, 20, 3, 4); G.knob(2, -6, 2.5, 3);
+  // THE TWO COMB WALLS: the hall is shut in on both sides, and only the two doors go through
+  G.up(-7.5, -28.5, -4.5, 1.5, 30);
+  G.up(16.5, -24, 19.5, 1.5, 30);
+  // above the hall
+  G.lv(-24, -33, -12, -21, 28);                      // the crown vent (top)
+  G.lv(21, -39, 31.5, -28.5, 24);                    // the honey balcony (the way home)
+  G.lv(-1.5, -42, 7.5, -37.5, 20);                   // the ledge behind the queen
+  G.knob(-8, 31.5, 3.6, 5);                          // a heap of old comb on the honey floor: the way bends round it
   // each storey has its own wax, so the eye can tell them apart
-  for (const [x0, z0, x1, z1, y, skin] of [[-22.5, 0, -3, 22.5, 4, 'nursery'], [9, 9, 28.5, 27, 12, 'works'], [-4.5, -22.5, 16.5, -1.5, 20, 'royal'], [-42, -15, -22.5, 3, 12, 'pollen'], [-24, -31.5, -12, -21, 28, 'glass'], [21, -39, 31.5, -28.5, 24, 'glass']]) G.paint(x0, z0, x1, z1, y, { skin });
+  for (const [x0, z0, x1, z1, y, skin] of [[-22.5, 0, -3, 22.5, 4, 'nursery'], [9, 9, 28.5, 27, 12, 'works'], [-4.5, -22.5, 16.5, -1.5, 20, 'royal'], [-42, -15, -22.5, 3, 12, 'pollen'], [-24, -33, -12, -21, 28, 'glass']]) G.paint(x0, z0, x1, z1, y, { skin });
   const ramp = { skin: 'ramp' };
   // broad wax ramps
   G.trail('S-A', [[-28, 0, 27], [-25, 4, 17], [-21, 4, 15]], 4.5, ramp);
   G.trail('S-Q', [[-37, 0, 30], [-40, 6, 17], [-38, 12, 4], [-34, 12, 1]], 4.5, ramp);
-  G.trail('Q-C', [[-22.5, 12, -7], [-17, 15, -4], [-11, 17.5, -9], [-3, 20, -7]], 4.5, ramp);
-  G.trail('C-T', [[-3, 20, -18], [-12, 23.5, -14], [-18, 26, -16], [-18, 28, -23]], 4.5, ramp);
-  G.trail('C-X', [[12, 20, -22], [13, 21, -29], [23, 24, -31]], 4.5, ramp);
-  G.trail('B-mid', [[22, 12, 10], [24, 16, 2]], 4.5, ramp);
-  G.trail('mid-C', [[24, 16, 0], [24, 20, -9]], 4.5, ramp);
-  G.lv(16.5, -13.5, 28.5, -9, 20);                   // the hall's porch: every way from the east meets here
-  G.trail('B-H', [[27, 12, 16], [38, 8, 14], [38, 4, 2]], 4.5, ramp);
+  G.trail('Q-F', [[-23, 12, -13], [-19, 16, -20.5], [-16, 16, -20.5], [-10.5, 20, -13.5]], 4.5, ramp);
+  G.trail('B-F', [[21.75, 12, 10.5], [21.75, 16, 2], [21.75, 20, -6]], 4.5, ramp);
+  G.trail('B-H', [[27, 12, 16], [39, 8, 14], [39, 4, 2]], 4.5, ramp);
+  // inside the hall's reach: up to the crown vent, out to the balcony, back behind the queen
+  G.trail('C-T', [[-1.5, 20, -21], [-3, 22.5, -28], [-9, 25.5, -30], [-14, 28, -28]], 4.5, ramp);
+  G.trail('C-X', [[12, 20, -21], [13, 21, -29], [23, 24, -31]], 4.5, ramp);
   G.trail('X-back', [[22, 24, -37], [13, 20, -41], [6, 20, -40]], 4.5, ramp);
+  // the two doors, cut as tunnels through the comb walls
+  G.cave('west-door', [[-9, 20, -9], [-3, 20, -9]], 6, 6.5);
+  G.cave('east-door', [[15, 20, -10.5], [21, 20, -10.5]], 6, 6.5);
   // the drone loft is a cell cut into the massif, open to the south and west
-  G.hole(27, -13.5, 40.5, 0, 4, 6);
-  G.cave('H-door', [[38, 4, 1], [37, 4, -5]], 5, 6);
-  // the cell tunnels: clean through the comb under the royal hall
-  G.cave('tunnel', [[-10, 0, -8], [2, 0, -12], [12, 0, -8], [20, 0, -15]], 6, 7);
-  G.cave('tunnel-n', [[4, 0, -12], [2, 0, -26]], 5, 6);
-  // honey on the floor glues you; comb overhangs roof the nursery
-  for (const [x, y, z, w, d] of [[-6, 4, 7, 4, 4], [-18.5, 4, 17.5, 3.4, 3.4], [23.5, 12, 23, 5, 4], [11.5, 12, 14, 3, 5], [-31, 0, 14, 6, 5], [2, 0, 34, 7, 4], [-12, 0, -24, 5, 4]]) P.deck(x, y + .02, z, w, d, { surf: 'sticky', hide: true });
-  G.roof(-22.5, 3, -12, 10.5, 14);
-  G.roof(-42, -15, -33, -6, 22);
+  G.hole(30, -13.5, 40.5, 0, 4, 6);
+  G.cave('H-door', [[39, 4, 0], [37, 4, -5]], 5, 6);
+  // the cell tunnels: clean through the comb under the royal hall, dead ends full of old cells
+  G.cave('tunnel', [[-10, 0, -6], [2, 0, -12], [12, 0, -8], [20, 0, -15]], 6, 7);
+  G.cave('tunnel-n', [[4, 0, -12], [2, 0, -27]], 5, 6);
+  // roofs overhead: the royal ceiling, the works' comb canopy, the nursery overhang, two dripping galleries
+  G.roof(-4.5, -22.5, 16.5, -4.5, 28, 2.5);
+  G.roof(9, 15, 28.5, 27, 19, 2);
+  G.roof(-22.5, 4.5, -12, 10.5, 12, 2);
+  G.roof(36, 18, 45, 33, 9, 2);
+  // honey on the floor glues you
+  for (const [x, y, z, w, d] of [[-6, 4, 7, 4, 4], [-18.5, 4, 17.5, 3.4, 3.4], [23.5, 12, 23, 5, 4], [11.5, 12, 14, 3, 5], [-31, 0, 14, 6, 5], [2, 0, 34, 7, 4], [-3, 0, -9, 5, 4]]) P.deck(x, y + .02, z, w, d, { surf: 'sticky', hide: true });
   P.deck(-30, 12, -6.5, 14, 11, { skin: 'pollen', hide: true });
   P.room(-30, 12, -6.5, 14, 11, { h: 5, floor: false, roof: 'flat', skin: 'pollen', doors: [
     { side: 's', at: -3, w: 4 }, { side: 'n', at: -1, w: 4 }, { side: 'e', at: 0, w: 3.6 }, { side: 'w', at: 0, w: 2.6, h: 3, when: { flag: 'wax' } }] });   // Q pollen store
   // the narrow one: a wax plank over the syrup drop
   P.st('A-B', [[-3.2, 4, 13], [9.2, 12, 20]], 3, { skin: 'comb' });
-  // ways up that are not ramps: rope ladder, web faces, a vine, a spring of pollen and the bee
+  // ways up that are not ramps: a rope ladder, the great web, the vine up the massif, a spring of pollen and two bees
   P.lad('A-Q', -22.5, 1.5, 4, 12, PI / 2, { style: 'rope' });
-  P.climb('Q-T', [-24, -28], [-24, -23], 12, 28, -PI / 2, 'web').shortcut = true;
-  P.climb('H-C', [28.5, -12.5], [28.5, -8], 4, 20, -PI / 2, 'vine');
+  P.climb('A-F', [-13, -3], [-8, -3], 4, 20, 0, 'web');
+  P.climb('H-C', [31.5, 4.5], [36, 4.5], 0, 20, 0, 'vine');
   P.pad('floor-B', [14, 0, 33], [14, 12, 24], { kind: 'mushroom' });
-  P.ride('B-X', [30, 12, 24], [[36, 17, 16], [40, 23, -8], [38, 24, -26], [33, 24, -34]], { look: 'creature', color: '#ffc61a', draw(b, l) {
-    b.box(0, -1.5, -.2, 2.4, .5, 2.4, '#4a2a18', 'fur'); for (const e of [-1, 1]) { b.box(e * 2.6, -.5, -.3, 2.6, .1, 1.6, '#e8f6ff'); b.box(e * .55, .0, 1.9, .14, 1, .14, '#3a2008'); } l.box(0, -1.85, -1.6, .3, .3, .5, '#fff2a0');
-  } });
-  P.zip('T-S', [-21, 28, -29], [-27, 0, 31], { shortcut: true });
+  P.ride('B-F2', [13.5, 12, 11], [[18, 24, 9], [26, 25, 0], [26, 20, -8]], { look: 'creature', color: '#ffc61a', draw: bee });
+  P.ride('C-T2', [1, 20, -3], [[-2, 32, 0], [-10, 35, -8], [-17, 34, -18], [-19, 28, -25]], { look: 'creature', color: '#ffc61a', draw: bee });
+  P.zip('T-S', [-21, 28, -21.8], [-27, 0, 31], { shortcut: true });
   // the drip nook over soft-hard wax stones
   [[-7.6, 4, 21.8], [-3.6, 4, 25], [.2, 4, 28]].forEach(([x, y, z], i) => P.disc(x, y, z, 1.35, { skin: 'soft', open: true, hold: 'none', surf: { ...wax, phase: i * 3 } }));
   P.disc(4.4, 4, 30.5, 2.6, { skin: 'nursery', open: true });
@@ -277,13 +291,15 @@ const hive = (() => {
   for (const x of [13.5, 20.5]) P.bump(x, 12, 26.3, .8, 6, .7);
   for (const [x, z] of [[-35.6, -2.6], [-24.4, -2.4], [-24.4, -10.6]]) P.bump(x, 12, z, 1.1, 1.3);
   for (const [x, z] of [[36.6, -10.5], [31.6, -3]]) P.bump(x, 4, z, 1.1, 1.3);
+  const pillars = [[-19, 36, 5, 1.5], [-14.5, 39, 3, 1.1], [20.5, 34, 6, 1.6], [24, 38, 4, 1.3], [33, 36, 7, 1.7], [-10, 26, 2, 1], [6, -4, 14, 1.5], [-16, 27.5, 8, 1.4]];
+  for (const [x, z, h, r] of pillars) P.bump(x, 0, z, r * 1.6, h);
   const sites = {
     a: site(-12, 4, 12, 18, 16), b: site(18, 12, 18, 18, 16), c: site(6, 20, -12, 18, 18), top: site(-18, 28, -26, 8, 8),
     lm: site(5, 20, -19.5, 3, 3), hide: site(34, 4, -6, 8, 8), npc: site(-26, 0, 28, 2, 2), s0: site(-3.2, 4, 13, 1, 1), s1: site(9.2, 12, 20, 1, 1)
   };
   const map = {
     id: 'hive', name: 'The Honey Throne', line: 'The nursery comb is bitten open. Climb through the hive.', cast: 'hive', arriveName: 'The dripping hex frame', homeHint: 'Step through the comb frame',
-    theme: { sky: ['#1c1240', '#c8688a'], fog: [52, 150], sun: '#ffe0a0', light: [1, .9, .7], air: ['#ffd23a', '#fff2b0', '#ff9a2a'], abyss: { type: 'water', colors: ['#5a1e30', '#9a4418', '#ffb83a'] } },
+    theme: { sky: ['#120608', '#4a1c14'], fog: [44, 130], sun: '#ffd488', light: [1, .88, .66], air: ['#ffd23a', '#fff2b0', '#ff9a2a'], abyss: { type: 'dark', colors: ['#120608', '#3a1408', '#ffb83a'] } },
     floorY: -18, feel: 'enclosed', land: G.land,
     palette: { top: '#e8a830', side: '#b8721a', under: '#6a3a10', trim: '#ffe49a', pattern: 'sand' },
     skins: {
@@ -302,14 +318,18 @@ const hive = (() => {
     },
     pieces: P.pieces, walks: P.walks,
     start: [-30, 0, 31], exit: [26, 24, -34],
-    checkpoints: [[-30, 0, 31], [-12, 4, 12], [18, 12, 18], [6, 20, -12], [-18, 28, -26], [26, 24, -34], [-30, 12, -6.5], [34, 4, -6], [24, 16, 0], [2, 0, -12]],
+    checkpoints: [[-30, 0, 31], [-12, 4, 12], [18, 12, 18], [6, 20, -12], [-18, 28, -26], [26, 24, -34], [-30, 12, -6.5], [34, 4, -6], [-10.5, 20, -9], [24, 20, -8], [2, 0, -12]],
     sites, graph: 'b+a > c > top',
     flags: ['wax'],
     switches: [{ flag: 'wax', k: 'plate', at: [-33.5, 12, -9.5], mode: 'hold' }],
-    gates: [{ id: 'g1', x: -4, y: 20, z: -7, w: 4.5, yaw: PI / 2, needs: ['a', 'b'] }, { id: 'g2', x: 17.2, y: 20, z: -10, w: 7.5, yaw: PI / 2, needs: ['a', 'b'] }],
-    zones: [{ x: 6, y: 20, z: -12, r: 7.5, yaw: 0, pitch: .3, dist: 9.6 }, { x: 18, y: 12, z: 18, r: 6, yaw: null, pitch: .62, dist: 8.4 }],
+    gates: [{ id: 'g1', x: -6, y: 20, z: -9, w: 6, yaw: PI / 2, needs: ['a', 'b'] }, { id: 'g2', x: 18, y: 20, z: -10.5, w: 6, yaw: PI / 2, needs: ['a', 'b'] }],
+    zones: [{ x: -10.5, y: 20, z: -9, w: 6, d: 10, h: 6, yaw: -PI / 2, pitch: .42, dist: 7 }, { x: 24, y: 20, z: -10.5, w: 8, d: 10, h: 6, yaw: PI / 2, pitch: .42, dist: 7 }],
+    volumes: [{ k: 'dark', x: 0, y: -8, z: 0, w: 90, h: 42, d: 90, ambient: .74 }],
+    lights: [{ at: [-28, 4, 29], r: 15 }, { at: [-12, 9, 12], r: 15 }, { at: [18, 17, 19], r: 15 }, { at: [6, 26, -12], r: 17 }, { at: [-6, 24, -9], r: 9 }, { at: [18, 24, -10], r: 9 },
+      { at: [-30, 16, -7], r: 11 }, { at: [2, 4, -12], r: 12 }, { at: [34, 8, -7], r: 9 }, { at: [-18, 33, -26], r: 11 }, { at: [26, 29, -34], r: 10 }, { at: [3, 24, -40], r: 9 }],
     secrets: [[1, 20, -40.5], [4.4, 4, 30.5], [-42, 12, -5]],
     chests: [[-1, 20, -39.5], [5.4, 4, 31.4], [-41.5, 12, -8], [32, 4, -8]],
+    nooks: [[-1, 20, -39.5], [5.4, 4, 31.4], [-41.5, 12, -8], [32, 4, -8], [2, 0, -26], [19, 0, -14]],
     props: ['sleeping drone guards', 'wax slab stacks', 'royal jelly pots', 'silk ropes', 'pollen puff'],
     mechanic: { id: 'sticky_honey', family: 'sticky' },
     find: { id: 'humming_cell', name: 'The Humming Cell', at: [36, 4, -4], r: 2.2, v: 'HOLD', p: { pads: [{ x: 35.6, y: 4, z: -4 }], latch: true, secs: 4 } }
@@ -380,11 +400,11 @@ const hive = (() => {
         cell(px, y, pz, r, h > .82 ? 1 : h > .66 ? 2 : 0, yaw);
       }
     };
-    face(-3.4, -1.3, 0, 18.4, 1.4, 19, 1.45);                          // the hall's south face
+    face(-3.4, -1.3, 0, 18.4, 1.4, 19, 1.7);                          // the hall's south face
     face(-22.3, 2.6, -PI / 2, 17, 13, 19.4, 1.1);
     face(-21.2, 22.7, 0, 18.6, 1, 3, .9);
-    face(8.8, 27.2, 0, 18.4, 1.2, 11, 1.3, (x, y) => Math.abs(x - 14) < 2.4);
-    face(-41, -43.2, 0, 82, 4, 28, 2.4, (x, y) => hash(x, y) > .7);
+    face(8.8, 27.2, 0, 18.4, 1.2, 11, 1.6, (x, y) => Math.abs(x - 14) < 2.4);
+    face(-41, -43.2, 0, 82, 4, 28, 3.6, (x, y) => hash(x, y) > .45);
     for (let i = 0; i < 9; i++) art.drip(-3 + i * 2.2, 19.6, -1.1, ['#ffb414']);
     for (const [x, z, y] of [[-10, -4.5, 6.4], [0, -9, 5.8], [8, -11, 6], [16, -10, 6.2]]) { K.glow(x, y, z, .5, .36, .5, '#ffd23a', PI / 4); K.box(x, y + .3, z, .2, .3, .2, '#8a4a18'); }
     // comb stalactites under the overhangs
@@ -464,14 +484,30 @@ const hive = (() => {
         (g, t) => { g.rotation.y = t * sp; g.position.y = cy + Math.sin(t * 2.3 + cx) * .6; });
     }
     // far combs out in the warm haze
-    for (let i = 0; i < 16; i++) {
-      const a = i / 16 * TAU + .2, r = 66 + hash(i) * 14, x = Math.sin(a) * r, z = Math.cos(a) * r, y = -4 + hash(i, 1) * 26;
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * TAU + .2, r = 66 + hash(i) * 14, x = Math.sin(a) * r, z = Math.cos(a) * r, y = -4 + hash(i, 1) * 26;
       if (z > 30 && Math.abs(x) < 44) continue;
       for (let c = 0; c < 6; c++) {
         const an = c * PI / 3, ox = c ? Math.sin(an) * 7.2 : 0, oy = c ? Math.cos(an) * 7.2 : 0;
-        for (let k = 0; k < 3; k++) art.far(x + Math.cos(a) * ox, y + oy, z - Math.sin(a) * ox, 7, 4, 2 - k * .1, hash(i, c) > .6 ? '#d88a5a' : '#a85a68', 'plain', 0, a, k * PI / 3);
+        for (let k = 0; k < 3; k++) art.far(x + Math.cos(a) * ox, y + oy, z - Math.sin(a) * ox, 7, 4, 2 - k * .1, hash(i, c) > .6 ? '#8a4a24' : '#4a2018', 'plain', 0, a, k * PI / 3);
       }
     }
+    // wax columns grown up from the honey floor, banded and dripping
+    K.on(() => { for (const [x, z, h, r] of pillars) { for (let y = 0, i = 0; y < h; y += 1.4, i++) { const q = r * (i % 2 ? .82 : .98) * (1 - y / h * .25), hh = Math.min(1.4, h - y); for (let k = 0; k < 3; k++) K.box(x, y + hh / 2 - k * .004, z, q * 1.7, hh, q, i % 2 ? AMBER : DEEP, k * PI / 3, 'sand'); } K.glow(x, h + .06, z, r * .8, .12, r * .8, '#ffd23a', PI / 4); K.glow(x + r * .8, h * .5, z + r * .3, .14, h * .45, .14, HONEY); } });
+    // honey lying in pools that shine in the dark
+    for (const [x, z, r] of [[-22, 39, 2.6], [-3, 40, 2], [20, 30, 2.2], [40, 40, 2.8], [28, 34, 1.4], [-18, 30, 1.6], [2, 24, 1.3], [10, -3, 1.6], [-14, -6, 1.4], [40, 26, 2.2], [-42, 40, 1.8], [2, -24, 1.6], [13, -9, 1.2]]) { K.hex(x, 0, z, r, '#c87808', .02); K.hex(x + r * .7, 0, z + r * .35, r * .55, '#c87808', .024, .4); K.lit(x - r * .25, 0, z - r * .2, r * .8, .2, '#ffe070', .4, .05); K.lit(x + r * .3, 0, z + r * .25, r * .35, .14, '#fff2a0', .4, .052); }
+    // what the dead ends hold: clutches of amber eggs glowing in the tunnels and behind the loft
+    for (const [x, y, z, n] of [[2, 0, -26.6, 9], [20.6, 0, -15.4, 6], [-10.6, 0, -5, 5], [39, 4, -12, 6], [-42.6, 12, -27, 7], [-41, 0, 40, 4]]) { for (let i = 0; i < n; i++) { const ex = x + Math.sin(i * 2.4) * (.3 + i * .13), ez = z + Math.cos(i * 2.4) * (.3 + i * .11), q = .22 + hash(i, x) * .22; art.box(ex, y + q * .6, ez, q * 1.5, q * 1.2, q * 1.5, '#d88a18', 'sand', 0, i, 0); art.glow(ex, y + q * 1.3, ez, q, q * .5, q, i % 2 ? '#ffd23a' : '#fff0a0', 0, i, 0); } art.sparkle(x, y + 1.2, z, 1, ['#ffe070', '#ffffff'], 1.4); }
+    // the old floor shows its cells
+    for (let i = 0; i < 40; i++) { const x = -40 + hash(i, 11) * 82, z = -2 + hash(i, 12) * 44; if (surfacesAt(map, x, z).some(q => q.y > .5)) continue; K.hex(x, 0, z, .7 + hash(i, 13) * .7, i % 3 ? '#a85a12' : '#7a3a0c', .006 + (i % 4) * .001); }
+    // comb on the two dividing walls, so each door stands in a face of cells
+    face(-7.62, 0, PI / 2, 27, 21.4, 29.6, 1.75, (x, y, z) => z > -13 && z < -5 && y < 27.5);
+    face(19.62, -28, -PI / 2, 29, 21.4, 29.6, 1.75, (x, y, z) => z > -14.5 && z < -6.5 && y < 27.5);
+    face(-4.38, -28, -PI / 2 + PI, 23, 21.4, 27, 1.6, (x, y, z) => z > -13 && z < -5);
+        face(-7.3, 1.65, 0, 3, 3, 29, 1.4); face(16.7, 1.65, 0, 3, 2, 29, 1.4);
+    face(31.6, 4.66, 0, 12, 1.4, 4, 1.2, x => x > 31 && x < 36.6); face(37.5, 4.66, 0, 6, 4, 19, 1.9);
+    // wax teeth hanging under every ceiling, a drop of light in some
+    for (const [x0, z0, x1, z1, y] of [[-4, -22, 16, -5, 28], [9.5, 15.5, 28, 26.5, 19], [-22, 5, -12.5, 10, 12]]) for (let i = 0; i < (x1 - x0) * (z1 - z0) / 14; i++) { const x = x0 + hash(i, x0, 2) * (x1 - x0), z = z0 + hash(i, z0, 3) * (z1 - z0), l = .35 + hash(i, y) * .8; art.box(x, y - l / 2, z, .4, l, .4, i % 2 ? AMBER : PALE, 'sand', 0, PI / 4, 0); if (i % 3 === 0) art.glow(x, y - l - .14, z, .2, .26, .2, '#ffc22a'); }
     art.sparkle(-12, 9, 12, 8, ['#fff2a0', '#ffd23a'], 4); art.sparkle(6, 24, -12, 8, ['#fff2a0'], 4); art.sparkle(18, 16, 18, 8, ['#ffd23a'], 3);
   };
   return map;
@@ -485,12 +521,17 @@ const river_market = (() => {
   P.deck(-22, 4, 16, 18, 14, { skin: 'noodle' });                     // A noodle deck
   P.deck(22, 12, 8, 16, 16, { skin: 'lantern' });                     // B lantern deck
   P.room(-18, 20, -17, 16, 16, { h: 5.2, roof: 'gable', skin: 'spice', doors: [
-    { side: 'e', at: -4, w: 7, h: 4 }, { side: 's', at: -6, w: 3.4 }, { side: 's', at: 2, w: 3.6 }] });   // C spice loft
+    { side: 'e', at: -2, w: 3.4, h: 4 }, { side: 'n', at: 4, w: 3.4 }] });   // C spice loft: in by the east door (the gate), on by the north one
   P.deck(10, 28, -28, 10, 10, { skin: 'drum' });                      // T drum tower stage
   P.room(0, -5, 4, 9, 9, { h: 4, roof: 'cave', skin: 'root', doors: [{ side: 's', at: 0, w: 3.4 }, { side: 'e', at: -2.5, w: 3.2 }] });   // H root pantry
   P.deck(0, 12, -6, 9, 9, { skin: 'trunk' });                         // D trunk landing
   P.deck(-16, 20, -1, 10, 10, { skin: 'nest' });                      // X crow nest
   P.deck(-16, 20, -7.5, 4, 3, { skin: 'trunk' });
+  P.deck(-21.5, 20, -1.5, 2, 3, { skin: 'trunk' });                    // a plank from the nest ledge to the crow nest
+  // THE TWO LANDINGS, each with one narrow way on: every other walk, basket and bridge stops here
+  P.deck(-7, 20, -19, 6, 6, { skin: 'trunk' });                        // before the spice loft
+  P.deck(-1, 28, -29, 4, 5, { skin: 'trunk' });                        // before the drum stage
+  P.path('neck', [[1, 28, -29], [5.2, 28, -29]], 3, { skin: 'drum', look: 'plank' });
   P.st('S-A', [[-5.8, 0, 35], [-16, 2, 32], [-22, 4, 23.2]], 3, { skin: 'trunk' });
   P.path('S-deck', [[5.8, 0, 33.6], [14, 0, 31]], 3, { skin: 'trunk', look: 'plank' });
   P.hx('S-B', 20, 30, 6, 3.2, 0, 12, -PI / 2, PI * 3, { skin: 'trunk', look: 'stairs' });
@@ -500,11 +541,9 @@ const river_market = (() => {
   P.br('mid-B', [2.35, 8, 16.5], [14.2, 12, 11], 2.6, { skin: 'rope', sag: .5, look: 'rope', sway: { amp: .18, period: 5, phase: 2 } });
   P.st('A-D', [[-13.2, 4, 11], [-5.5, 8, 7], [-3, 12, -1.7]], 3, { skin: 'trunk' });
   P.br('D-B', [4.3, 12, -6], [14.2, 12, 1], 3, { skin: 'rope', sag: .3, look: 'plank' });
-  P.st('D-C', [[-1, 12, -10.3], [-1, 16, -19], [-10.2, 20, -19]], 3, { skin: 'trunk' });
-  P.st('C-T', [[-10.2, 20, -23], [-4, 24, -30], [5.2, 28, -29]], 3, { skin: 'trunk' });
-  P.br('T-mid', [7, 28, -23.2], [-1, 24, -14.5], 2.6, { skin: 'rope', sag: .4, look: 'rope' });
-  P.disc(-2.2, 24, -13, 2.2, { skin: 'trunk' });
-  P.br('mid-X', [-3.6, 24, -11.6], [-11.2, 20, -4], 2.6, { skin: 'rope', sag: .4, look: 'rope' });
+  P.st('D-C', [[-1, 12, -10.3], [-.5, 12, -11.5], [9.2, 16, -12], [7.5, 16, -17], [-4, 20, -19]], 3, { skin: 'trunk' });
+  P.st('C-T', [[-14, 20, -24], [-14, 20, -27], [-10, 24, -36], [-2.8, 28, -29]], 3, { skin: 'trunk' });
+  P.path('X-F', [[-12, 20, -3], [-7, 20, -8], [-7, 20, -16.5]], 3, { skin: 'trunk', look: 'plank' });
   P.st('B-X', [[14.2, 12, 5], [7, 14.7, 11], [-1, 17.3, 3.5], [-11.2, 20, 0]], 3, { skin: 'trunk' });
   P.st('A-H', [[-13.2, 4, 19], [-3, 0, 20], [0, -5, 8.7]], 3, { skin: 'root' });
   // H up to the trunk landing: a little rider basket
@@ -515,10 +554,10 @@ const river_market = (() => {
   P.deck(-25, 20, -4.55, 6, 8.9, { skin: 'nest' });
   P.lift('A-C', -26.6, 4, 1.4, [0, 16, 0], { id: 'bkA1', mode: 'pair', pair: 'bkA2', speed: 4.5, skin: 'basket' });
   P.lift('A-C2', -23.4, 20, 1.4, [0, -16, 0], { id: 'bkA2', mode: 'pair', pair: 'bkA1', speed: 4.5, skin: 'basket' });
-  P.deck(22, 28, -10, 8, 14, { skin: 'drum' });
-  P.path('jetty-T', [[20, 28, -15], [19, 28, -27], [14.8, 28, -28]], 3, { skin: 'drum', look: 'plank' });
-  P.lift('B-T', 20.4, 12, -1.5, [0, 16, 0], { id: 'bkB1', mode: 'pair', pair: 'bkB2', speed: 4.5, skin: 'basket' });
-  P.lift('B-T2', 23.6, 28, -1.5, [0, -16, 0], { id: 'bkB2', mode: 'pair', pair: 'bkB1', speed: 4.5, skin: 'basket' });
+  P.deck(22, 20, -10, 8, 14, { skin: 'drum' });
+  P.path('jetty-C', [[20, 20, -15], [12, 20, -22], [1, 20, -23], [-5.5, 20, -20.5]], 3, { skin: 'drum', look: 'plank' });
+  P.lift('B-T', 20.4, 12, -1.5, [0, 8, 0], { id: 'bkB1', mode: 'pair', pair: 'bkB2', speed: 4.5, skin: 'basket' });
+  P.lift('B-T2', 23.6, 20, -1.5, [0, -8, 0], { id: 'bkB2', mode: 'pair', pair: 'bkB1', speed: 4.5, skin: 'basket' });
   P.zip('X-S', [-16, 20, 3], [-3, 0, 33.5], { shortcut: true });
   // a high larder only a friend can send you to, and two quiet ledges
   P.deck(32.5, 12, 13, 5, 3, { skin: 'trunk' });
@@ -555,9 +594,9 @@ const river_market = (() => {
     },
     pieces: P.pieces, walks: P.walks,
     start: [0, 0, 36], exit: [-18, 20, -1],
-    checkpoints: [[0, 0, 36], [-22, 4, 16], [22, 12, 8], [-18, 20, -17], [10, 28, -28], [-16, 20, -1], [0, 12, -6], [0, -5, 4], [0, 8, 17.5], [22, 28, -10]],
+    checkpoints: [[0, 0, 36], [-22, 4, 16], [22, 12, 8], [-18, 20, -17], [10, 28, -28], [-16, 20, -1], [0, 12, -6], [0, -5, 4], [0, 8, 17.5], [22, 20, -10], [-7, 20, -19], [-1, 28, -29]],
     sites, graph: 'a|b > c > top',
-    gates: [{ id: 'g1', x: -11.4, y: 20, z: -19, w: 3, yaw: PI / 2, needs: ['a', 'b'], any: true }, { id: 'g2', x: 4.4, y: 28, z: -29.1, w: 3, yaw: Math.atan2(9.2, 1), needs: ['c'] }],
+    gates: [{ id: 'g1', x: -10.2, y: 20, z: -19, w: 3.4, yaw: PI / 2, needs: ['a', 'b'], any: true }, { id: 'g2', x: 3, y: 28, z: -29, w: 3, yaw: PI / 2, needs: ['c'] }],
     zones: [{ x: 0, y: 8, z: 17.5, r: 4, yaw: 0, pitch: .56, dist: 8.6 }, { x: 10, y: 28, z: -28, r: 5, yaw: 0, pitch: .32, dist: 9.6 }, { x: 0, y: 0, z: 36, r: 5, yaw: 0, pitch: .5, dist: 8.6 }],
     secrets: [[16.4, 28, -37.6], [36.5, 21, 8.5], [-25, 20, -7]],
     chests: [[17.4, 28, -36], [36.5, 21, 7], [-2.8, -5, 1.4], [-20, 20, -3]],
@@ -595,7 +634,7 @@ const river_market = (() => {
     tree(-36.5, 4, 3.8, 33, 1, 33); tree(37.5, -5, 4, 36, 2, 35); tree(-1, -29, 2.6, 38, 3, 41);
     // branches that carry each floor, from the nearest trunk
     const under = (x, y, z, tx, tz) => { K.beam([tx, y - 9, tz], [x, y - 1.3, z], 1.5, BARK[1]); K.beam([x, y - 1.2, z - 3], [x, y - 1.2, z + 3], .8, BARK[0]); K.beam([x - 3, y - 1.25, z], [x + 3, y - 1.25, z], .8, BARK[0]); };
-    under(-22, 4, 16, -36.5, 4); under(22, 12, 8, 37.5, -5); under(-18, 20, -17, -36.5, 4); under(10, 28, -28, -1, -29); under(0, 12, -6, -1, -29); under(-16, 20, -1, -36.5, 4); under(22, 28, -10, 37.5, -5); under(36.5, 21, 8.5, 37.5, -5); under(16, 28, -36, -1, -29);
+    under(-22, 4, 16, -36.5, 4); under(22, 12, 8, 37.5, -5); under(-18, 20, -17, -36.5, 4); under(10, 28, -28, -1, -29); under(0, 12, -6, -1, -29); under(-16, 20, -1, -36.5, 4); under(22, 20, -10, 37.5, -5); under(-7, 20, -19, -1, -29); under(-1, 28, -29, -1, -29); under(36.5, 21, 8.5, 37.5, -5); under(16, 28, -36, -1, -29);
     for (const [x, z, top] of [[0, 36, -.7], [-4.5, 39, -.7], [4.5, 39, -.7], [-27, 20, 3.3], [-17, 20, 3.3], [17, 14, 11.3], [27, 14, 11.3], [0, 17.5, 7.3], [-2.2, -13, 23.3], [20, 29.5, -.5]]) K.stem(x, z, top, .6, BARK, -19, 'bark', .02);
     // THE LANDMARK: the braided drum tower hung with lanterns, and the great drum on top
     const dx = 10, dz = -40.5;
@@ -658,8 +697,8 @@ const river_market = (() => {
       (g, t) => { g.position.y = -16.6 + Math.sin(t * .9) * .2; g.rotation.z = Math.sin(t * .7) * .03; });
     for (let i = 0; i < 40; i++) { const x = (hash(i, 1) - .5) * 100, z = (hash(i, 2) - .5) * 100; art.glow(x, -17.9, z, .2 + hash(i) * .2, .06, 1.6, WARM[i % 5]); }
     // baskets' ropes and pulley wheels
-    for (const [x, z, top] of [[-28.3, 1.4, 27], [-21.7, 1.4, 27], [18.7, -1.5, 35], [25.3, -1.5, 35]]) { K.beam([x, -4, z], [x, top, z], .1, '#d8b878', 'cloth', 4); for (let i = 0; i < 8; i++) { const an = i / 8 * TAU; K.box(x, top + Math.cos(an) * .7, z + Math.sin(an) * .7, .2, .3, .56, '#c89a4a', 0, 'metal', an); } }
-    for (const [x0, x1, y, z] of [[-28.3, -21.7, 27.8, 1.4], [18.7, 25.3, 35.8, -1.5]]) K.beam([x0, y, z], [x1, y, z], .4, BARK[0], 'wood');
+    for (const [x, z, top] of [[-28.3, 1.4, 27], [-21.7, 1.4, 27], [18.7, -1.5, 27], [25.3, -1.5, 27]]) { K.beam([x, -4, z], [x, top, z], .1, '#d8b878', 'cloth', 4); for (let i = 0; i < 8; i++) { const an = i / 8 * TAU; K.box(x, top + Math.cos(an) * .7, z + Math.sin(an) * .7, .2, .3, .56, '#c89a4a', 0, 'metal', an); } }
+    for (const [x0, x1, y, z] of [[-28.3, -21.7, 27.8, 1.4], [18.7, 25.3, 27.8, -1.5]]) K.beam([x0, y, z], [x1, y, z], .4, BARK[0], 'wood');
     art.sparkle(-22, 8, 16, 9, ['#ffd27a'], 3); art.sparkle(22, 16, 8, 9, ['#8affd8'], 3); art.sparkle(0, 20, -8, 12, ['#ffe86a'], 4); art.sparkle(-2, -8, 24, 20, ['#ffd27a'], 4);
   };
   return map;
@@ -674,44 +713,47 @@ const game_ladders = (() => {
   const G = ground(P, { base: -8, y: 0, skin: 'felt', rock: 'boxside' });
   G.lv(-45, -45, 45, -43.5, 5); G.lv(-45, -43.5, -43.5, 45, 3); G.lv(43.5, -43.5, 45, 45, 3);   // the table's wooden lip
   G.lv(-37.5, -25.5, -22.5, -10.5, 10);              // pipers' rock
-  G.lv(-24, 10.5, -4.5, 25.5, 4);                    // lower squares
-  G.lv(10.5, 6, 30, 22.5, 10);                       // serpent ledge
-  G.lv(-18, -19.5, 1.5, -1.5, 18);                   // high squares
+  G.lv(-24, 10.5, -4.5, 25.5, 4); G.lv(-15, 4.5, -7.5, 10.5, 4);   // lower squares, and the foot of the first great ladder
+  G.up(-4.5, 10.5, 6, 18, 4);                         // the landing under the counting square
+  G.lv(10.5, 3, 30, 22.5, 10); G.lv(6, 4.5, 10.5, 18, 10); G.up(6, 18, 12, 28.5, 10);         // serpent ledge, and the foot of the second
+  G.lv(-7.5, 4.5, 6, 10.5, 18);                      // the counting square, high between them
+  G.lv(-4.5, -1.5, 1.5, 4.5, 18);                    // the narrow cut to the high squares
+  G.up(-7.5, -3, -4.5, 4.5, 27); G.up(1.5, -3, 4.5, 4.5, 27);      // two stacked boxes make its door frame
+  G.lv(-18, -19.5, 1.5, -1.5, 18); G.lv(-9, -24, -1.5, -19.5, 18); G.up(-19.5, -33, -9, -19.5, 18);  // high squares, and the foot of the last ladder
+  G.lv(-9, -33, -1.5, -24, 28);                      // the ninety-ninth square
+  G.lv(-1.5, -31.5, 4.5, -27, 28);                   // the last step
+  G.up(-1.5, -34.5, 4.5, -31.5, 36); G.up(-1.5, -27, 4.5, -22.5, 36);
   G.lv(4.5, -34.5, 15, -22.5, 28);                   // square one hundred
-  G.lv(-6, 16.5, 6, 27, 16);                         // counter jetty
+  G.lv(-6, 18, 6, 28.5, 16);                       // counter jetty
   G.lv(-28.5, 36, -22.5, 42, 12);                    // square seventy-seven
-  G.lv(1.5, -19.5, 9, -15, 18); G.lv(4.5, -22.5, 9, -19.5, 18);    // the ledge under the last climb
-  G.lv(-4.5, -1.5, 0, 3, 10);                        // the foot of the B-C ladder
-  G.lv(-22.5, -16.5, -18, -13.5, 10);                // the foot of the P-C ladder
-  G.up(16.5, -43.5, 30, -36, 14); G.up(-13.5, -30, -3, -22.5, 9); G.up(30, -30, 37.5, -21, 6);      // spare box lids piled behind
+  G.up(16.5, -43.5, 30, -36, 14); G.up(-37.5, -40.5, -28.5, -33, 9); G.up(30, -30, 37.5, -21, 6);   // spare box lids piled behind
   const q = skin => ({ skin });
   G.trail('S-A', [[-30, 0, 29], [-23, 4, 23]], 4.5, q('plank'));
   G.trail('S-P', [[-38, 0, 28], [-41, 5, 14], [-36, 10, -11]], 4.5, q('plank'));
-  G.trail('A-B', [[-5, 4, 20], [3, 7, 12], [11, 10, 14]], 4.5, q('stone'));
-  G.trail('B-X', [[14, 10, 21.5], [14, 13, 30], [5, 16, 25]], 4.5, q('stone'));
-  G.trail('X-T', [[3, 16, 17.5], [8, 19, 9], [17, 22, -2], [12, 25, -12], [11, 28, -23]], 4.5, q('stone'));
-  G.trail('P-T', [[-24, 10, -24], [-24, 14, -33], [-13, 20, -39], [0, 26, -36], [6, 28, -33]], 4.5, q('spiral'));
-  // THE SNAKES: land that carries you down and will not let you walk back up
-  for (const [name, skin, pts] of [['C-A', 'green', [[-17, 18, -4], [-28.5, 13, -2], [-28.5, 8, 9], [-20, 4, 13]]],
-    ['T-B', 'red', [[14, 28, -27], [24, 23, -30], [24, 18, -16], [22, 14, -4], [22, 10, 7]]], ['B-H', 'violet', [[28, 10, 11], [40, 5, 6], [37, 0, -4]]]]) {
+  G.trail('A-B', [[-5, 4, 20], [3, 7, 15.5], [11, 10, 15]], 4.5, q('stone'));
+  G.trail('B-X', [[14, 10, 22.2], [14, 13, 29], [11, 13, 32], [5, 16, 26.5]], 4.5, q('stone'));
+  G.trail('back', [[-15, 18, -18], [-22, 22, -27], [-16, 26, -35], [-7.5, 28, -31.5]], 4.5, q('spiral'));
+  // THE SNAKES: land that carries you down and will not let you walk back up. Each ends in a drop.
+  for (const [name, skin, pts] of [['C-A', 'green', [[-17, 18, -4], [-30, 13, -2], [-30.5, 8, 9], [-30.5, 5.5, 15]]],
+    ['T-B', 'red', [[14, 28, -27], [24, 23, -30], [24, 18, -16], [22, 14, -4], [22, 12.8, 1.5]]], ['B-H', 'violet', [[28, 10, 11], [40, 5, 6], [37, 0, -4]]]]) {
     G.trail(name, pts, 4.5, { skin, surf: 'slide' }); P.walks[name].kind = 'slide';
   }
-  G.cave('B-ledge', [[11, 10, 8], [4, 10, 4], [-2, 10, 1]], 6, 7.5, q('stone'));       // through the mountain's shoulder
-  G.cave('A-B', [[-5, 4, 20], [3, 7, 12], [11, 10, 14]], 6, 8, q('stone'));         // under the counter stair
+  G.lv(19.5, 3, 25.5, 6, 10);                        // (the red snake spits you out here)
   G.cave('H-A', [[27, 0, -10], [12, 0, -12], [2, 0, -4], [-6, 4, 11]], 5, 5.5, { skin: 'plank', rough: .15 });   // the felt passage to the dice cup
-  for (const [x0, z0, x1, z1, y, skin] of [[-24, 10.5, -4.5, 25.5, 4, 'low'], [10.5, 6, 30, 22.5, 10, 'serpent'], [-18, -19.5, 1.5, -1.5, 18, 'high'], [4.5, -34.5, 15, -22.5, 28, 'hundred'], [-37.5, -25.5, -22.5, -10.5, 10, 'piper'], [-6, 16.5, 6, 27, 16, 'jetty'], [-28.5, 36, -22.5, 42, 12, 'hundred']]) G.paint(x0, z0, x1, z1, y, { skin });
-  // ladders, the die bounce, and the last climb to the hundred
-  P.lad('P-C', -18, -15, 10, 18, -PI / 2);
-  P.lad('B-C', -2, -1.5, 10, 18, 0);
-  P.climb('C-T', [5.2, -22.5], [8.3, -22.5], 18, 28, 0, 'bone');
-  P.pad('die', [-25, 10, -12.5], [-15.5, 18, -11], { kind: 'spring' });
-  P.br('helix-T', [-1, 18, -2.2], [-2, 16, 17.2], 2.8, { skin: 'plank', sag: .45, look: 'rope', sway: { amp: .15, period: 5 } });
+  for (const [x0, z0, x1, z1, y, skin] of [[-24, 10.5, -4.5, 25.5, 4, 'low'], [10.5, 3, 30, 22.5, 10, 'serpent'], [-18, -19.5, 1.5, -1.5, 18, 'high'], [4.5, -34.5, 15, -22.5, 28, 'hundred'], [-37.5, -25.5, -22.5, -10.5, 10, 'piper'], [-6, 18, 6, 28.5, 16, 'jetty'], [-7.5, 4.5, 6, 10.5, 18, 'jetty']]) G.paint(x0, z0, x1, z1, y, { skin });
+  // THE GREAT LADDERS: broad enough for the whole party abreast, up the sides of the box stacks
+  P.climb('L-A', [-7.5, 5.5], [-7.5, 9.5], 4, 18, -PI / 2, 'rock');
+  P.climb('L-B', [6, 6], [6, 10], 10, 18, PI / 2, 'rock');
+  P.climb('C-T', [-7.5, -24], [-3, -24], 18, 28, 0, 'bone');
+  P.pad('die', [-22, 0, 4], [-4.5, 18, 7.5], { kind: 'spring' });
   // the square nobody landed on: its one slide runs uphill while a friend stands on the plate
   P.slide('Q-A', [[-22.6, 12, 38.6], [-8, 4, 24.8]], 3, { skin: 'gold', flip: 'backslide' });
   P.zip('X-S', [-4.4, 16, 25.6], [-30.6, 0, 34.6], { shortcut: true });
+  // THE SPINNER: a board game's arrow wheel, big enough to ride
+  P.disc(-12, .4, 35, 4.2, { skin: 'spinner', spin: { period: 14 } });
 
   // solid game pieces standing about
-  const counters = [[-38, 0, 35.6, 0], [-21.6, 4, 23.6, 1], [-21.4, 4, 12.4, 2], [27.6, 10, 20.4, 3], [-15.4, 18, -16.4, 0], [-35.8, 10, -13, 1], [3.6, 16, 25.6, 2]];
+  const counters = [[-38, 0, 35.6, 0], [-21.6, 4, 23.6, 1], [-21.4, 4, 12.4, 2], [27.6, 10, 20.4, 3], [-15.4, 18, -16.4, 0], [-35.8, 10, -13, 1], [3.6, 16, 25.6, 2], [-3.3, 18, -2.8, 0]];
   for (const [x, y, z] of counters) P.bump(x, y, z, 1.6, 1);
   P.bump(-34, 10, -22, 4, 4);                                          // the shed-sized die
   P.bump(-28.2, 10, -23, 1.6, 3);                                      // sand timer
@@ -737,6 +779,7 @@ const game_ladders = (() => {
       high: { top: '#f8ddc8', side: '#c8503a', under: '#6c2418', trim: '#ffd23a', pattern: 'wood' },
       hundred: { top: '#ffd85a', side: '#c88a18', under: '#70480a', trim: '#fffadc', pattern: 'plain' },
       piper: { top: '#c8c0d8', side: '#6a5a8a', under: '#3a2e54', trim: '#f0e8ff', pattern: 'stone' },
+      spinner: { top: '#f4e8c8', side: '#a81c28', under: '#500c14', trim: '#ffd23a', pattern: 'wood' },
       jetty: { top: '#e8d0a0', side: '#8a5a2a', under: '#4a2e14', trim: '#ff8a5a', pattern: 'wood' },
       cup: { top: '#7a2a38', side: '#5a1a28', under: '#300c14', trim: '#ffd23a', pattern: 'cloth', wall: '#8a4a28', roof: '#6a3018' },
       plank: { top: '#d0985a', side: '#8a5a30', under: '#4e3018', trim: '#ffe0a0', pattern: 'wood' },
@@ -748,20 +791,21 @@ const game_ladders = (() => {
       gold: { top: '#f0b828', side: '#a87408', under: '#604000', trim: '#fff2a0', pattern: 'cloth' }
     },
     pieces: P.pieces, walks: P.walks,
-    start: [-34, 0, 33], exit: [0, 16, 23],
-    checkpoints: [[-34, 0, 33], [-14, 4, 18], [20, 10, 14], [-8, 18, -10], [10, 28, -28], [0, 16, 22], [-30, 10, -18], [32, 0, -10]],
+    start: [-34, 0, 33], exit: [0, 16, 25],
+    checkpoints: [[-34, 0, 33], [-14, 4, 18], [20, 10, 14], [-8, 18, -10], [10, 28, -28], [0, 16, 25], [-30, 10, -18], [32, 0, -10], [-1.5, 18, 7.5], [-6, 28, -29]],
     sites, graph: 'a|b > c > top',
     flags: ['backslide'],
     switches: [{ flag: 'backslide', k: 'plate', at: [-7.5, 4, 22.4], mode: 'hold' }],
-    gates: [{ id: 'g1', x: 5.2, y: 10, z: 4.6, w: 4.5, yaw: Math.atan2(-7.4, -4), needs: ['a', 'b'], any: true }, { id: 'g2', x: 3, y: 18, z: -17.25, w: 4.5, yaw: PI / 2, needs: ['c'] }],
-    zones: [{ x: 10, y: 28, z: -28, r: 6, yaw: 0, pitch: .4, dist: 9.4 }, { x: -34, y: 0, z: 32, r: 5, yaw: -.5, pitch: .5, dist: 8.6 }],
+    gates: [{ id: 'g1', x: -1.5, y: 18, z: 1.5, w: 6, yaw: 0, needs: ['a', 'b'], any: true }, { id: 'g2', x: 1.5, y: 28, z: -29.25, w: 4.5, yaw: PI / 2, needs: ['c'] }],
+    zones: [{ x: 10, y: 28, z: -28, r: 6, yaw: 0, pitch: .4, dist: 9.4 }, { x: -1.5, y: 18, z: 7.5, w: 12, d: 7, h: 6, yaw: 0, pitch: .5, dist: 8.6 }, { x: -34, y: 0, z: 32, r: 5, yaw: -.5, pitch: .5, dist: 8.6 }],
     secrets: [[-26, 12, 40], [29, 0, -13], [-36.6, 10, -23.6]],
+    nooks: [[-25.5, 12, 37.6], [33.4, 0, -12.8], [-37.4, 0, 27.8], [-37, 10, -23], [-33, 9, -36], [34, 6, -26]],
     chests: [[-25.5, 12, 37.6], [33.4, 0, -12.8], [-37.4, 0, 27.8], [13.8, 28, -24.6]],
     props: ['a shed-sized die', 'chalk number tiles', 'snake pipes', 'giant counters', 'a sand timer'],
     mechanic: { id: 'chutes', family: 'downhill' },
     find: { id: 'lost_square', name: 'The Square Nobody Landed On', at: [-25, 12, 39], r: 2.2, v: 'BEAT', p: { at: { x: -25, y: 12, z: 39 }, hits: 4, act: 'roll' } }
   };
-  finish(map, [-34, 0, 36.4, PI], [0, 16, 26.4, PI]);
+  finish(map, [-34, 0, 36.4, PI], [0, 16, 27.4, PI]);
 
   map.art = art => {
     const K = painter(map, art), R = art.R;
@@ -795,7 +839,8 @@ const game_ladders = (() => {
       }
     };
     bands(-24, -4.5, 25.5, 0, 4, 0); bands(10.5, 30, 22.5, 0, 10, 2, x => Math.abs(x - 14) < 4); bands(-18, -6, -1.5, 0, 18, 3);
-    bands(-37.5, -22.5, -10.5, 0, 10, 1); bands(-6, 6, 27, 0, 16, 5); bands(4.5, 15, -22.5, 19, 28, 4, x => x < 10);
+    bands(-37.5, -22.5, -10.5, 0, 10, 1); bands(-6, 6, 28.5, 0, 16, 5); bands(4.5, 15, -22.5, 0, 28, 4); bands(-6, 6, 10.5, 0, 18, 1); bands(-9, -1.5, -33.05, 0, 0, 0);
+    bands(-7.5, -4.5, 4.5, 18, 27, 2); bands(1.5, 4.5, 4.5, 18, 27, 4); bands(-1.5, 4.5, -22.5, 0, 36, 3);
     // THE PEAK and THE GREAT SNAKE coiled three times round it
     const px = 10, pz = -29;
     for (let y = 29, i = 9; y < 29; y += 3.2, i++) { const r = 6.2 - i * .28; K.drum(px, y, pz, Math.min(27.3, y + 3.15), Math.max(2.6, r), i % 2 ? '#8a6ab8' : '#6a4a98', 'stone', i * .26); if (y + 2.9 < 27.2) K.drum(px, y + 2.9, pz, Math.min(27.35, y + 3.2), Math.max(2.9, r + .35), '#ffe08a', 'stone', i * .26); }
@@ -840,7 +885,7 @@ const game_ladders = (() => {
     snake(map.walks['B-H'].pts, '#7a3aa8', '#ff9ae0', '#4a1c70');
     snake(map.walks['Q-A'].pts, '#c88a08', '#fff2a0', '#9a6400', 1.92, -.42);
     // lamps in the passages through the mountain
-    for (const [x, y, z] of [[10, 13.6, 7.5], [4, 13.6, 4], [-1, 13.6, 1.5], [-2, 8, 17.5], [3, 10.8, 12], [8, 12.8, 13], [20, 4.4, -11], [12, 4.4, -12], [3, 4.6, -5], [-2, 6.4, 4]]) { art.glow(x, y, z, .5, .4, .5, '#ffe08a', 0, PI / 4, 0); art.box(x, y + .3, z, .24, .3, .24, '#8a5a30', 'wood'); }
+    for (const [x, y, z] of [[20, 4.4, -11], [12, 4.4, -12], [3, 4.6, -5], [-2, 6.4, 4]]) { art.glow(x, y, z, .5, .4, .5, '#ffe08a', 0, PI / 4, 0); art.box(x, y + .3, z, .24, .3, .24, '#8a5a30', 'wood'); }
     // snake pipes: the pipers' stumps and their pipes
     K.on(() => { for (const [x, z] of [[-35, -16], [-34.6, -18]]) { K.drum(x, 10, z, 11.2, .42, '#8a5a30', 'bark'); K.box(x, 11.9, z, .22, 1.4, .22, '#e8c878', 0, 'wood', .25); K.box(x + .05, 12.62, z + .18, .44, .3, .44, '#c8483a'); } });
     // giant counters
@@ -866,13 +911,30 @@ const game_ladders = (() => {
       const n = Math.floor(Math.hypot(dx, q[1] - p[1], dz) / 1.6);
       for (let i = 1; i < n; i++) K.box(p[0] + dx * i / n, p[1] + (q[1] - p[1]) * i / n, p[2] + dz * i / n, w, .34, .34, i % 2 ? '#e8b868' : '#d09848', Math.atan2(sz, sx) * -1, 'wood');
     };
+    // the great ladders themselves: rails far above the top, fat rungs
+    const tall = (ax, az, bx, bz, y0, y1, nx, nz) => {
+      for (const [x, z] of [[ax, az], [bx, bz]]) for (let y = y0; y < y1 + 3; y += 2.6) K.on(() => K.box(x + nx * .34, Math.min(y + 1.3, y1 + 3.2), z + nz * .34, .46, 2.6, .46, Math.round(y) % 2 ? '#a86a30' : '#c88a48', 0, 'wood'));
+      for (let y = y0 + .8; y < y1; y += 1.1) K.on(() => K.box((ax + bx) / 2 + nx * .3, y, (az + bz) / 2 + nz * .3, Math.abs(bx - ax) + .24, .24, Math.abs(bz - az) + .24, '#e8b868', 0, 'wood'));
+      for (const [x, z] of [[ax, az], [bx, bz]]) K.on(() => K.glow(x + nx * .34, y1 + 3.4, z + nz * .34, .5, .5, .5, '#ffe08a', PI / 4));
+    };
+    tall(-7.5, 5.2, -7.5, 9.8, 4, 18, -1, 0); tall(6, 5.8, 6, 10.2, 10, 18, 1, 0); tall(-7.8, -24, -2.8, -24, 18, 28, 0, 1);
+    // the spinner's face turns with it: six coloured wedges and a great arrow
+    K.mover(-12, .41, 35, (b, l) => {
+      for (let i = 0; i < 6; i++) { const an = i / 6 * TAU; for (let r = .8; r < 3.8; r += .72) b.box(Math.sin(an) * r, .004 * i, Math.cos(an) * r, r * .9, .02, .74, SQ[i % 5], 'plain', 0, an, 0); l.box(Math.sin(an + PI / 6) * 3.9, .06, Math.cos(an + PI / 6) * 3.9, .3, .1, .3, '#fff6d8'); }
+      b.box(0, .2, .9, .4, .12, 3.6, '#3a2448'); l.box(0, .2, 3, .9, .14, .9, '#ff3a5a', 'plain', 0, PI / 4, 0); b.box(0, .3, 0, .9, .4, .9, '#ffd23a', 'metal');
+    }, (g, t) => { g.rotation.y = TAU * ((t / 14) % 1); });
+    // above it all another board hangs upside down, its pieces still standing on it
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) art.far(-39 + i * 4.6, 37, -34 + j * 4.6, 4.5, .8, 4.5, SQ[(i + j) % 2 ? 1 : (i + j * 3) % 5], 'wood', 0, 0, 0);
+    for (const [x, z, c, k] of [[-34, -29, 0, 1], [-25, -34, 2, 0], [-20, -25, 3, 1], [-39, -20, 4, 0], [-29, -22, 0, 0]]) { const col = SQ[c]; art.far(x, 36.1, z, 2.4, 1, 2.4, col, 'plain', 0, 0, 0); art.far(x, 34.6, z, 1.3, 2.2, 1.3, col, 'plain', 0, 0, 0); art.far(x, 33, z, 1.9, 1.2, 1.9, col, 'plain', 0, PI / 4 * k, 0); if (k) art.far(x, 31.9, z, .9, 1, .9, '#fff6d8', 'plain', 0, PI / 4, 0); }
+    // and two dice that never stop falling
+    for (const [x, y, z, s2, sp] of [[-44, 24, 12, 3.4, .5], [42, 30, -12, 4.2, -.35]]) K.mover(x, y, z, (b) => { b.box(0, 0, 0, s2, s2, s2, '#fff6e4'); for (const [a, c] of [[-1, -1], [0, 0], [1, 1]]) { b.box(a * s2 * .28, c * s2 * .28, s2 / 2 + .02, s2 * .16, s2 * .16, .06, '#a81c28'); b.box(a * s2 * .28, s2 / 2 + .02, c * s2 * .28, s2 * .16, .06, s2 * .16, '#a81c28'); b.box(s2 / 2 + .02, a * s2 * .28, c * s2 * .28, .06, s2 * .16, s2 * .16, '#a81c28'); } }, (g, t) => { g.rotation.set(t * sp, t * sp * .7, t * sp * .3); g.position.y = y + Math.sin(t * .4 + x) * 2; });
     big([-44, 0, -2], [-38, 11, -12], 3.4, '#a86a30'); big([39, 0, -34], [31, 14, -38], 3.4, '#a86a30'); big([-16, 0, -44], [-9, 9.5, -31], 3, '#8a5424');
     big([37, 0, 27], [30.8, 10, 19], 3, '#a86a30');
     // the way in: a ladder and a snake stood by square one
     big([-40, 0, 40], [-39.4, 7, 37], 1.6, '#a86a30');
     // flags and bunting up the climb
     for (const [x, y, z, c] of [[-22.6, 4, 11.4, '#ffd23a'], [28.6, 10, 6.4, '#e8483a'], [-16.6, 18, -17.6, '#2e8ac8'], [14.6, 28, -32.6, '#e8483a'], [-36.6, 10, -11.4, '#3aa85a']]) K.on(() => { K.box(x, y + 1.6, z, .14, 3.2, .14, '#e8e0d0', 0, 'wood'); K.box(x + .6, y + 2.8, z, 1.1, .7, .06, c, 0, 'cloth'); });
-    for (const [p, q] of [[[-38.8, 6, 27], [-23, 9, 11]], [[-5, 9, 11], [11, 14, 6]], [[29, 15, 6], [15, 33, -23]], [[-17, 23, -18], [5, 33, -23]]]) for (const [i, pt] of K.cord(p, q, '#e8e0d0', 1.6, .08, 1.7).entries()) K.box(pt[0], pt[1] - .4, pt[2], .55, .6, .06, SQ[i % 5], Math.atan2(q[2] - p[2], q[0] - p[0]) * -1, 'cloth');
+    for (const [p, q] of [[[-38.8, 6, 27], [-23, 9, 11]], [[29, 15, 6], [15, 33, -23]]]) for (const [i, pt] of K.cord(p, q, '#e8e0d0', 1.6, .08, 1.7).entries()) K.box(pt[0], pt[1] - .4, pt[2], .55, .6, .06, SQ[i % 5], Math.atan2(q[2] - p[2], q[0] - p[0]) * -1, 'cloth');
     // spare pieces tumbled far below on the felt, and the edge of the table
     for (let i = 0; i < 14; i++) { const a = i / 14 * TAU + .3, r = 52 + hash(i) * 20, x = Math.sin(a) * r, z = Math.cos(a) * r, s = 3 + hash(i, 2) * 5; if (i % 2) art.far(x, -8 + s / 2, z, s, s, s, SQ[i % 5], 'plain', 0, hash(i, 3) * 3, 0); else { art.far(x, -6, z, s, 3, s, SQ[(i / 2) % 5 | 0], 'plain', 0, 0, 0); art.far(x, -2.5, z, s * .5, 5, s * .5, SQ[(i / 2) % 5 | 0], 'plain', 0, .4, 0); art.far(x, 1.5, z, s * .8, 3, s * .8, SQ[(i / 2) % 5 | 0], 'plain', 0, 0, 0); } }
   };
@@ -891,11 +953,17 @@ const library = (() => {
   G.lv(16.5, -3, 31.5, 15, 8);                        // east gallery
   G.lv(-31.5, -22.5, -16.5, -4.5, 16);                // west gallery
   G.lv(-3, -36, 12, -24, 24);                         // under the reading dome
-  G.lv(-1.5, -15, 9, -4.5, 8); G.lv(1.5, -24, 6, -15, 8);    // map room and its ledge
+  G.lv(-1.5, -15, 9, -4.5, 8);                        // map room
   G.lv(25.5, -37.5, 36, -27, 16);                     // the restricted gate
   G.lv(1.5, -42, 6, -36, 24);                         // the nook behind the great book
   G.lv(-40.5, -21, -31.5, -16.5, 16);                 // the shelf the matching spines guard
   G.lv(31.5, 3, 39, 9, 8);                            // the shelf behind the shuffling one
+  // THE TWO DOORS. A reading landing before the west gallery, one before the dome, each with a doorway between stacks
+  G.lv(-12, -15, -4.5, -7.5, 16); G.lv(-16.5, -13.5, -12, -9, 16);
+  G.up(-16.5, -16.5, -12, -13.5, 23); G.up(-16.5, -9, -12, -6, 23);
+  G.lv(-15, -34.5, -6, -27, 24); G.lv(-6, -33, -3, -28.5, 24);
+  G.up(-6, -36, -3, -33, 32); G.up(-6, -28.5, -3, -24, 32);
+  G.lv(-19.5, -27, -9, -22.5, 16); G.up(-19.5, -34.5, -15, -27, 16);  // a shelf-top off the west gallery, under the dome landing
   // shelf canyons standing on the floor, and drifts of books with tunnels through them
   G.lv(-33, 3, -30, 22.5, 9); G.lv(10.5, 16.5, 13.5, 25.5, 9); G.lv(-9, -4.5, -6, 4.5, 6);
   G.up(-36, 24, -24, 36, 6); G.up(27, 22.5, 37.5, 33, 6);
@@ -904,40 +972,43 @@ const library = (() => {
   G.cave('drift-e', [[25.5, 0, 27], [39, 0, 27]], 4.5, 4);
   const q = { skin: 'books' };
   G.trail('S-B', [[5, 0, 35], [20, 4, 31], [24, 8, 15]], 4.5, q);
-  G.trail('A-M', [[-12, 0, 5], [-12, 4, -5], [-1.5, 8, -8]], 4.5, q);
-  G.trail('B-X', [[28, 8, -3], [34.5, 12, -14], [31, 16, -27]], 4.5, q);
-  G.trail('C-T', [[-18, 16, -22.5], [-13.5, 20, -32], [-3, 24, -31]], 4.5, { skin: 'spiral' });
-  G.trail('T-X', [[12, 24, -30], [18, 20, -39], [26, 16, -34]], 4.5, q);
+  G.trail('A-M', [[-8.5, 0, 11], [-9.5, 4, 2], [-1, 8, -3]], 4.5, q);
+  G.trail('B-X', [[29, 8, -3], [34.6, 12, -9.6], [31, 16, -27]], 4.5, q);
+  G.trail('C-T', [[-21, 16, -21], [-21, 20, -31], [-19.5, 20, -34.5], [-11, 24, -32]], 4.5, { skin: 'spiral' });
   // the binding cellar, its tunnel from the cookery aisles, and the ladder shaft
-  G.hole(-1.5, -4.5, 9, 10.5, -6, 4.5);
-  G.hole(1.5, -4.5, 6, -1.5, -6, 7.5);
-  G.cave('A-H', [[-9, 0, 18], [-3, -3, 16], [4, -6, 8]], 4.5, 4.5);
-  for (const [x0, z0, x1, z1, y, skin] of [[16.5, -3, 31.5, 15, 8, 'east'], [-31.5, -22.5, -16.5, -4.5, 16, 'west'], [-1.5, -15, 9, -4.5, 8, 'map'], [25.5, -37.5, 36, -27, 16, 'gate'], [-19.5, 4.5, -10.5, 24, 0, 'cookery']]) G.paint(x0, z0, x1, z1, y, { skin });
-  // the gallery overhangs
-  G.roof(-30, 4.5, -10.5, 10.5, 11, 1, 'ribs'); G.roof(16.5, 9, 31.5, 15, 19, 1, 'ribs'); G.roof(-31.5, -22.5, -16.5, -19.5, 25, 1, 'ribs');
+  G.hole(-1.5, -4.5, 9, 10.5, -8, 6.5);
+  G.hole(1.5, -4.5, 6, -1.5, -8, 9.5);
+  G.cave('A-H', [[-11, 0, 18], [-2, -4, 15.5], [4, -8, 7]], 4.5, 4.5);
+  for (const [x0, z0, x1, z1, y, skin] of [[16.5, -3, 31.5, 15, 8, 'east'], [-31.5, -22.5, -16.5, -4.5, 16, 'west'], [-1.5, -15, 9, -4.5, 8, 'map'], [-19.5, 4.5, -10.5, 24, 0, 'cookery'], [-12, -15, -4.5, -7.5, 16, 'ledge']]) G.paint(x0, z0, x1, z1, y, { skin });
+  // the ceilings: ribbed vaults close over the aisles and galleries
+  G.roof(-30, 6, -15, 22.5, 9, 1.5, 'ribs'); G.roof(16.5, -3, 31.5, 15, 16, 1.5, 'ribs'); G.roof(-31.5, -22.5, -19.5, -6, 23.5, 1.5, 'ribs');
+  G.roof(-1.5, -15, 9, -4.5, 15, 1.5, 'ribs'); G.roof(-12, 28.5, 4.5, 45, 9, 1.5, 'ribs');
   P.room(4, 24, -30, 14, 12, { h: 5, floor: false, roof: 'dome', skin: 'dome', doors: [
-    { side: 'w', at: -1, w: 3.6 }, { side: 'e', at: 0, w: 3.6 }, { side: 's', at: 0, w: 3.6 }, { side: 'n', at: 0, w: 2.4, h: 2.8 }] });   // T reading dome, with a little back door behind the great book
-  P.room(4, -6, 2, 9, 13, { h: 4, walls: 'sew', floor: false, skin: 'cellar', doors: [{ side: 's', at: 0, w: 3.6 }] });   // H binding cellar
+    { side: 'w', at: -1, w: 3.6 }, { side: 'e', at: 0, w: 3.6 }, { side: 'n', at: 0, w: 2.4, h: 2.8 }] });   // T reading dome, with a little back door behind the great book
+  P.room(4, -8, 2, 9, 13, { h: 4, walls: 'sew', floor: false, skin: 'cellar', doors: [{ side: 's', at: 0, w: 3.6 }] });   // H binding cellar
   P.br('B-M', [17.2, 8, -1], [8.8, 8, -8], 3, { skin: 'ladderway', sag: .2, look: 'plank' });
-  P.st('M-C', [[-1.5, 8, -13], [-16.5, 16, -13]], 3, { skin: 'books' });
-  P.climb('A-C', [-27, -4.5], [-23, -4.5], 0, 16, 0, 'cloth').shortcut = true;
-  P.lad('M-T', 4, -24, 8, 24, 0);
-  P.lad('H-M', 4, -4.5, -6, 8, 0);
+  // ways up: climb the shelves, ride the page draught, or knock the books loose into steps
+  P.climb('A-C', [-11.8, -7.5], [-9, -7.5], 0, 16, 0, 'cloth').shortcut = true;
+  P.lad('H-M', 4, -4.5, -8, 8, 0);
   P.pad('page', [11.5, 0, 7], [19.5, 8, 6], { kind: 'gust' });
   P.disc(1, 12, 9, 2.6, { skin: 'ladderway' });                    // the hanging lamp platform
   P.br('B-mid', [17.2, 8, 11.4], [3.4, 12, 9.4], 2.6, { skin: 'ladderway', sag: .4, look: 'rope' });
-  P.br('mid-C', [-.8, 12, 7.2], [-16.5, 16, -9], 2.6, { skin: 'ladderway', sag: .4, look: 'rope' });
-  P.zip('C-S', [-18, 16, -6], [-3, 0, 33], { shortcut: true });
+  P.br('mid-C', [-1.2, 12, 7], [-6.2, 16, -7.8], 2.6, { skin: 'ladderway', sag: .3, look: 'rope' });
+  for (let i = 0; i < 8; i++) P.block(-3.1, 11, -4.6 - i * 1.5, 3, 10 + i, 1.5, { id: 'loose' + i, top: true, open: true, skin: i % 2 ? 'books' : 'spiral', when: { flag: 'tumble', to: [0, -12, 0], secs: 1.2 + i * .12 } });
+  P.walks['M-F'] = { kind: 'walk', pts: [[0, 8, -4.6], ...Array.from({ length: 8 }, (_, i) => [-3.2, 9 + i, -4.6 - i * 1.5]), [-6, 16, -13]] };
+  P.climb('C-T2', [-14, -27], [-10, -27], 16, 24, 0, 'rock');
+  P.zip('T-X', [5, 24, -40], [28, 16, -34], { shortcut: true });
+  P.zip('C-S', [-18, 16, -5.5], [-8, 0, 34], { shortcut: true });
   // a shelf only the shuffle opens
   P.block(32.6, 8, 6, 3.6, 2.6, .8, { skin: 'spines', yaw: PI / 2, when: { flag: 'shuffle', to: [0, 0, -5.6], secs: 1.6 } });
 
   // shelves: walls you bump into; some slide when the lamps wake
-  const shelves = [[-6.4, 0, 29, 6, 0], [-14.6, 0, 26.6, 5, 0], [-27.6, 0, 12.6, 6, 1], [-27.6, 0, 20.4, 4, 1], [-10, 0, 9.2, 5, 1], [-26, 0, 6.4, 3, 0], [18.4, 8, 13.4, 3.4, 0], [30.2, 8, -.4, 4, 1], [-30.8, 16, -9, 5, 1], [-20, 16, -6.2, 3.4, 0]];
+  const shelves = [[-6.4, 0, 29, 6, 0], [-14.6, 0, 26.6, 5, 0], [-27.6, 0, 12.6, 6, 1], [-27.6, 0, 20.4, 4, 1], [-10, 0, 9.2, 5, 1], [-26, 0, 6.4, 3, 0], [18.4, 8, 13.4, 3.4, 0], [-2.5, 0, 10, 4.5, 1], [3.5, 0, 6.4, 4.5, 1], [27.2, 8, -.6, 4.5, 0], [30.2, 8, -.4, 4, 1], [-30.8, 16, -9, 5, 1], [-20, 16, -6.2, 3.4, 0]];
   for (const [x, y, z, len, turn] of shelves) P.bump(x, y, z, turn ? .9 : len, 2.6, turn ? len : .9);
   const sliding = [[-16.5, 0, 31.4, 3.4, .9, [5.2, 0, 0], false], [-10.2, 0, 24.4, .9, 3, [0, 0, 4.4], false], [-12, 0, 21.4, 3.6, .9, [4, 0, 0], true]];
   for (const [x, y, z, w, d, to, not] of sliding) P.block(x, y, z, w, 2.4, d, { skin: 'spines', when: { flag: 'shuffle', to, secs: 1.6, not } });
   // squeaky boards
-  const squeaks = [[-7, 0, 26, 4, 3], [-15, 0, 29.4, 3, 4], [-11, 0, 6.6, 4, 2.6], [-26.6, 0, 16.6, 2.6, 5], [20, 8, 13, 5, 2.4], [-30, 16, -14, 2.6, 6]];
+  const squeaks = [[-7, 0, 26, 4, 3], [-15, 0, 29.4, 3, 4], [-19, 0, 6.6, 4, 2.6], [-26.6, 0, 16.6, 2.6, 5], [20, 8, 13, 5, 2.4], [-30, 16, -14, 2.6, 6]];
   for (const [x, y, z, w, d] of squeaks) P.deck(x, y + .02, z, w, d, { surf: 'squeak', hide: true });
 
   P.bump(4, 0, 38.2, 1.7, 1.5, 3);
@@ -947,7 +1018,7 @@ const library = (() => {
   for (const z of [-35.6, -28.4]) P.bump(34.6, 16, z, .8, 3.4, 2);      // the restricted rails
   const sites = {
     a: site(-19, 0, 14, 16, 14), b: site(23, 8, 6, 14, 16), c: site(-24, 16, -14, 15, 16), top: site(4, 24, -30, 9, 9),
-    lm: site(4, 24, -34, 3, 3), hide: site(4, -6, 2, 8, 8), npc: site(3.4, 0, 33.6, 2, 2), s0: site(17.2, 8, 11.4, 1, 1), s1: site(-16.2, 16, -9, 1, 1)
+    lm: site(4, 24, -34, 3, 3), hide: site(4, -8, 2, 8, 8), npc: site(3.4, 0, 33.6, 2, 2), s0: site(17.2, 8, 11.4, 1, 1), s1: site(-16.2, 16, -9, 1, 1)
   };
   const map = {
     id: 'library', name: 'The Library That Bites', line: 'The cookery shelf ran away. Tread softly on the boards.', cast: 'library', arriveName: 'The standing open book', homeHint: 'Walk into the pages',
@@ -973,19 +1044,23 @@ const library = (() => {
     },
     pieces: P.pieces, walks: P.walks,
     start: [0, 0, 37], exit: [31, 16, -32],
-    checkpoints: [[0, 0, 37], [-19, 0, 14], [24, 8, 6], [-24, 16, -14], [4, 24, -30], [30, 16, -32], [4, 8, -10], [4, -6, 4], [1, 12, 9]],
+    checkpoints: [[0, 0, 37], [-19, 0, 14], [24, 8, 6], [-24, 16, -14], [4, 24, -30], [30, 16, -32], [4, 8, -10], [4, -8, 4], [1, 12, 9], [-8, 16, -11], [-10, 24, -31]],
     sites, graph: 'a+b > c > top',
-    flags: ['shuffle'],
-    switches: [{ flag: 'shuffle', k: 'bell', at: [19.4, 8, -1.6] }],
+    flags: ['shuffle', 'tumble'],
+    switches: [{ flag: 'shuffle', k: 'bell', at: [19.4, 8, -1.6] }, { flag: 'tumble', k: 'boulder', at: [1.5, 8, -5.8] }],
     volumes: [
+      { k: 'wind', x: -8.5, y: 0, z: -2.5, w: 3, h: 17, d: 3, v: [0, 9, 0] },
+      { k: 'dark', x: 0, y: -12, z: 0, w: 90, h: 46, d: 90, ambient: .8 },
       { k: 'watch', x: -19, y: 0, z: 14, w: 20, h: 4, d: 18, cycle: { open: 2.4, closed: 11 }, noise: true, back: 4, flag: 'shuffle' },
       { k: 'watch', x: -11, y: 0, z: 28, w: 16, h: 4, d: 10, cycle: { open: 2.4, closed: 11, phase: 5 }, noise: true, back: 4, flag: 'shuffle' },
       { k: 'watch', x: 24, y: 8, z: 6, w: 14, h: 4, d: 18, cycle: { open: 2.4, closed: 12, phase: 8 }, noise: true, back: 4, flag: 'shuffle' }
     ],
-    gates: [{ id: 'g1', x: -13.5, y: 14.4, z: -13, w: 3, yaw: -PI / 2, needs: ['a', 'b'] }, { id: 'g2', x: 4, y: 8, z: -18.6, w: 3, yaw: 0, needs: ['c'] }],
-    zones: [{ x: 4, y: 24, z: -30, r: 7, yaw: 0, pitch: .5, dist: 8 }, { x: 1, y: 12, z: 9, r: 4, yaw: 0, pitch: .6, dist: 9 }, { x: 0, y: 0, z: 37, r: 5, yaw: 0, pitch: .42, dist: 8.6 }],
+    gates: [{ id: 'g1', x: -14.25, y: 16, z: -11.25, w: 4.5, yaw: PI / 2, needs: ['a', 'b'] }, { id: 'g2', x: -4.5, y: 24, z: -30.75, w: 4.5, yaw: PI / 2, needs: ['c'] }],
+    lights: [{ at: [0, 6, 36], r: 13 }, { at: [-19, 6, 14], r: 15 }, { at: [24, 13, 6], r: 14 }, { at: [-24, 21, -14], r: 15 }, { at: [4, 28, -30], r: 14 }, { at: [4, 13, -9], r: 10 }, { at: [1, 16, 9], r: 11 },
+      { at: [-8, 20, -11], r: 9 }, { at: [-10, 28, -31], r: 9 }, { at: [4, -5, 4], r: 9 }, { at: [30, 21, -32], r: 10 }, { at: [-30, 4, 30], r: 9 }, { at: [32, 4, 27], r: 9 }, { at: [-38, 20, -19], r: 7 }],
+    zones: [{ x: -8, y: 16, z: -11, w: 8, d: 8, h: 6, yaw: PI / 2, pitch: .46, dist: 7.6 }, { x: 4, y: 24, z: -30, r: 7, yaw: 0, pitch: .5, dist: 8 }, { x: 1, y: 12, z: 9, r: 4, yaw: 0, pitch: .6, dist: 9 }, { x: 0, y: 0, z: 37, r: 5, yaw: 0, pitch: .42, dist: 8.6 }],
     secrets: [[4, 24, -40.5], [36.8, 8, 6], [-38.5, 16, -19]],
-    chests: [[5.4, 24, -41], [37.6, 8, 4.6], [-38.8, 16, -20.6], [1.4, -6, -2]],
+    chests: [[5.4, 24, -41], [37.6, 8, 4.6], [-38.8, 16, -20.6], [1.4, -8, -2]],
     props: ['snapping dictionaries', 'rolling stepladders', 'lamp-head watchers', 'ink blots', 'book stair stacks'],
     mechanic: { id: 'squeak_watch', family: 'stealth sight' },
     find: { id: 'book_door', name: 'The Book That Is A Door', at: [-30.6, 16, -18], r: 2.4, v: 'HIT', p: { targets: [{ x: -30.8, y: 16, z: -22 }, { x: -30.8, y: 16, z: -18 }, { x: -30.8, y: 16, z: -14 }], order: true } }
@@ -1019,7 +1094,7 @@ const library = (() => {
           while (v < 3.6) {
             const w = Math.min(4 - v, .9 + hash(seed, s, i + lvl * 9) * 1.9), bh = 2.4 + hash(i, lvl, s) * 1.7, c = tone(SPINE[(hash(s, i, lvl) * SPINE.length) | 0], shade_);
             art.far(along ? cx : cx + v + w / 2, y + .25 + bh / 2, along ? cz + v + w / 2 : cz, along ? 1 : w - .12, bh, along ? w - .12 : 1, c, 'cloth');
-            if (i % 2 === 0) art.far(along ? cx + face * .52 : cx + v + w / 2, y + bh * .8, along ? cz + v + w / 2 : cz + face * .52, along ? .04 : w * .6, .18, along ? w * .6 : .04, tone(GOLD, shade_));
+            if (i % 4 === 0) art.far(along ? cx + face * .52 : cx + v + w / 2, y + bh * .8, along ? cz + v + w / 2 : cz + face * .52, along ? .04 : w * .6, .18, along ? w * .6 : .04, tone(GOLD, shade_));
             v += w; i++;
           }
         }
@@ -1041,7 +1116,9 @@ const library = (() => {
       }
     };
     spines(16.5, 15, 15, false, 0, 8, 1, 5, x => Math.abs(x - 24) < 3); spines(16.5, -3, 12, true, 0, 8, -1, 6, (x, y, z) => Math.abs(z - 7) < 2.5);
-    spines(-31.5, -4.5, 15, false, 0, 16, 1, 7, x => x > -27.4 && x < -22.6); spines(-16.5, -22.5, 9, true, 0, 16, 1, 8);
+    spines(-31.5, -4.5, 15, false, 0, 16, 1, 7); spines(-16.5, -22.5, 6, true, 0, 16, 1, 8);
+    spines(-12, -7.5, 7.5, false, 0, 16, 1, 21, x => x > -11.7 && x < -5.4); spines(-4.5, -15, 7.5, true, 0, 16, 1, 22); spines(-16.5, -6, 4.5, false, 0, 23, 1, 23); spines(-12, -9, 3, true, 16.2, 23, 1, 24);
+    spines(-15, -27, 9, false, 16, 24, 1, 25, x => x > -14.3 && x < -9.7); spines(-6, -24, 3, false, 16, 32, 1, 26); spines(-6, -28.5, 4.5, true, 24.2, 32, -1, 27);
     spines(-1.5, -4.5, 10.5, false, 0, 8, 1, 9, x => Math.abs(x - 4) < 2.4); spines(-3, -24, 15, false, 9, 24, 1, 10, x => Math.abs(x - 4) < 1.6);
     spines(-30, 3, 19.5, true, 0, 9, 1, 11); spines(10.5, 16.5, 9, true, 0, 9, -1, 12); spines(25.5, -27, 10.5, false, 0, 16, 1, 13, x => x > 28);
     // the fallen stacks and drifts are all spines too, every side you can see
@@ -1064,6 +1141,17 @@ const library = (() => {
     const rug = (x, y, z, w, d, c, e) => { K.decal(x, y, z, w, d, c, 0, .006, 'cloth'); for (const s of [-1, 1]) { K.decal(x + s * (w / 2 - .25), y, z, .22, d - .1, e, 0, .012); K.decal(x, y, z + s * (d / 2 - .25), w - .1, .22, e, 0, .016); } K.decal(x, y, z, Math.min(w, d) * .28, Math.min(w, d) * .28, e, PI / 4, .02); K.decal(x, y, z, Math.min(w, d) * .18, Math.min(w, d) * .18, c, PI / 4, .024); };
     rug(-19, 0, 14, 11, 11, '#8a2030', '#e8b848'); rug(24, 8, 6, 9, 11, '#1e4a6a', '#d8c078'); rug(-24, 16, -14, 10, 11, '#6a2a5a', '#e8c878'); rug(4, 24, -30, 8, 7, '#2a5a48', '#ffd23a'); rug(0, 0, 34.5, 3, 6, '#7a2a2a', '#e8b848'); rug(4, 8, -10, 7, 7, '#e8d8a8', '#8a2a2a');
     for (let i = 0; i < 9; i++) K.decal(4 + Math.sin(i * 2.3) * 2.4, 8, -10 + Math.cos(i * 1.7) * 2.4, .8, .5, ['#6a9a5a', '#8a6a3a', '#4a8ab0'][i % 3], i, .03);
+    // the floor is strewn with what fell: open books face up, loose pages, and pools of lamplight under the vaults
+    for (let i = 0; i < 150; i++) {
+      const x = -40 + hash(i, 61) * 80, z = -41 + hash(i, 62) * 82, turn = hash(i, 63) * TAU;
+      if (surfacesAt(map, x, z).some(q => q.y > .4 || q.y < -.4)) continue;
+      if (i % 3) { K.decal(x, 0, z, 1.9, 1.3, SPINE[i % 8], turn, .008); K.decal(x, 0, z, 1.7, 1.12, PAGE, turn, .016); K.decal(x, 0, z, .09, 1.12, '#8a6a7a', turn, .022); }
+      else K.decal(x, 0, z, .6, .8, PAGE, turn, .012 + (i % 5) * .001);
+    }
+
+    // the binding cellar: glue pots that glow, stacked spines, a chalk star under the chest
+    for (const [x, z] of [[.3, -3], [7.8, -3.4], [7.6, 8.6], [.4, 8.4]]) { art.box(x, -7.6, z, .8, .8, .8, '#3a2838', 'metal'); art.glow(x, -7.15, z, .56, .14, .56, '#9affc8', 0, PI / 4, 0); for (let i = 0; i < 4; i++) art.box(x + (x < 4 ? .2 : -.2), -7.86 + i * .24, z + (z < 2 ? 1.1 : -1.1), 1, .22, .8, SPINE[(i * 3 + 1) % 8], 'cloth', 0, i * .4, 0); }
+    for (let i = 0; i < 3; i++) K.lit(1.4, -8, -2, 2.2, .14, '#c8a8ff', i * PI / 3, .02 + i * .002);
     // squeaky boards: pale, warped, nail heads proud
     for (const [x, y, z, w, d] of squeaks) { const along = w > d; for (let i = 0; i < Math.floor((along ? d : w) / .55); i++) { const o = -(along ? d : w) / 2 + .3 + i * .55; K.decal(along ? x : x + o, y, along ? z + o : z, along ? w - .1 : .46, along ? .46 : d - .1, i % 2 ? '#e8c080' : '#c89a60', 0, .02, 'wood'); for (const s of [-1, 1]) K.decal(along ? x + s * (w / 2 - .25) : x + o, y, along ? z + o : z + s * (d / 2 - .25), .12, .12, '#3a2414', 0, .034); } }
     // ink blots you can see through
@@ -1087,7 +1175,7 @@ const library = (() => {
     step(-41.5, 6, 6, -1); step(41.5, 12, -18, 1); step(-41.5, 18, -30, -1); step(41.5, -4, 22, 1);
     // bunches of books: little stacks on the floors (art of the collider shelves' corners)
     // THE LANDMARK: a giant open book above the reading dome, turning its own pages
-    const bz = -41.6;
+    const bz = -43.4;
     K.box(4, 25, bz - .4, 4, 2, 1.6, WOOD, 0, 'wood');
     for (const e of [-1, 1]) {
       art.box(4 + e * 5.2, 31.5, bz - .1, 10.6, 12.4, .6, '#8a2038', 'cloth', 0, -e * .2, 0);
@@ -1098,13 +1186,13 @@ const library = (() => {
     }
     for (let k = 0; k < 3; k++) K.mover(4, 31.5, bz + 1.1, (b) => { b.box(4.2, 0, 0, 8.4, 10.8, .08, k % 2 ? '#f8f0d8' : '#e8dcbc'); for (let i = 0; i < 6; i++) b.box(4.2, 4 - i * 1.4, .06, 6 - (i % 2), .24, .02, '#8a6a7a'); },
       (g, t) => { const u = ((t * .22 + k / 3) % 1 + 1) % 1; g.rotation.y = -u * PI; });
-    for (let i = 0; i < 14; i++) { const x = 4 + (hash(i, 1) - .5) * 18, y = 36 + hash(i, 2) * 9, z = bz + 3 + hash(i, 3) * 5; K.mover(x, y, z, (b) => { b.box(0, 0, 0, .9, .04, 1.2, PAGE); b.box(0, .03, -.2, .6, .02, .1, '#8a6a7a'); }, (g, t) => { g.position.y = y + Math.sin(t * .7 + i) * 1.1; g.rotation.set(Math.sin(t + i) * .5, t * .4 + i, Math.cos(t * .8 + i) * .4); }); }
+    for (const half of [0, 1]) K.mover(4, 40, bz + 5, (b) => { for (let i = half; i < 14; i += 2) b.box((hash(i, 1) - .5) * 18, -4 + hash(i, 2) * 9, -2 + hash(i, 3) * 5, .9, .04, 1.2, PAGE, 'plain', Math.sin(i) * .5, i, Math.cos(i) * .4); }, (g, t) => { g.position.y = 40 + Math.sin(t * .7 + half * 3) * 1.1; g.rotation.y = Math.sin(t * .2 + half * 2) * .12; });
     art.sparkle(4, 34, bz + 4, 7, ['#c8a8ff', '#ffffff', '#ffd88a'], 8);
     // the dome inside: a lectern lamp, a ring of candles round the walls
     for (const [x, z] of [[-1.8, -34.8], [9.8, -34.8], [-1.8, -25.2], [9.8, -25.2]]) K.on(() => { K.box(x, 24.9, z, .36, 1.8, .36, GOLD, 0, 'metal'); K.glow(x, 26.05, z, .22, .45, .22, '#ffd27a'); K.glow(x, 25.85, z, .6, .08, .6, '#a8702a'); });
     // inside the dome: an open book hung over the back wall, leaves adrift above the reading rug
     for (const e of [-1, 1]) { art.box(4 + e * 1.6, 27.6, -35.2, 3.1, 2.4, .2, '#8a2038', 'cloth', 0, -e * .3, 0); art.box(4 + e * 1.5, 27.6, -35.03, 2.8, 2.1, .16, PAGE, 'plain', 0, -e * .3, 0); for (let i = 0; i < 4; i++) art.box(4 + e * 1.5, 28.3 - i * .46, -34.9, 2 - (i % 2) * .5, .1, .04, '#6a4a6a', 'plain', 0, -e * .3, 0); }
-    for (let i = 0; i < 7; i++) K.mover(4, 27.4 + (i % 3) * .5, -30, (b) => { b.box(3.6 + (i % 3) * .5, 0, 0, .5, .03, .7, PAGE); }, (g, t) => { g.rotation.y = t * .5 + i * .9; g.position.y = 27.6 + (i % 3) * .45 + Math.sin(t + i) * .25; });
+    K.mover(4, 27.8, -30, (b) => { for (let i = 0; i < 7; i++) b.box(Math.sin(i * .9) * (3.6 + (i % 3) * .5), (i % 3) * .45, Math.cos(i * .9) * (3.6 + (i % 3) * .5), .5, .03, .7, PAGE, 'plain', 0, i * .9, 0); }, (g, t) => { g.rotation.y = t * .5; g.position.y = 27.8 + Math.sin(t) * .25; });
     // the restricted gate: iron rails, a chain and a great seal
     K.on(() => { for (let z = -36.4; z <= -27.6; z += 1.1) if (Math.abs(z + 32) > 3) { K.box(34.6, 17.6, z, .16, 3.2, .16, '#2a2030', 0, 'metal'); K.box(34.6, 19.35, z, .3, .3, .3, GOLD, PI / 4, 'metal'); } for (const z of [-35.2, -28.8]) { K.box(34.5, 18, z, .8, 4, .8, '#3a2838', 0, 'stone'); K.glow(34.5, 20.3, z, .5, .5, .5, '#c8a8ff', PI / 4); } });
     K.glow(34.6, 20.6, -32, .2, 1.4, 1.4, '#ff5a6a', 0, PI / 4, 0);
@@ -1114,7 +1202,18 @@ const library = (() => {
     for (const e of [-1, 1]) K.beam([1 + e * 1.2, 12.6, 9 - e * 2.6], [1 + e * .4, 30, 9], .12, '#c8a048', 'metal', 4);
     K.glow(1, 17.5, 9, 1.4, 1, 1.4, '#ffd27a'); K.box(1, 18.3, 9, 2.2, .5, 2.2, '#2e7a5a', 0, 'metal'); K.box(1, 18.8, 9, 1.2, .5, 1.2, '#24604a', 0, 'metal');
     for (const [x, y, z, s] of [[-19, 7, 14, 9], [24, 14, 6, 8], [-24, 22, -14, 8], [0, 20, -6, 14], [4, 28, -30, 6]]) art.sparkle(x, y, z, s, ['#c8a8ff', '#ffd88a'], 2.5);
-    art.smoke(4, -3, -2, ['#8a7aa8', '#6a5a88'], .8);
+    // the teetering stack that starts the book-fall, and the shelf the loose books sleep on
+    K.on(() => { for (let i = 0; i < 6; i++) K.box(1.5 + Math.sin(i * 2) * .18, 8.18 + i * .34, -5.8, 1.1, .32, .9, SPINE[i], i * .5, 'cloth'); }); art.glow(1.5, 10.5, -5.8, .3, .3, .3, '#ffd88a', 0, PI / 4, 0);
+    for (let i = 0; i < 9; i++) art.box(-1.9, 24.6, -3.8 - i * 1.5, .16, .2, 1.5, WOOD, 'wood');
+    for (const z of [-4, -10, -16]) art.box(-1.9, 29, z, .14, 9, .14, '#c8a048', 'metal');
+    // the page draught: loose leaves spinning up out of a floor grate
+    K.ringD(-8.5, 0, -2.5, 1.6, '#c8a8ff', 16, .24, .02, true); K.ringD(-8.5, 0, -2.5, .9, '#ffffff', 10, .18, .03, true);
+    K.mover(-8.5, 1, -2.5, (b) => { for (let i = 0; i < 14; i++) b.box(Math.sin(i * 2.4) * (.6 + (i % 3) * .35), i * 1.2, Math.cos(i * 2.4) * (.6 + (i % 3) * .35), .55, .04, .75, PAGE, 'plain', Math.sin(i) * .5, i, Math.cos(i) * .5); }, (g, t) => { g.rotation.y = t * 2.4; g.position.y = .6 + (t * 1.6) % 1.2; });
+    // candles down the aisles, and lamps hung under the vaults
+    for (const [x, y, z] of [[-27, 9, 12], [-22, 9, 19], [-18, 9, 9], [22, 16, 1], [27, 16, 10], [-28, 23.5, -10], [-22, 23.5, -18], [2, 15, -12], [6, 15, -7], [-6, 9, 33], [0, 9, 41]]) { art.box(x, y - .45, z, .06, .9, .06, '#c8a048', 'metal'); art.glow(x, y - 1.05, z, .46, .46, .46, '#ffd27a', 0, PI / 4, 0); art.box(x, y - .76, z, .7, .12, .7, '#2e7a5a', 'metal'); }
+    // gilt runners that lead the eye to the two doors
+    for (const [x, y, z, w, d] of [[-8.2, 16, -11.25, 7.4, 1.6], [-10.5, 24, -30.75, 8.6, 1.6]]) { K.decal(x, y, z, w, d, '#8a2030', 0, .03, 'cloth'); for (const e of [-1, 1]) K.lit(x, y, z + e * (d / 2 - .1), w, .14, '#ffd27a', 0, .04); }
+    art.smoke(4, -5, -2, ['#8a7aa8', '#6a5a88'], .8);
   };
   return map;
 })();
@@ -1132,38 +1231,47 @@ const jelly = (() => {
   G.roof(-12, -43.5, 12, -39, 22, 3); G.roof(-45, -33, -39, -20, 12, 3);
   G.lv(-3, 10.5, 15, 30, -4);                        // black shelf
   G.lv(-33, 6, -16.5, 22.5, 8);                      // curtain gallery
-  G.lv(-15, -27, 6, -12, 14);                    // under the bell
-  G.lv(-16.5, -3, -6, 7.5, 18);                      // the rising chain's rock
+  G.lv(-16.5, -1.5, -6, 7.5, 18);                       // the rising chain's rock
   G.lv(22.5, -9, 34.5, 4.5, 4);                      // wreck mast
   G.lv(25.5, 28.5, 36, 39, 6);                       // diving cradle
-  G.lv(-1.5, -12, 4.5, -9, 14);                      // where the jelly ride lands
-  G.knob(-24, -34, 5, 2); G.knob(23, 19, 2.5, -2); G.knob(-12, -1, 3, -1); G.knob(38, -24, 4, 4);   // reef heads
+  G.knob(-24, -34, 5, 2); G.knob(38, -24, 4, 4);   // reef heads
+  // the mother bell's doorstep, the throat that leads under her, and her own floor
+  G.lv(-6, -7.5, 6, 1.5, 14); G.lv(-3, -12, 3, -7.5, 14);
+  G.up(-6, -13.5, -3, -7.5, 22); G.up(3, -13.5, 6, -7.5, 22);
+  G.lv(-15, -27, 6, -12, 14); G.lv(6, -19.5, 13.5, -12, 14);
+  G.lv(7.5, -27, 13.5, -19.5, 26);                    // the reef head beside her crown
+  G.roof(-10.5, -27, 3, -13.5, 24, 2, 'ribs'); G.paint(-10.5, -27, 3, -13.5, 26, { skin: 'crown' });   // the bell's crown
+  G.roof(3, -25.5, 7.5, -21, 24, 2, 'flat');          // her lip: the one way from the reef head on to the crown
+  G.roof(3, -27, 7.5, -25.5, 24, 8, 'flat'); G.roof(3, -21, 7.5, -19.5, 24, 8, 'flat');
+  G.up(-19.5, -1.5, -16.5, 6, 8);                      // the curtain gallery reaches the foot of the chain rock
   const q = skin => ({ skin });
   G.trail('S-A', [[27, 6, 33], [13, 1, 37], [6, -4, 29]], 4.5, q('coral'));
   G.trail('D-A', [[23, 4, 0], [14, 0, 0], [9, -4, 11]], 4.5, q('coral'));
-  G.trail('B-C', [[-22, 8, 6.5], [-20.5, 11, -7], [-14, 14, -16]], 4.5, q('coral'));
-  G.trail('D-C', [[23, 4, -8], [17, 9, -16], [6, 14, -16]], 4.5, q('coral'));
-  G.trail('C-X', [[-10, 14, -12], [-10, 16, -7], [-11, 18, -2.5]], 4.5, q('chainway'));
+  G.trail('B-F', [[-22, 8, 6.5], [-20.5, 11, -5], [-11, 14, -3], [-5, 14, -3]], 4.5, q('coral'));
+  G.trail('D-F', [[23, 4, -2], [17, 9, -11], [8, 14, -5], [4.5, 14, -4]], 4.5, q('coral'));
   G.trail('B-H', [[-31.5, 8, 13], [-42, 2, 5], [-41, -4, -8], [-34, -8, -13]], 4.5, q('coral'));
-  G.cave('coral-cave', [[-9, -8, -10], [-22, -8, -10], [-30, -8, -12]], 5, 5.5);
-  for (const [x0, z0, x1, z1, y, skin] of [[-3, 10.5, 15, 30, -4, 'shelf'], [-33, 6, -16.5, 22.5, 8, 'curtain'], [-15, -27, 6, -12, 14, 'under'], [-16.5, -3, -6, 7.5, 18, 'chain'], [22.5, -9, 34.5, 4.5, 4, 'wreck'], [25.5, 28.5, 36, 39, 6, 'cradle']]) G.paint(x0, z0, x1, z1, y, { skin });
-  G.roof(-10.5, -27, 3, -13.5, 24, 2, 'ribs'); G.paint(-10.5, -27, 3, -13.5, 26, { skin: 'crown' });   // the bell's crown
+  G.lv(-43.5, -15, -37.5, -10.5, -8);                 // the foot of the west path
+  // coral caves through the roots of the reef
+  G.cave('coral-cave', [[11, -8, -10], [-9, -8, -10], [-22, -8, -10], [-30, -8, -12]], 5, 5.5);
+  G.cave('coral-cave-e', [[-9, -8, -10], [0, -8, -16], [10, -8, -30], [24, -8, -32]], 5, 5.5);
+  for (const [x0, z0, x1, z1, y, skin] of [[-3, 10.5, 15, 30, -4, 'shelf'], [-33, 6, -16.5, 22.5, 8, 'curtain'], [-15, -27, 13.5, -12, 14, 'under'], [-16.5, 0, -6, 7.5, 18, 'chain'], [22.5, -9, 34.5, 4.5, 4, 'wreck'], [-6, -12, 6, 1.5, 14, 'under']]) G.paint(x0, z0, x1, z1, y, { skin });
+  // reef canopies hang over the low gardens
+  G.roof(-3, 24, 15, 33, 3, 2); G.roof(-36, 15, -27, 25.5, 15, 2);
   P.room(-34, -8, -18, 9, 9, { h: 4, roof: 'dome', floor: false, skin: 'lamp', doors: [{ side: 's', at: 0, w: 3.6 }, { side: 'e', at: 0, w: 3.6 }] });   // H trench lamp
   P.br('S-mid', [31, 6, 29.2], [33.8, 5, 19], 2.6, { skin: 'chainway', sag: .3, look: 'rope', sway: { amp: .15, period: 5 } });
   P.disc(34.2, 5, 17, 2.4, { skin: 'coral' });
   P.br('mid-D', [33.6, 5, 15], [30, 4, 4.8], 2.6, { skin: 'chainway', sag: .3, look: 'rope', sway: { amp: .15, period: 5, phase: 2 } });
-  // up: ride a jelly, ride the gust, or go round the bell on her chain walk
-  P.ride('A-C', [0, -4, 9], [[0, 8, 6], [1.5, 16, -2], [1.5, 14, -7.5]], { look: 'balloon', color: '#e86ac8', speed: 7 });
-  P.pad('A-B', [-1.4, -4, 13], [-19, 8, 19], { kind: 'gust' });
-  P.deck(8.4, 14, -20, 5, 3, { skin: 'chainway' });
-  P.hx('C-T', -4, -20, 14.5, 3, 14, 26, PI / 2, 4.2, { skin: 'chainway', look: 'plank' });
-  P.br('helix-T', [-11.3, 26, -7.5], [-7, 26, -15.2], 3, { skin: 'chainway', sag: .15, look: 'rope' });
-  P.lift('D-up', 31, 4, -10.4, [0, 22, 0], { speed: 6, skin: 'basket' });
-  P.path('up-T', [[31, 26, -11.6], [21, 26, -26.5], [.8, 26, -22.6]], 3, { skin: 'chainway', look: 'plank' });
-  P.lift('H-C', -28, -8, -18, [0, 22, 0], { speed: 6, skin: 'basket' });
-  P.br('H-top', [-26.5, 14, -18], [-13.8, 14, -20], 2.8, { skin: 'chainway', sag: .2, look: 'rope' });
+  // up: ride a jelly, ride a warm vent, bounce on the jellies, climb her chains
+  P.ride('A-F', [0, -4, 9], [[0, 16, 8], [1.5, 17, 2], [1.5, 14, -4]], { look: 'balloon', color: '#e86ac8', speed: 7 });
+  P.pad('A-B', [-1.4, -4, 13], [-19, 8, 19], { kind: 'mushroom' });
+  P.pad('floor-D', [17, -8, 9], [26, 4, 1], { kind: 'mushroom' });
+  P.pad('C-F', [10, 14, -15.5], [11, 26, -23.5], { kind: 'mushroom' });
+  P.climb('C-T', [8, -19.5], [12.5, -19.5], 14, 26, 0, 'vine');
   P.lad('X-B', -16.5, 6.75, 8, 18, -PI / 2, { style: 'chain' });
-  P.zip('T-S', [0, 26, -15.6], [27.6, 6, 31.6], { shortcut: true });
+  P.lad('F-X', -6, .75, 14, 18, PI / 2, { style: 'chain' });
+  P.lift('H-up', -28, -8, -18, [0, 22, 0], { speed: 6, skin: 'basket' });
+  P.deck(-28, 14, -22.5, 6, 6, { skin: 'curtain', open: true });       // a lamp-keeper's perch high on the trench wall
+  P.zip('T-S', [0, 26, -14], [27.6, 6, 31.6], { shortcut: true });
   // THE TWO ROADS: glow pads hold while the lamps burn, shadow pads only while they are out
   const glow = [[23, 4.6, 29.8], [19.4, 2.6, 28.8], [17.6, .6, 25.8], [17.2, -1.8, 22.4]], dark = [[22, 2.6, 6.6], [19.6, .8, 9.6], [17.8, -1.2, 12.8], [17, -3, 16.2]];
   glow.forEach(([x, y, z], i) => P.disc(x, y, z, 1.5, { id: 'glow' + i, skin: 'glow', open: true, hold: 'none', when: { flag: 'dim', on: false } }));
@@ -1176,7 +1284,7 @@ const jelly = (() => {
   // where a story may light a second floor
   P.deck(-17.4, 14, -26, 4.6, 3, { id: 'q_swapA', skin: 'glow' });
   P.deck(-17.4, 14, -22, 4.6, 3, { id: 'q_swapB', skin: 'shade', on: false });
-  P.deck(2.4, 14, -29.2, 3.6, 2.6, { skin: 'under' });
+  P.deck(2.4, 14, -29.2, 3.6, 2.6, { skin: 'under', open: true });
 
   const posts = [[-1.6, -4, 27], [13.6, -4, 14], [-30.6, 8, 20.6], [32.4, 4, 3.4], [-14.6, 18, -1.6]];
   for (const [x, y, z] of posts) P.bump(x, y, z, 1.1, 2);
@@ -1212,16 +1320,17 @@ const jelly = (() => {
     },
     pieces: P.pieces, walks: P.walks,
     start: [30, 6, 35], exit: [-11, 18, 2],
-    checkpoints: [[30, 6, 35], [6, -4, 20], [-24, 8, 14], [-4, 14, -20], [-4, 26, -20], [-11, 18, 2], [28, 4, -2], [-34, -8, -18], [34.2, 5, 17], [2, 14, -10]],
+    checkpoints: [[30, 6, 35], [6, -4, 20], [-24, 8, 14], [-4, 14, -20], [-4, 26, -20], [-11, 18, 2], [28, 4, -2], [-34, -8, -18], [34.2, 5, 17], [0, 14, -3], [10.5, 26, -23]],
     sites, graph: 'a|b > c > top',
     flags: ['dim'],
     switches: [{ flag: 'dim', k: 'bell', at: [-12.4, 14, -14] }, { flag: 'dim', k: 'bell', at: [26, 6, 37.8] }, { flag: 'dim', k: 'bell', at: [32.4, 4, -3] }, { flag: 'dim', k: 'bell', at: [-30, 8, 8] }],
-    volumes: [{ k: 'dark', x: 0, y: -12, z: 0, w: 90, h: 46, d: 90, ambient: .68 }],
+    volumes: [{ k: 'dark', x: 0, y: -12, z: 0, w: 90, h: 46, d: 90, ambient: .68 }, { k: 'wind', x: -1, y: -8, z: 4.5, w: 4, h: 22.5, d: 4, v: [0, 9, 0] }],
     lights: [
-      { at: [6, 2, 20], r: 15 }, { at: [-24, 14, 14], r: 14 }, { at: [-4, 20, -20], r: 17 }, { at: [30, 12, 34], r: 11 }, { at: [28, 10, -2], r: 12 }, { at: [-34, -5, -18], r: 9 }, { at: [-11, 23, 2], r: 10 }, { at: [-4, 30, -20], r: 12 }],
-    gates: [{ id: 'g1', x: 1.5, y: 14, z: -10.5, w: 6, yaw: 0, needs: ['a', 'b'], any: true }, { id: 'g2', x: 3, y: 26, z: -22.7, w: 3, yaw: PI / 2, needs: ['c'] }],
+      { at: [6, 2, 20], r: 15 }, { at: [-24, 14, 14], r: 14 }, { at: [-4, 20, -20], r: 17 }, { at: [30, 12, 34], r: 11 }, { at: [28, 10, -2], r: 12 }, { at: [-34, -5, -18], r: 9 }, { at: [-11, 23, 2], r: 10 }, { at: [-4, 30, -20], r: 12 }, { at: [0, 18, -3], r: 11 }, { at: [10.5, 30, -23], r: 8 }, { at: [-28, 18, -22], r: 8 }, { at: [10, -4, -30], r: 9 }],
+    gates: [{ id: 'g1', x: 0, y: 14, z: -9.75, w: 6, yaw: 0, needs: ['a', 'b'], any: true }, { id: 'g2', x: 5.25, y: 26, z: -23.25, w: 4.5, yaw: PI / 2, needs: ['c'] }],
     zones: [{ x: -4, y: 14, z: -20, r: 8, yaw: 0, pitch: .36, dist: 9.4 }, { x: -4, y: 26, z: -20, r: 5, yaw: 0, pitch: .75, dist: 8.6 }, { x: 30, y: 6, z: 34, r: 5, yaw: .6, pitch: .46, dist: 9 }],
     secrets: [[-15.4, 14, -37.6], [-41, 8, 23.6], [2.4, 14, -29.8]],
+    nooks: [[-14.2, 14, -36], [-40, 8, 22], [-36.8, -8, -20.6], [28, 4, -7.4], [-28, 14, -22.5], [23, -8, -32]],
     chests: [[-14.2, 14, -36], [-40, 8, 22], [-36.8, -8, -20.6], [28, 4, -7.4]],
     props: ['bounce caps', 'glow shells', 'brass helmet posts', 'little knotted jellies', 'anchor blocks'],
     mechanic: { id: 'dark_pads', family: 'light solid' },
@@ -1253,7 +1362,7 @@ const jelly = (() => {
         coral(ex, y - 2.6 - hash(i, seed) * 2.4, ez, 1.1 + hash(seed, i) * .9, c, i + seed * 7);
       }
     };
-    reef(6, -4, 20, 18, 18, 1, 3); reef(-24, 8, 14, 16, 16, 2, 2); reef(-4, 14, -20, 20, 16, 3, 3); reef(-34, -8, -18, 9, 9, 4, 1); reef(28, 4, -2, 12, 14, 5, 2); reef(-40.6, 8, 23, 4.6, 4.6, 6, 1); reef(-15.4, 14, -36.8, 4.6, 4.6, 7, 1); reef(30, 6, 34, 9, 9, 8, 1); reef(2, -4, 9.4, 3, 3.6, 9, 1); reef(-11, 18, 2, 9, 9, 10, 1);
+    reef(0, 14, -3, 12, 9, 11, 1); reef(10.5, 26, -23, 6, 7, 12, 1); reef(6, -4, 20, 18, 18, 1, 3); reef(-24, 8, 14, 16, 16, 2, 2); reef(-4, 14, -20, 20, 16, 3, 3); reef(-34, -8, -18, 9, 9, 4, 1); reef(28, 4, -2, 12, 14, 5, 2); reef(-40.6, 8, 23, 4.6, 4.6, 6, 1); reef(-15.4, 14, -36.8, 4.6, 4.6, 7, 1); reef(30, 6, 34, 9, 9, 8, 1); reef(2, -4, 9.4, 3, 3.6, 9, 1); reef(-11, 18, 2, 9, 9, 10, 1);
     // each floor has its own glowing inlay: a shell spiral, curtain folds, the bell's eight-fold star, a compass
     for (let i = 0; i < 90; i++) { const t = i * .21, r = .5 + i * .074, c = i % 3 ? '#8a5aff' : '#c8a0ff'; K.lit(6 + Math.sin(t) * r, -4, 20 + Math.cos(t) * r, .34 + r * .06, .14, c, t, .004 + (i % 4) * .002); }
     for (let k = -3; k <= 3; k++) for (let i = 0; i < 22; i++) { const z = 8 + i * .58, x = -24 + k * 2 + Math.sin(i * .62 + k) * .55; K.lit(x, 8, z, .16, .52, k % 2 ? '#ff6ac8' : '#b84a98', Math.cos(i * .62 + k) * .5, .004 + (i % 2) * .002); }
@@ -1296,12 +1405,22 @@ const jelly = (() => {
     for (const [dx, dz] of [[-12.6, -3], [12.8, -9], [-6, -12.8], [6, -12.8]]) for (let j = 0; j < 16; j++) { K.box(bx + dx + Math.sin(j * .7) * .7, 20.4 - j * 1.1, bz + dz + Math.cos(j * .5) * .4, 1.5 - j * .06, 1.14, .22, j % 2 ? '#e86ac8' : '#c84ab0'); if (j % 3 === 0) K.glow(bx + dx + Math.sin(j * .7) * .7, 20.4 - j * 1.1, bz + dz + Math.cos(j * .5) * .4 + .15, .3, .3, .06, '#ffe0f8'); }
     art.sparkle(bx, 19, bz, 9, ['#c8a0ff', '#ffffff', '#8affff'], 9); art.sparkle(bx, 27, bz, 6, ['#ff9ae8', '#ffffff'], 4);
     // bounce caps at the gust, glow shells, brass helmet posts, anchors
-    for (const [x, y, z] of [[-1.4, -4, 13], [-19, 8, 19]]) { K.ringD(x, y, z, 1.35, '#ff9ae8', 14, .24, .02, true); K.ringD(x, y, z, .7, '#ffffff', 10, .18, .026, true); }
+    for (const [x, y, z] of [[-1.4, -4, 13], [-19, 8, 19], [17, -8, 9], [10, 14, -15.5]]) { K.ringD(x, y, z, 1.35, '#ff9ae8', 14, .24, .02, true); K.ringD(x, y, z, .7, '#ffffff', 10, .18, .026, true); }
     K.on(() => posts.forEach(([x, y, z], i) => { K.box(x, y + .7, z, .4, 1.4, .4, '#8a5a18', 0, 'metal'); K.box(x, y + 1.7, z, .95, .8, .95, '#d8a030', 0, 'metal'); K.box(x, y + 2.15, z, .55, .16, .55, '#d8a030', 0, 'metal'); for (const [dx, dz] of [[0, .5], [.5, 0], [-.5, 0]]) { K.box(x + dx, y + 1.7, z + dz, dx ? .06 : .48, .48, dz ? .06 : .48, '#8a5a18', 0, 'metal'); K.glow(x + dx * 1.08, y + 1.7, z + dz * 1.08, dx ? .05 : .32, .32, dz ? .05 : .32, i % 2 ? '#8affff' : '#ffe08a'); } }));
     K.on(() => blocks.forEach(([x, y, z]) => { K.box(x, y + .3, z, 1.6, .6, 1.6, '#3a3a50', .2, 'stone'); K.box(x, y + .9, z, .24, 1.1, .24, '#7a7a98', 0, 'metal'); K.box(x, y + 1.32, z, 1.1, .2, .2, '#7a7a98', .2, 'metal'); for (const e of [-1, 1]) K.box(x + e * .52, y + .78, z - e * .1, .2, .5, .2, '#7a7a98', .2, 'metal', 0, e * .5); }));
     const shell = (x, y, z, s, c) => { for (let i = -3; i <= 3; i++) { K.box(x + Math.sin(i * .36) * s, y + Math.cos(i * .36) * s * .8, z, s * .34, s * .9, s * .2, i % 2 ? c : tone(c, 1.25), 0, 'bone', 0, -i * .36); K.glow(x + Math.sin(i * .36) * s * 1.5, y + Math.cos(i * .36) * s * 1.22, z, s * .16, s * .16, s * .16, '#ffffff'); } K.box(x, y - .1, z, s * .9, s * .34, s * .5, c, 0, 'bone'); };
     K.on(() => { shell(-37, -7, -15.4, 1.1, '#ff8ab0'); shell(-30.6, 8.6, 7, .6, '#ffd08a'); shell(31.6, 4.6, -8, .6, '#c89aff'); });
     art.sparkle(-37, -5.6, -15.4, 1, ['#ffd0e8', '#ffffff'], 3);
+    // the doorstep and the throat under her: coral crowding both sides of the only way in, jelly lamps either hand
+    for (const e of [-1, 1]) { for (let i = 0; i < 4; i++) coral(e * (4.4 + hash(i, e) * .8), 22, -8.4 - i * 1.5, 1 + hash(e, i) * .6, CORAL[(i + 2 + e) % 5], i * 9 + e); for (let j = 0; j < 4; j++) K.glow(e * 3.04, 15.4 + j * 1.5, -7.46, .3, .5, .08, j % 2 ? '#8affff' : '#ff9ae8'); }
+    for (let k = -4; k <= 4; k++) K.glow(k * .8, 21.2 - Math.abs(k) * .12, -7.5, .5, .4, .5, k % 2 ? '#ff9ae8' : '#8affff', PI / 4);
+    // the diving cradle is planked
+    for (let i = 0; i < 12; i++) K.decal(30.75, 6, 29 + i * .84, 9.8, .78, i % 2 ? '#c89850' : '#a87a38', 0, .006, 'wood');
+    // the vent: a ring of warm stones and a column of rising bubbles
+    K.ringD(-1, -8, 4.5, 2, '#8affff', 18, .3, .02, true); K.ringD(-1, -8, 4.5, 1.1, '#ffffff', 12, .2, .03, true);
+    K.mover(-1, -8, 4.5, (b, l) => { for (let i = 0; i < 16; i++) l.box(Math.sin(i * 2.4) * (.4 + (i % 4) * .3), i * 1.4, Math.cos(i * 2.4) * (.4 + (i % 4) * .3), .22, .22, .22, i % 2 ? '#d8ffff' : '#8ae8e8'); }, (g, t) => { g.position.y = -8 + (t * 4) % 1.4 * 1; g.rotation.y = t * .8; });
+    // at the far ends of the coral caves: clumps that breathe light
+    for (const [x, z, c] of [[22.8, -32, '#ff9ae8'], [-29.4, -12, '#8affff'], [10, -10, '#d8ff8a']]) { for (let i = 0; i < 9; i++) { const ex = x + Math.sin(i * 2.4) * (.5 + i * .16), ez = z + Math.cos(i * 2.4) * (.5 + i * .14), h = .2 + hash(i, x) * .7; art.box(ex, -8 + h / 2, ez, .16, h, .16, '#3a2a68', 'leaf'); art.glow(ex, -7.86 + h, ez, .34, .26, .34, i % 3 ? c : '#ffffff', 0, i, 0); } art.sparkle(x, -6.4, z, 1.2, [c, '#ffffff'], 2); }
     // the trench lamp
     K.glow(-34, -3.3, -18, .9, .9, .9, '#d8ff8a', PI / 4); art.fire(-37.4, -6.6, -21.4, ['#d8ff8a', '#8affc8'], 1); art.fire(-30.6, -6.6, -21.4, ['#d8ff8a', '#8affc8'], 1);
     // the wreck: broken mast, yard, torn sail, a crow's nest and the hull below
@@ -1353,37 +1472,40 @@ const seed = (() => {
   G.lv(24, -15, 39, -1.5, 6);                        // the torn shelf
   G.lv(4.5, -21, 15, -12, 25);                      // the bite jetty
   G.lv(3, -16.5, 4.5, -12, 20);                      // the foot of its vine
+  G.lv(4.5, -30, 9, -21, 25);                        // and the root shelf under the high bough
+  G.lv(27, -22.5, 36, -16.5, 16);                    // a perch only the seed puffs reach
   G.lv(-39, -25.5, -28.5, -15, -5);                  // the grub pit
-  G.lv(-24, -31.5, -18, -22.5, 20);                  // the old stump by the leaf nest
+  // THE TWO ROOT GATES: the sapling's landing below the crown, and the bough landing before the bud
+  G.lv(-12, -1.5, 0, 4.5, 20); G.lv(-9, -7.5, -3, -1.5, 20);
+  G.up(-12, -7.5, -9, -1.5, 27); G.up(-3, -7.5, 0, -1.5, 27);
+  G.lv(3, -39, 9, -30, 32); G.lv(9, -36, 15, -31.5, 32);
+  G.up(9, -39, 15, -36, 38); G.up(9, -31.5, 15, -27, 38);
   G.void(39, -45, 45, 45);                           // the tear
   G.lv(34.5, 1.5, 39, 21, -8);                         // the crack the vine bridge spans
-  G.knob(-16, 33, 4.5, 4); G.knob(22, 36, 4, 3); G.knob(-22, -8, 4, 5);        // root knuckles
+  G.knob(-16, 33, 4.5, 4); G.knob(22, 36, 4, 3);      // root knuckles
   const q = { skin: 'root' };
   G.trail('S-A', [[29, 0, 26.6], [23, 0, 21], [16.6, 0, 23]], 4.5, q);
   G.trail('S-E', [[31, 0, 21], [27, 3, 10], [27, 6, -2]], 4.5, q);
   G.trail('A-B', [[-1, 0, 27], [-9, 4.5, 20.5], [-18.5, 10, 13]], 4.5, q);
-  G.trail('B-C', [[-24, 10, 5.8], [-30, 15, -4.5], [-30, 15, -8], [-14.5, 20, -12]], 4.5, q);
+  G.trail('B-F', [[-19, 10, 10], [-9, 15, 14], [-10, 20, 2]], 4.5, q);
   G.trail('A-E', [[14.6, 0, 16.2], [21.5, 3, 8], [26.5, 6, -2]], 4.5, q);
   G.trail('B-H', [[-33, 10, 7], [-42, 4, -3], [-41, -1, -14], [-33, -5, -15]], 4.5, q);
-  G.trail('C-T', [[1.5, 20, -21.5], [2, 23, -31], [9, 27, -39], [16, 30, -39], [19, 32, -34]], 4.5, q);
   // hollows under the roots
   G.cave('hollow-w', [[-37, 0, 15], [-26, 0, 13], [-16, 0, 5]], 5, 5.5);
   G.cave('hollow-c', [[-19, 0, -10], [-6, 0, -16], [6, 0, -12]], 5, 6);
-  for (const [x0, z0, x1, z1, y, skin] of [[-34.5, 6, -18, 22.5, 10, 'leaf'], [-15, -22.5, 3, -6, 20, 'crown'], [15, -36, 25.5, -24, 32, 'bud'], [24, -15, 39, -1.5, 6, 'torn'], [4.5, -21, 15, -12, 25, 'jetty'], [28.5, 21, 39, 31.5, 0, 'moss']]) G.paint(x0, z0, x1, z1, y, { skin });
+  for (const [x0, z0, x1, z1, y, skin] of [[-34.5, 6, -18, 22.5, 10, 'leaf'], [-15, -22.5, 3, -6, 20, 'crown'], [15, -36, 25.5, -24, 32, 'bud'], [24, -15, 39, -1.5, 6, 'torn'], [4.5, -30, 15, -12, 25, 'jetty'], [-12, -7.5, 0, 4.5, 20, 'bark'], [3, -39, 15, -30, 32, 'bark']]) G.paint(x0, z0, x1, z1, y, { skin });
   P.room(8, 0, 24, 18, 16, { h: 6.5, roof: 'cave', floor: false, skin: 'hollow', doors: [
     { side: 'e', at: -1, w: 4, h: 4 }, { side: 'n', at: 6.6, w: 3.4, h: 4 }, { side: 'n', at: -6, w: 3.6, h: 4 }, { side: 'w', at: 3.4, w: 3.8, h: 4 }] });   // A root hollow
   P.room(-34, -5, -20, 9, 9, { h: 4, roof: 'dome', floor: false, skin: 'grub', doors: [{ side: 's', at: 0, w: 3.6 }, { side: 'e', at: 0, w: 3.6 }] });   // H grub nest
-  // up: climb the sapling inside its hollow trunk, ride the seed puff, ride the pods, or take the root ways
-  P.climb('A-C', [-8, -6], [-4, -6], 0, 20, 0, 'vine');
-  P.pad('puff', [27.5, 6, -11], [13.5, 20, -6], { kind: 'leaf' });
-  P.path('EC-walk', [[14.6, 20, -4], [12, 20, -8], [2.8, 20, -10]], 3, { skin: 'branch', look: 'plank' });
-  P.lift('E-T', 30, 6, -16.5, [0, 26, 0], { speed: 7, skin: 'pod' });
-  P.path('pod-T', [[30, 32, -17.9], [30, 32, -28], [23, 32, -30]], 3, { skin: 'branch', look: 'plank' });
-  P.lift('H-C', -28, -5, -20, [0, 25, 0], { speed: 7, skin: 'pod' });
-  P.br('H-top', [-26.5, 20, -20], [-14.8, 20, -18], 3, { skin: 'branch', sag: .3, look: 'rope' });
+  // up: climb the sapling inside its hollow trunk, ride a seed puff, take the root way; on from the crown, the vine or the pod
+  P.climb('A-F', [-5.5, 4.5], [-1.5, 4.5], 0, 20, 0, 'vine');
+  P.pad('puff', [4, 0, 9], [-2.5, 20, 2], { kind: 'leaf' });
   P.lad('C-X', 4.5, -14, 20, 25, -PI / 2, { style: 'vine' });
-  P.zip('X-B', [6, 25, -19.5], [-20, 10, 12], { shortcut: true });
-  P.zip('T-S', [20, 32, -26], [33, 0, 24], { shortcut: true });
+  P.climb('X-F', [4.5, -30], [8.5, -30], 25, 32, 0, 'vine');
+  P.climb('crack', [34.5, 10], [34.5, 14], -8, 0, PI / 2, 'vine');           // a root ladder out of the crack
+  P.ride('C-F2', [0, 20, -20], [[0, 34, -20], [3, 35, -29], [6, 32, -33]], { look: 'balloon', color: '#c8f070', speed: 6 });
+  P.zip('X-E', [14.5, 25, -13], [29, 6, -9], { shortcut: true });
+  P.zip('T-S', [20, 32, -24.5], [33, 0, 24], { shortcut: true });
   P.zip('X-S', [12.6, 25, -13], [30.6, 0, 27], { shortcut: true });
   // LIVING PATHS: watered sprouts grow into bridges and ladders, and wilt again
   const grow = flag => ({ flag, on: true, secs: 2.5 });
@@ -1396,7 +1518,7 @@ const seed = (() => {
   P.deck(-22, 20, -24.6, 3, 3.6, { skin: 'branch', open: true });
   P.path('to-leaf', [[-13.6, 20, -20.6], [-21, 20, -24]], 3, { skin: 'branch', look: 'plank' });
   P.deck(-18, 20, -35.4, 5, 5, { skin: 'leaf', open: true });
-  P.deck(-4, 20, -36.5, 5, 4, { skin: 'leaf' });
+  P.deck(-4, 20, -36.5, 5, 4, { skin: 'leaf', open: true });
   P.path('to-seed', [[-7, 20, -21.4], [-13, 20, -29], [-6.4, 20, -36]], 3, { skin: 'branch', look: 'plank' });
   P.deck(38, 6, -15, 4.4, 4.4, { skin: 'torn', open: true });
 
@@ -1435,16 +1557,18 @@ const seed = (() => {
     },
     pieces: P.pieces, walks: P.walks,
     start: [34, 0, 28], exit: [10, 25, -14],
-    checkpoints: [[34, 0, 28], [8, 0, 24], [-26, 10, 14], [-6, 20, -14], [20.2, 32, -30], [10, 25, -14], [30, 6, -8], [-34, -5, -20], [2, 0, 11]],
+    checkpoints: [[34, 0, 28], [8, 0, 24], [-26, 10, 14], [-6, 20, -14], [20.2, 32, -30], [10, 25, -14], [30, 6, -8], [-34, -5, -20], [2, 0, 11], [-6, 20, 1], [6, 32, -35]],
     sites, graph: 'a|b > c > top',
     flags: ['vineA', 'vineB'],
     switches: [
       { flag: 'vineA', k: 'valve', at: [33, 6, -2.4], mode: 'timed', secs: 40 }, { flag: 'vineB', k: 'valve', at: [15, 0, 26.6], mode: 'timed', secs: 40 },
       { flag: 'vineB', k: 'valve', at: [-19.6, 10, 21], mode: 'timed', secs: 40 }, { flag: 'vineA', k: 'valve', at: [-13.4, 20, -18.2], mode: 'timed', secs: 40 }],
-    gates: [{ id: 'g1', x: -14, y: 20, z: -12.2, w: 4.5, yaw: Math.atan2(14.8, -6), needs: ['a', 'b'], any: true }, { id: 'g2', x: 27.4, y: 32, z: -28.7, w: 3, yaw: Math.atan2(-7, -2), needs: ['c'] }],
-    zones: [{ x: -6, y: 20, z: -14, r: 7, yaw: 0, pitch: .34, dist: 9.4 }, { x: 30, y: 6, z: -8, r: 6, yaw: -.7, pitch: .55, dist: 9.6 }, { x: 18, y: 32, z: -30, r: 5, yaw: 0, pitch: .7, dist: 8.6 }],
+    gates: [{ id: 'g1', x: -6, y: 20, z: -4.5, w: 6, yaw: 0, needs: ['a', 'b'], any: true }, { id: 'g2', x: 12, y: 32, z: -33.75, w: 4.5, yaw: PI / 2, needs: ['c'] }],
+    volumes: [{ k: 'wind', x: 31, y: 6, z: -13.5, w: 4, h: 11, d: 4, v: [0, 9, 0] }],
+    zones: [{ x: -6, y: 20, z: -14, r: 7, yaw: 0, pitch: .34, dist: 9.4 }, { x: -6, y: 20, z: 1.5, w: 12, d: 6, h: 6, yaw: 0, pitch: .55, dist: 8.4 }, { x: 30, y: 6, z: -8, r: 6, yaw: -.7, pitch: .55, dist: 9.6 }, { x: 18, y: 32, z: -30, r: 5, yaw: 0, pitch: .7, dist: 8.6 }],
     secrets: [[-4, 20, -37], [-18, 20, -36], [39, 6, -16]],
     chests: [[-2.6, 20, -37.4], [-19.4, 20, -37], [39, 6, -13.6], [-36.6, -5, -22.6]],
+    nooks: [[-2.6, 20, -37.4], [-19.4, 20, -37], [39, 6, -13.6], [-36.6, -5, -22.6], [31.5, 16, -20], [-6, 0, -16]],
     props: ['curled-leaf dew cups', 'soil balls', 'root threads', 'bread fruit', 'moss pillows'],
     mechanic: { id: 'vine_grow', family: 'growth' },
     find: { id: 'old_snail', name: 'The Snail Older Than The Tree', at: [34, 0, 29], r: 2.2, v: 'CARRY', p: { at: { x: 37, y: 0, z: 23 }, to: { x: 34.4, y: 0, z: 29 } } }
@@ -1458,7 +1582,7 @@ const seed = (() => {
     // a great root or branch: a bar that thins as it goes
     const limb = (pts, t0, t1, seed) => { for (let i = 0; i + 1 < pts.length; i++) K.beam(pts[i], pts[i + 1], t0 + (t1 - t0) * i / (pts.length - 1), BARK[(seed + i) % 3], 'bark', 2.2); };
     // roots crawling down the faces of the mounds
-    for (const [x, z, yaw, top, foot, len] of [[-34, 22.6, 0, 10, 0, 16], [-15, -5.9, 0, 20, 0, 4], [-1, -5.9, 0, 20, 0, 3], [24.5, -1.4, 0, 6, 0, 2], [32, -1.4, 0, 6, 0, 6], [4.5, -11.9, 0, 25, 20, 10], [15, -23.9, 0, 32, 0, 10]])
+    for (const [x, z, yaw, top, foot, len] of [[-34, 22.6, 0, 10, 0, 16], [-15, -5.9, 0, 20, 0, 3], [0, -5.9, 0, 20, 0, 3], [-12, 4.6, 0, 27, 0, 4], [-4, 4.6, 0, 27, 0, 4], [24.5, -1.4, 0, 6, 0, 2], [32, -1.4, 0, 6, 0, 6], [27, -16.4, 0, 16, 6, 9], [9, -11.9, 0, 25, 20, 6], [15, -23.9, 0, 32, 0, 10], [9, -26.9, 0, 38, 32, 6]])
       for (let u = .5, i = 0; u < len; u += 1.7, i++) {
         let px = x + u, y = top;
         for (let k = 0; y > foot + .3; k++) { const h = Math.min(2.2, y - foot), nx = x + u + Math.sin(k * 1.3 + i) * .5; art.box((px + nx) / 2, y - h / 2, z + .12, .34 - Math.min(.18, k * .03), h + .2, .3, BARK[(i + k) % 3], 'bark', 0, 0, Math.atan2(nx - px, h)); px = nx; y -= h; }
@@ -1502,6 +1626,13 @@ const seed = (() => {
       for (let i = 0; i < 4; i++) leafBall(x + sxa * (i / 1.5 - 1), y + h + .6 + (i % 2) * .4, z + sza * (i / 1.5 - 1), .7, seed + i);
     };
     arch(34, 0, 32.4, 0, 7, 6.4, 1); arch(23, 0, 21.2, PI / 2 - .2, 5, 4.6, 2); arch(2, 0, 12, 0, 5, 4.8, 3); arch(10, 25, -20, 0, 6, 5.6, 4);
+    // seed puffs rising off the torn shelf to the high perch
+    K.mover(31, 6, -13.5, (b, l) => { for (let i = 0; i < 12; i++) { const x = Math.sin(i * 2.4) * (.4 + (i % 3) * .5), z = Math.cos(i * 2.4) * (.4 + (i % 3) * .5); l.box(x, i * .95, z, .34, .34, .34, '#fffbe8', 'plain', 0, PI / 4, 0); b.box(x, i * .95 - .3, z, .05, .4, .05, '#8ad050'); } }, (g, t) => { g.position.y = 6.2 + (t * 2.2) % .95; g.rotation.y = t * .9; });
+    K.ringD(31, 6, -13.5, 1.8, '#f0ffa0', 18, .26, .03, true);
+    // root arches lace themselves over both gates
+    for (const [x, y, z, yaw] of [[-6, 27, -4.5, 0], [12, 38, -33.75, PI / 2]]) { const ax = Math.cos(yaw), az = -Math.sin(yaw); for (let i = -3; i <= 3; i++) { leafBall(x + ax * i * 1.5, y + 1.4 - i * i * .14, z + az * i * 1.5, 1, i + 9); K.glow(x + ax * i * 1.1, y - .2 - (i % 2) * .4, z + az * i * 1.1, .3, .3, .3, BLOOM[(i + 4) % 4]); } }
+    // toadstools and glow-moss in the root hollows and the grub nest
+    for (const [x, y, z] of [[-6, 0, -17.8], [5.6, 0, -10.6], [-18, 0, -8.6], [-36, 0, 16.6], [-37, -5, -22.6], [-30.8, -5, -17.4], [34, 16, -21], [-17.4, 10, 21]]) { for (let i = 0; i < 6; i++) { const ex = x + Math.sin(i * 2.4) * (.3 + i * .14), ez = z + Math.cos(i * 2.4) * (.3 + i * .12), h = .18 + hash(i, x) * .4; art.box(ex, y + h / 2, ez, .14, h, .14, '#f0e8c8', 'bone'); art.glow(ex, y + h + .08, ez, .44, .18, .44, i % 2 ? '#8ae8ff' : '#d8ff8a', 0, i, 0); } }
     // inside the root hollow: hanging roots, fireflies, moss pillows round the walls
     for (let i = 0; i < 26; i++) { const x = .4 + hash(i, 5) * 15, z = 17 + hash(i, 6) * 14, l = .5 + hash(i, 7) * 1.4; if (Math.hypot(x - 8, z - 24) < 3) continue; K.box(x, 6.4 - l / 2, z, .16, l, .16, i % 3 ? '#8a6038' : '#4a8a40', i); if (i % 4 === 0) K.glow(x, 6.3 - l, z, .24, .24, .24, '#ffe88a'); }
     art.sparkle(8, 3, 24, 6, ['#fff2a0', '#d8ff8a'], 4);

@@ -17,6 +17,8 @@ There are two modes:
 | `crawl.js` | Dungeon mode: floors, monsters, bosses, the exit ride, co-op sync |
 | `kit.js`, `fx.js`, `anim.js` | Block models, effects, weapon animation |
 | `scenes.js`, `world.js` | The 35 places and how they are built |
+| `layers.js`, `terrain.js`, `mechanics.js`, `maps_1.js` to `maps_8.js` | The 3D maps and the engine under them |
+| `places3d.js` | Which floors stand on a 3D map (list a floor there to switch it over) and where their monster rooms go |
 | `bestiary.js`, `critters_a.js` to `critters_f.js`, `base_a.js` to `base_c.js` | Monsters |
 | `quest.js`, `story.js`, `missions_action.js`, `missions_puzzle.js`, `hazards.js` | Quest director, dialogue, jobs and floor dangers |
 | `exits_a.js`, `exits_b.js` | The way off each floor |

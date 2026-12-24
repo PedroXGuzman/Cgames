@@ -1,6 +1,7 @@
 // The Empty Chair (CONTRACT3_STORY 4.6): acts and unlocks, memories, cinematics, Gran's tablecloth map, the home
 // camp, recap, saved progress and co-op sync. The data and save functions need no THREE and no DOM.
 import { folk, babble } from './questkit.js';
+import { LEGS, ROAD_OF, ROAD_TITAN, MAP_BOSS as ROAD_BOSS } from './roads.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -88,16 +89,15 @@ export const ROADS = {
 export const ACTS = [
   { n: 0, name: 'The Spill', maps: [], line: 'The bowl is empty, and something woke up.' },
   { n: 1, name: 'The Smell Stops', maps: ACT1, line: 'A bite is missing from the world. Gran says: go and ask round.' },
-  { n: 2, name: 'Four Roads', maps: MAP_IDS.slice(9, 33), line: 'Four roads. The table needs rain, a song, shadows and dice.' },
+  { n: 2, name: 'One Road', maps: MAP_IDS.slice(9, 33), line: 'Four roads leave the valley. This supper needs one of them.' },
   { n: 3, name: 'The Bitten Country', maps: ACT3, line: 'He has a name. Not all of us can hear it yet.' },
   { n: 4, name: 'Setting the Table', maps: ACT4, line: 'Set the table. Win back the chairs.' },
   { n: 5, name: 'The Last Bowl', maps: [], line: 'Supper is ready. He is at the door.' }
 ];
 export const BOSS_IDS = ['slimeking', 'wyrm', 'colossus', 'grumbletooth', 'the_referee', 'titan', 'voidking', 'finale',
   'aphid_empress', 'maestro_mantis', 'baron', 'sir_bloat', 'old_knot', 'undertow', 'nosegay', 'madame_mimicry', 'vell', 'lord_ricochet', 'dame_domino', 'tallyho'];
-// road bosses are fought inside their map (campaign rules), so helping the map counts them
-const MAP_BOSS = { sky_stalk: 'aphid_empress', sky_works: 'maestro_mantis', sky_spire: 'baron', river_market: 'sir_bloat', river_caves: 'old_knot', river_sea: 'undertow',
-  shadow_gala: 'nosegay', shadow_citadel: 'madame_mimicry', shadow_mint: 'vell', game_marbles: 'lord_ricochet', game_dice: 'dame_domino', game_table: 'tallyho' };
+// the map bosses are fought inside their map, so helping the map counts them; the road's titan is its own gate
+const ROAD_IDS = Object.keys(ROADS);
 export const BOSS_GATES = {
   slimeking: { name: 'King Gloop', when: 'the end of Act I', who: 'Gran', line: 'That is my STEW. Get my ladle out of it.' },
   wyrm: { name: 'The Cold Wyrm', when: 'after three Act III maps', who: 'Nib', line: 'It is cold like an empty kitchen.' },
@@ -106,6 +106,10 @@ export const BOSS_GATES = {
   the_referee: { name: 'The Referee', when: 'optional', map: 'pinball', optional: true, who: 'Flip', line: 'BING! He says suppers are against the rules!' },
   titan: { name: 'The Titan', when: 'before the volcano', who: 'Soot', line: 'He thinks the fire is his. Ask him nicely. Then hard.' },
   voidking: { name: 'Mordax the Void King', when: 'the end of the volcano', map: 'volcano', who: 'Mordax', line: 'Someone always goes without. Shall it be you?' },
+  road_sky: { name: 'Baron Brumble', when: 'the end of the sky road', who: 'Gran', line: 'He lent me that winter. Go and settle it.' },
+  road_river: { name: 'Undertow', when: 'the end of the river road', who: 'Nib', line: 'She has the egg, and she is not sharing.' },
+  road_shadow: { name: 'Magistrate Vell', when: 'the end of the shadow road', who: 'Gran', line: 'Jar number one. Bring it home.' },
+  road_parlour: { name: 'Madam Tallyho', when: 'the end of the parlour road', who: 'Nib', line: 'Beat her and we all get out of the box.' },
   finale: { name: 'Old Bottomless', when: 'Act V', who: 'Gran', line: 'Nobody swings in anger. He is hungry, not wicked. Feed him a beating.' }
 };
 export const MEMORIES = [
@@ -117,7 +121,8 @@ const UNTAKEN = { m3: 'The Baron lent me a winter of rain once. To stretch a sou
 const CHAIR_MARKS = [[3, 'lanterns'], [8, 'fire'], [12, 'band'], [24, 'bunting'], [40, 'tents'], [59, 'ladle']];
 
 /* ================= the save ================= */
-export function newSave() { return { v: 1, q: new Array(59).fill(0), boss: 0, seen: [], cur: null, last: '', brisket: 0 }; }
+// road: the road being walked (r), which walk of it this is (t) and how many stops are done (at); trips: walks finished
+export function newSave() { return { v: 1, q: new Array(59).fill(0), boss: 0, seen: [], cur: null, last: '', brisket: 0, road: null, trips: {} }; }
 // whatever was stored, hand back a whole save
 function sound(o) {
   const s = newSave();
@@ -128,19 +133,32 @@ function sound(o) {
   s.cur = o.cur && MAP_IDS.includes(o.cur.m) ? { m: o.cur.m, q: o.cur.q & 1, step: clamp(o.cur.step | 0, 0, 5) } : null;
   s.last = MAP_IDS.includes(o.last) ? o.last : '';
   s.brisket = o.brisket ? 1 : 0;
+  s.road = o.road && ROAD_IDS.includes(o.road.r) ? { r: o.road.r, t: o.road.t & 255, at: clamp(o.road.at | 0, 0, 3) } : null;
+  for (const r of ROAD_IDS) if (o.trips?.[r] > 0) s.trips[r] = o.trips[r] & 255;
   return s;
 }
 const beaten = (s, id) => !!(s.boss >> BOSS_IDS.indexOf(id) & 1);
 const helped = (s, id) => s.q[MAP_IDS.indexOf(id)] > 0;
 const count = (s, list) => list.filter(id => helped(s, id)).length;
 const chairsOf = s => s.q.filter(v => v).length;
-const roadsDone = s => Object.keys(ROADS).filter(r => count(s, ROADS[r].maps) === 6);
+// a road is walked once its titan is beaten (or, for an old save, once all six of its places were helped)
+const roadsDone = s => ROAD_IDS.filter(r => beaten(s, ROAD_TITAN[r]) || count(s, ROADS[r].maps) === 6);
 
 // which places are actually in the game. Unshipped ones are never offered, and Act II (the climb maps) passes by
 // itself until two of its roads are complete sets.
 let SHIPPED = () => true, TITLES = {};
 export function setShipped(has, titles = {}) { SHIPPED = has; TITLES = titles; }
-const roadsReady = has => Object.values(ROADS).filter(r => r.maps.every(has)).length >= 2;
+const roadsReady = has => Object.values(ROADS).some(r => r.maps.every(has));
+// the three places of one walk down a road; a place that is not in this build is stood in for by its twin
+export const legsOf = (r, t, has = SHIPPED) => LEGS[r][t & 1].map((id, i) => has(id) ? id : LEGS[r][~t & 1][i]).filter(has);
+// the next stop of the road being walked, or each road's first stop while none is chosen
+export function nextStops(save, has = SHIPPED) {
+  if (save.road) return [legsOf(save.road.r, save.road.t, has)[save.road.at]].filter(Boolean);
+  const turn = ROAD_IDS.reduce((n, r) => n + (save.trips?.[r] | 0), 0);     // the camp shows the roads in a new order each campaign
+  return ROAD_IDS.map((_, i) => ROAD_IDS[(i + turn) % 4]).map(r => legsOf(r, save.trips?.[r] | 0, has)[0]).filter(Boolean);
+}
+// Act II was passed automatically before the roads could be walked: a save that is already beyond it stays there
+const beyond = s => count(s, ACT3) > 0 || count(s, ACT4) > 0 || ['wyrm', 'colossus', 'titan', 'voidking', 'finale'].some(b => beaten(s, b)) || s.seen.includes('a3_in') || s.seen.includes('a3_in_alt');
 
 export function progress(save, has = SHIPPED) {
   const chairs = chairsOf(save), others1 = count(save, ACT1.slice(1));
@@ -150,19 +168,20 @@ export function progress(save, has = SHIPPED) {
   const stairs = helped(save, 'stairs'), n4 = count(save, ACT4.filter(m => m !== 'stairs' && m !== 'volcano')), a4 = (stairs ? 1 : 0) + Math.min(2, n4);
   const spilled = save.seen.includes('spill') || chairs > 0;
   const p1 = a1 === 3 && beaten(save, 'slimeking');
-  const p2 = p1 && (roads >= 2 || !roadsReady(has));
+  const p2 = p1 && (roads >= 1 || !roadsReady(has) || beyond(save));
   const p3 = p2 && a3 === 5 && beaten(save, 'wyrm') && beaten(save, 'colossus');
   const p4 = p3 && helped(save, 'volcano') && beaten(save, 'voidking');
   const act = !spilled ? 0 : !p1 ? 1 : !p2 ? 2 : !p3 ? 3 : !p4 ? 4 : 5;
   const open = helped(save, 'birthday') ? [...ACT1] : ['birthday'];
-  if (act >= 2) for (const r of Object.values(ROADS)) { for (const id of r.maps) { open.push(id); if (!helped(save, id)) break; } }
+  if (act >= 2) for (const id of nextStops(save, has)) if (!open.includes(id)) open.push(id);
   if (act >= 3) open.push(...(lev ? ACT3 : ['leviathan']));
   if (act >= 4) open.push(...ACT4.filter(m => m !== 'volcano' || (a4 === 3 && beaten(save, 'titan'))));
   // anywhere already helped can always be revisited
   MAP_IDS.forEach((id, i) => { if (save.q[i] && !open.includes(id)) open.push(id); });
   for (let i = open.length - 1; i >= 0; i--) if (!has(open[i])) open.splice(i, 1);
-  const need = act <= 0 ? { have: 0, of: 1 } : act === 1 ? { have: a1, of: 3 } : act === 2 ? { have: Math.min(2, roads), of: 2 } : act === 3 ? { have: a3, of: 5 } : act === 4 ? { have: a4 + (helped(save, 'volcano') ? 1 : 0), of: 4 } : { have: beaten(save, 'finale') ? 1 : 0, of: 1 };
-  const gate = act === 1 && a1 === 3 ? 'slimeking'
+  const need = act <= 0 ? { have: 0, of: 1 } : act === 1 ? { have: a1, of: 3 } : act === 2 ? { have: save.road?.at ?? 0, of: (save.road ? legsOf(save.road.r, save.road.t, has).length : 3) + 1 } : act === 3 ? { have: a3, of: 5 } : act === 4 ? { have: a4 + (helped(save, 'volcano') ? 1 : 0), of: 4 } : { have: beaten(save, 'finale') ? 1 : 0, of: 1 };
+  const walked = save.road && save.road.at >= legsOf(save.road.r, save.road.t, has).length;     // the titan waits
+  const gate = walked && act >= 2 ? 'road_' + save.road.r : act === 1 && a1 === 3 ? 'slimeking'
     : act === 3 && n3 >= 3 && !beaten(save, 'wyrm') ? 'wyrm' : act === 3 && n3 >= 5 && !beaten(save, 'colossus') ? 'colossus'
     : act === 4 && helped(save, 'volcano') && !beaten(save, 'voidking') ? 'voidking' : act === 4 && a4 === 3 && !beaten(save, 'titan') ? 'titan'
     : act === 5 && !beaten(save, 'finale') ? 'finale' : null;
@@ -177,7 +196,7 @@ function unlocked(s) {
   if (r.includes('river')) m.push('m4');
   if (r.includes('shadow')) m.push('m5');
   if (r.includes('parlour')) m.push('m6');
-  if (r.length >= 2) m.push('m7');
+  if (r.length >= 1) m.push('m7');
   if (count(s, ACT3) >= 3) m.push('m8');
   if (helped(s, 'stairs')) m.push('m9');
   if (helped(s, 'volcano')) m.push('m10');
@@ -188,25 +207,34 @@ export const journal = save => unlocked(save).map(id => MEMORIES.find(m => m.id 
 // a quest finished (mapId, 0|1) or a boss beaten (bossId); returns the new save and what it set off
 export function complete(save, mapId, qIndex = 0) {
   const s = sound(save), events = [], before = progress(s), mem = unlocked(s), roads = roadsDone(s), chairs = before.chairs;
+  if (mapId?.startsWith?.('road_')) mapId = ROAD_TITAN[mapId.slice(5)];
   const i = MAP_IDS.indexOf(mapId), had = i >= 0 && s.q[i] > 0, hadBoss = s.boss;
   if (i >= 0) {
     s.q[i] |= 1 << (qIndex & 1); s.last = mapId; s.cur = null;
-    if (MAP_BOSS[mapId]) s.boss |= 1 << BOSS_IDS.indexOf(MAP_BOSS[mapId]);
+    if (ROAD_BOSS[mapId]) s.boss |= 1 << BOSS_IDS.indexOf(ROAD_BOSS[mapId]);
+    // the campaign's road: the first stop chooses it, each stop in turn walks it
+    const r = ROAD_OF[mapId];
+    if (r) {
+      if (!s.road && legsOf(r, s.trips[r] | 0)[0] === mapId) s.road = { r, t: s.trips[r] | 0, at: 0 };
+      if (s.road?.r === r) { const legs = legsOf(r, s.road.t); if (legs[s.road.at] === mapId && ++s.road.at === legs.length) events.push({ k: 'cine', id: `road_${r}_peak` }); }
+    }
     if (!s.seen.includes('spill')) s.seen.push('spill');
   } else if (BOSS_IDS.includes(mapId)) s.boss |= 1 << BOSS_IDS.indexOf(mapId);
   else return { save: s, events };
+  if (s.road && ROAD_TITAN[s.road.r] === mapId) { s.trips[s.road.r] = (s.trips[s.road.r] | 0) + 1; s.road = null; }
   const after = progress(s), now = roadsDone(s), add = (k, id) => events.push({ k, id });
   const fresh = id => !(hadBoss >> BOSS_IDS.indexOf(id) & 1) && beaten(s, id);
   if (mapId === 'leviathan' && !had) { s.brisket = 1; add('cine', 'a3_brisket'); }
   for (const r of now) if (!roads.includes(r)) add('cine', `road_${r}_out`);
   for (const id of unlocked(s)) if (!mem.includes(id)) add('memory', id);
   if (fresh('slimeking')) add('cine', 'a1_end');
-  if (roads.length < 2 && now.length >= 2) add('cine', 'confession');
+  if (!roads.length && now.length) add('cine', 'confession');
   if (after.act > before.act) {
     add('act', ['0', 'I', 'II', 'III', 'IV', 'V'][after.act]);
     if (before.act === 3) add('cine', 'a3_end');
     if (before.act === 4) add('cine', 'a4_end');
-    // the roads of Act II are not in the game yet: the confession is heard on the way past them
+    if (after.act === 2 && before.act < 2 && roadsReady(SHIPPED)) add('cine', 'roads_open');
+    // a build without the roads hears the confession on the way past them
     if (after.act === 3 && before.act < 2) { add('cine', 'confession'); add('cine', 'a3_in_alt'); }
     else if (after.act === 3) add('cine', 'a3_in');
     if (after.act === 4) add('cine', 'a4_in');
@@ -225,9 +253,9 @@ export function recap(save, packs) {
   let thread;
   if (p.gate) thread = `${BOSS_GATES[p.gate].name} is waiting.`;
   else {
-    const want = p.act <= 1 ? (helped(save, 'birthday') ? ACT1 : ['birthday']) : p.act === 2 ? Object.values(ROADS).filter(r => count(save, r.maps) < 6).sort((a, b) => count(save, b.maps) - count(save, a.maps)).map(r => r.maps.find(m => !helped(save, m)))
+    const want = p.act <= 1 ? (helped(save, 'birthday') ? ACT1 : ['birthday']) : p.act === 2 ? nextStops(save)
       : p.act === 3 ? (helped(save, 'leviathan') ? ACT3 : ['leviathan']) : p.act === 4 ? (helped(save, 'stairs') ? ACT4 : ['stairs']) : [];
-    const next = want.find(id => !helped(save, id));
+    const next = p.act === 2 ? want[0] : want.find(id => !helped(save, id));
     const j = journal(save);
     thread = next ? `Next: ${PEOPLE[next].name}.` : j.length ? j[j.length - 1].line : 'Every door has been knocked on.';
   }
@@ -247,7 +275,8 @@ export function pack(save, run = {}) {
   for (let i = 0; i < 20; i++) bits.push(save.boss >> i & 1);
   let f = '';
   for (let i = 0; i < 144; i += 6) { let n = 0; for (let k = 0; k < 6; k++) n |= (bits[i + k] ?? 0) << k; f += B64[n]; }
-  return { g: [run.m ? MAP_IDS.indexOf(run.m) : -1, run.q ?? -1, run.step ?? -1, run.cine ? CINE_IDS.indexOf(run.cine) : -1, run.shot ?? 0, run.cursor ?? -1], f };
+  const road = save.road ? [ROAD_IDS.indexOf(save.road.r), save.road.t, save.road.at] : 0;
+  return { g: [run.m ? MAP_IDS.indexOf(run.m) : -1, run.q ?? -1, run.step ?? -1, run.cine ? CINE_IDS.indexOf(run.cine) : -1, run.shot ?? 0, run.cursor ?? -1, road], f };
 }
 export function unpack(obj) {
   const q = new Array(59).fill(0);
@@ -259,7 +288,8 @@ export function unpack(obj) {
     if (i < 118) q[i >> 1] |= 1 << (i & 1); else boss |= 1 << (i - 118);
   }
   const g = Array.isArray(obj?.g) ? obj.g : [];
-  return { q, boss, run: { m: MAP_IDS[g[0]] ?? null, q: g[1] ?? -1, step: g[2] ?? -1, cine: CINE_IDS[g[3]] ?? null, shot: g[4] ?? 0, cursor: g[5] ?? -1 } };
+  const road = Array.isArray(g[6]) && ROAD_IDS[g[6][0]] ? { r: ROAD_IDS[g[6][0]], t: g[6][1] & 255, at: clamp(g[6][2] | 0, 0, 3) } : null;
+  return { q, boss, road, run: { m: MAP_IDS[g[0]] ?? null, q: g[1] ?? -1, step: g[2] ?? -1, cine: CINE_IDS[g[3]] ?? null, shot: g[4] ?? 0, cursor: g[5] ?? -1 } };
 }
 
 /* ================= cinematics ================= */
@@ -292,8 +322,13 @@ const CINE = {
   ],
   a3_in: [
     S('map', [0, 30, 26], [0, 24, 20], [0, 0, 0], 4.4, '', '', 'mapAll', 'drum'),
-    S('camp', [-4, 3, 2], [-2, 2.6, 0], [-1, 1.2, -5], 5.4, 'Gran', 'Four roads and still he grows. Those are not mountains.', 'granPoints'),
+    S('camp', [-4, 3, 2], [-2, 2.6, 0], [-1, 1.2, -5], 5.4, 'Gran', 'All that way, and still he grows. Those are not mountains.', 'granPoints'),
     S('camp', [0, 5, 4], [0, 9, 12], [6, 6, -34], 6, 'Gran', 'Those are bite marks.', 'bitesAll', 'bite')
+  ],
+  roads_open: [
+    S('map', [0, 30, 26], [0, 22, 19], [0, 0, 0], 4, '', '', 'mapAll', 'drum'),
+    S('camp', [-4, 3, 2], [-2, 2.6, 0], [-1, 1.2, -5], 5.4, 'Gran', 'Four roads out of this valley. One will do for this supper.', 'granPoints'),
+    S('camp', [1, 4, 6], [0, 6, 10], [0, 1, -5], 4.2, 'Nib', 'Then we pick a door and go. Right to the end of it.', 'ask', 'chime')
   ],
   a3_brisket: [
     S('camp', [4, 2.4, 1], [3, 2, -.5], [1.6, 1, -4.4], 5, 'Brisket', 'Do not look at me. I was winning. From inside.', 'brisketSoggy', 'clang'),
@@ -335,6 +370,13 @@ for (const [r, def] of Object.entries(ROADS)) {
     S('camp', [1, 4, 6], [0, 6, 10], [0, 1, -5], 3.4, '', '', 'setOff:' + r, 'fanfare')
   ];
 }
+const PEAK = { sky: 'Top of the sky, noodle-heads. The Baron is home.', river: 'There is the sea. Mind her. She is only worried.', shadow: 'The Magistrate has it. Ask nicely, then firmly.', parlour: 'Last square. She will not let you off the board for free.' };
+for (const [r, line] of Object.entries(PEAK)) {
+  CINE[`road_${r}_peak`] = [
+    S('camp', [-4, 3, 2], [-2, 2.6, 0], [-1, 1.2, -5], 5.4, 'Gran', line, 'granPoints', 'drum'),
+    S('camp', [1, 4, 6], [0, 6, 10], [0, 1, -5], 3.4, '', '', 'setOff:' + r, 'fanfare')
+  ];
+}
 const OUT = { sky: ['I shall bring rain. Itemised.', 'baron'], river: ['I bring the baby. And my own pan.', 'undertow'], shadow: ['I will attend. I will sit in the dark bit.', 'vell'], parlour: ['I will come. Nobody ends anything without telling me.', 'tallyho'] };
 for (const [r, [line, who]] of Object.entries(OUT)) {
   CINE[`road_${r}_out`] = [
@@ -349,7 +391,8 @@ const WHOSE = { m1: 'birthday', m2: 'kitchen', m3: 'ledger', m4: 'egg', m5: 'jar
 for (const m of MEMORIES) CINE[m.id] = LOOKS.map(([a, b, look], i) => S('memory', a, b, look, i === 2 ? 6 : 3.6, i === 2 ? 'A memory' : '', i === 2 ? m.line : '', m.id + ':' + i, i === 0 ? 'music' : ''));
 export const CINES = Object.fromEntries(Object.entries(CINE).map(([id, shots]) => [id, { id, shots }]));
 const CINE_IDS = ['spill', 'a1_end', 'road_sky_in', 'road_sky_out', 'road_river_in', 'road_river_out', 'road_shadow_in', 'road_shadow_out', 'road_parlour_in', 'road_parlour_out',
-  'confession', 'a3_in', 'a3_brisket', 'a3_end', 'a4_in', 'a4_end', 'last_supper', 'epilogue', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'a3_in_alt', 'camp_plan'];
+  'confession', 'a3_in', 'a3_brisket', 'a3_end', 'a4_in', 'a4_end', 'last_supper', 'epilogue', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'a3_in_alt', 'camp_plan',
+  'roads_open', 'road_sky_peak', 'road_river_peak', 'road_shadow_peak', 'road_parlour_peak'];
 export const shotSeconds = shot => Math.max(shot.dur, shot.line.length / 26 + 2.2);
 
 /* ================= little builders for the sets ================= */
@@ -1112,7 +1155,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
   const persist = () => { try { storage?.setItem('lg-saga', JSON.stringify(save)); } catch {} };
   const S = {}, run = { m: null, q: -1, step: -1 };
   Object.defineProperty(S, 'save', { get: () => save });
-  S.reset = () => { save = newSave(); persist(); queue.length = 0; if (C) C.sig = ''; if (T) T.sig = ''; };
+  S.reset = () => { const trips = save.trips; save = newSave(); save.trips = trips; persist(); queue.length = 0; if (C) C.sig = ''; if (T) T.sig = ''; };
 
   /* ---------- DOM ---------- */
   const el = (tag, cls, at, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; at?.appendChild(e); return e; };
@@ -1281,8 +1324,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
     const id = MAP_IDS[M.cursor], p = progress(save);
     if (!M.isHost || !p.open.includes(id)) return;
     const picked = () => { const f = M.onPick; S.map.hide(); if (CP.on) S.camp.choose(id); f?.(id); };
-    const road = Object.keys(ROADS).find(r => ROADS[r].maps[0] === id);
-    if (road && !save.seen.includes(`road_${road}_in`)) play(`road_${road}_in`, picked); else picked();
+    if (!S.roadFilm(id, picked)) picked();
   }
   function toggleBook() {
     M.book = !M.book;
@@ -1414,11 +1456,13 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
   const CP = { on: false, me: null, gates: [], sig: '', first: null, onEnter: null, t: 0, offer: null, shut: false };
   function layGates() {
     if (!portals) return;
-    const p = progress(save);
-    let ids = p.open.filter(id => !save.q[MAP_IDS.indexOf(id)]);
-    if (!ids.length) ids = [...p.open];
-    const road = id => Object.values(ROADS).findIndex(r => r.maps.includes(id));
-    ids.sort((a, b) => (p.act >= 3 ? MAP_IDS.indexOf(b) - MAP_IDS.indexOf(a) : 0) || (p.act === 2 ? road(b) - road(a) : 0));
+    const p = progress(save), stops = p.act >= 2 ? nextStops(save) : [];
+    // the road's gates are told apart from the rest: in Act II they are the only ones, later they head the row mid-walk
+    let ids = p.open.filter(id => !save.q[MAP_IDS.indexOf(id)] && !ROAD_OF[id]);
+    if (p.act >= 3) ids.sort((a, b) => MAP_IDS.indexOf(b) - MAP_IDS.indexOf(a));
+    if (p.act === 2 && stops.length) ids = stops;
+    else if (save.road) ids = [...stops, ...ids];
+    else if (!ids.length) ids = [...stops, ...p.open.filter(id => !stops.includes(id))];
     if (CP.first && p.open.includes(CP.first)) ids = [CP.first, ...ids.filter(id => id !== CP.first)];
     ids = ids.slice(0, 4);
     if (p.gate) ids = ['boss_' + p.gate];
@@ -1431,8 +1475,9 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       // a lone boss gate stands in the middle of the path
       const boss = id.startsWith('boss_') && BOSS_GATES[id.slice(5)];
       const [x, z, yaw] = boss ? [7.6, -3.4, -.45] : GATES[i];
+      const road = ROADS[ROAD_OF[id]];
       const spec = boss ? { name: boss.name, line: boss.line.slice(0, 60), colors: ['#ff3b4f', '#ffd23d', '#2a0a14'] }
-        : packs?.[id]?.portal ?? { name: PEOPLE[id].name, line: (TITLES[id] ?? PEOPLE[id].line).slice(0, 60), colors: [PEOPLE[id].color, '#ffd23d', '#3a2a6a'] };
+        : packs?.[id]?.portal ?? { name: PEOPLE[id].name, line: (TITLES[id] ?? PEOPLE[id].line).slice(0, 60), colors: [road?.color ?? PEOPLE[id].color, '#ffd23d', '#3a2a6a'] };
       const gate = portals.build(id, spec, { x, y: 0, z, yaw });
       c.scene.add(gate.group); gate.open(1);
       return { id, gate };
@@ -1512,6 +1557,12 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
   };
 
   /* ---------- progress and co-op ---------- */
+  // a road's opening film, the first time its first stop is chosen
+  S.roadFilm = (id, then) => {
+    const r = ROAD_OF[id];
+    if (!r || save.road || save.seen.includes(`road_${r}_in`) || legsOf(r, save.trips?.[r] | 0)[0] !== id) return false;
+    return play(`road_${r}_in`, then), true;
+  };
   S.progressStep = (mapId, q, step) => { run.m = mapId; run.q = q; run.step = step; save.cur = { m: mapId, q, step }; persist(); };
   S.finish = (mapId, qIndex = 0) => {
     const res = complete(save, mapId, qIndex);
@@ -1535,9 +1586,14 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       const took = res => { save = res.save; owed.push(...res.events.filter(e => e.k === 'cine' || e.k === 'memory').map(e => e.id)); };
       for (let i = 0; i < 59; i++) for (let k = 0; k < 2; k++) if (r.q[i] >> k & 1 && !(seen.q[i] >> k & 1)) took(complete(save, MAP_IDS[i], k));
       for (let i = 0; i < 20; i++) if (r.boss >> i & 1 && !(seen.boss >> i & 1)) took(complete(save, BOSS_IDS[i]));
+      const was = JSON.stringify(seen.road), now = JSON.stringify(r.road);
+      if (was !== now && (!save.road || save.road.r === (r.road ?? seen.road).r)) {
+        if (!r.road && seen.road?.at >= 3) save.trips[seen.road.r] = Math.max(save.trips[seen.road.r] | 0, seen.road.t + 1);
+        save.road = r.road && { ...r.road };
+      }
       persist();
-    }
-    seen = { q: r.q, boss: r.boss };
+    } else if (r.road && !save.road) save.road = { ...r.road };
+    seen = { q: r.q, boss: r.boss, road: r.road };
     if (r.run.cine) {
       if (followed !== r.run.cine) { followed = r.run.cine; if (cine?.id !== followed) { queue.length = 0; if (cine) endCine(); play(followed); } }
       if (cine?.id === r.run.cine) while (cine && cine.i < r.run.shot && cine.i < cine.def.shots.length - 1) S.cine.next();
