@@ -604,7 +604,7 @@ export function createEventHost(ctx, factories) {
           C.seenBack = C.setbacks;
           if (ctx.me) ctx.me.hp = 100;
           ctx.callout?.('YOU LOSE GROUND!'); ctx.flash?.('#ff3b4f'); ctx.shake?.(.7); ctx.tone?.(400, 60, .8, 'sawtooth', .16);
-        } else if (C.knocks > C.seenKnock) ctx.toast?.(`A goblin is down! ${C.knocks}/${knockMax()} and you lose ground`);
+        } else if (C.knocks > C.seenKnock) ctx.toast?.(`A goblin is down! ${knockMax() - C.knocks} more and you lose ground`);
         C.seenKnock = C.knocks;
       }
       if (!C.said && C.t > .2) { C.said = true; ctx.say(C.row.speaker, C.row.go, C.row.color); }
@@ -639,7 +639,10 @@ export function createEventHost(ctx, factories) {
       if (st[0] === 0) return cur.row.how;
       let t = String(cur.mission.hud());
       for (const [re, to] of cur.row.hud ?? []) t = t.replace(re, to);
-      return cur.words(t) + (cur.knocks && cur.mission.setback ? ` · knocks ${cur.knocks}/${knockMax()}` : '');
+      // the same hearts the other set pieces show: one goes each time a goblin is knocked out
+      if (!cur.mission.setback) return cur.words(t);
+      const all = knockMax(), left = Math.max(0, all - cur.knocks);
+      return cur.words(t) + '  ' + '\u2665'.repeat(left) + '\u2661'.repeat(all - left);
     },
     target: () => cur?.mission.target() ?? null,
     camera: () => cur?.mission.camera?.() ?? null,
