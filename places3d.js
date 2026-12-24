@@ -45,6 +45,10 @@ const WINGS = {
   hourglass: { g2: [3, 3] },
   sky_spire: { g1: [7.2, 4], g2: [3, 3] },     // rolls swung round the posts in mid-air, and a big lunge jumped up to the roof beside g1
   titanwalk: { g1: [3, 3], g2: [3, 0] },
+  river_sea: { g1: [3, 3], g2: [3, 3] },
+  sky_stalk: { g1: [3, 3] },
+  game_dice: { g3: [3, 0] },
+  sky_pastures: { g2: [3, 3] },
   rave: { g2: [0, 3] },
   jelly: { g2: [0, 4] }
 };
