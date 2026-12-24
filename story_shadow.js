@@ -227,7 +227,7 @@ export default {
     {
       id: 'key', map: 'library', name: 'The Watchman\'s Key', reason: 'The Mint\'s night watchman reads at the library.', host: 'inkwell', beside: ['keyhook', 'bigkey'], boss: false,
       piece: { title: 'LIFT THE KEY', how: 'When his eyes open: STOP beside the wooden goblins', go: 'Creep while he dozes. Freeze when he looks!' },
-      say: { 'Head Librarian': 'Night Watchman', 'Back to the shelf.': 'Back in your jar!', 'a cookbook': 'a big key', 'HE SAW EVERYONE!': 'HE SAW THE WHOLE CREW!' },
+      say: { 'Into the Story': 'the open book', 'Head Librarian': 'Night Watchman', 'Back to the shelf.': 'Back in your jar!', 'a cookbook': 'a big key', 'HE SAW EVERYONE!': 'HE SAW THE WHOLE CREW!' },
       arrive: [
         { dur: 2.8, card: { small: 'STEP TWO', big: 'THE WATCHMAN\'S KEY', sub: 'Quiet, please' }, cam: 'wide', sfx: 'chime' },
         { who: 'host', line: 'Shh! The Mint\'s night watchman reads here.', dur: 3.2, do: [[0, 'mood', 'host', 'hush'], [0, 'mood', 'team', 'hush']] },

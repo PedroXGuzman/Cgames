@@ -280,7 +280,7 @@ export default {
         { who: 'sidekick', line: 'And if Bramble\'s out there, he\'ll see it too!', dur: 3.2, do: [[0, 'mood', 'sidekick', 'cheer'], [0, 'mood', 'host', 'idle'], [1, 'mood', 'team', 'ready']] }
       ],
       payoff: {
-        things: { bell: { is: 'bell', at: [1.9, -.5], hidden: true, scale: .2 } },
+        things: { bell: { is: 'bell', at: [2.7, -.2], hidden: true, scale: .2 } },
         shots: [
           { who: 'host', line: 'Look! On the peak. A red dot by a big white heap.', dur: 3.8, cam: 'wide', do: [[0, 'mood', 'host', 'point'], [0, 'sfx', 'fanfare'], [1, 'mood', 'team', 'look']] },
           { who: 'sidekick', line: 'BRAMBLE! I\'d know that hat anywhere!', dur: 3, do: [[0, 'mood', 'sidekick', 'cheer'], [0, 'mood', 'team', 'cheer'], [0, 'burst', 'sidekick', ['#ff8a8a', '#ffffff'], 50]] },

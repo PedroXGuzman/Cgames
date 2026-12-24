@@ -208,7 +208,7 @@ export default {
         ]
       },
       payoff: {
-        things: { scrap: { is: 'scrap', at: [-.3, 1.7, -.8], hidden: true, scale: .2 } },
+        things: { scrap: { is: 'scrap', at: [1.35, 1.95, .2], hidden: true, scale: .2 } },
         shots: [
           { who: 'host', line: 'Square FIVE! You can see the whole box from here!', dur: 3.6, cam: 'wide', do: [[0, 'mood', 'host', 'cheer'], [0, 'mood', 'team', 'cheer'], [0, 'burst', 'host', ['#ffd23d', '#8aff6a', '#ff8ad0'], 70], [0, 'sfx', 'fanfare']] },
           { who: 'host', line: 'This was stuck under the top rung. It\'s torn.', dur: 3.4, cam: { on: ['scrap', 'host'] }, do: [[0, 'show', 'scrap'], [0, 'grow', 'scrap', 1, .5], [0, 'mood', 'host', 'think'], [0, 'mood', 'team', 'idle'], [0, 'sfx', 'pop']] },
@@ -238,7 +238,7 @@ export default {
         { who: 'sidekick', line: 'That frog has a LANCE as well. Why a lance?', dur: 3.2, do: [[0, 'mood', 'sidekick', 'shock'], [0, 'mood', 'guide', 'idle'], [1, 'mood', 'team', 'ready']] }
       ] },
       payoff: {
-        things: { scrap: { is: 'scrap', at: [-.3, 1.7, -.8], hidden: true, scale: .2 } },
+        things: { scrap: { is: 'scrap', at: [1.35, 1.95, .2], hidden: true, scale: .2 } },
         shots: [
           { who: 'host', line: 'A turn! A real turn! Look at me go!', dur: 3.2, cam: 'wide', do: [[0, 'mood', 'host', 'dance'], [0, 'mood', 'team', 'cheer'], [0, 'burst', 'host', ['#5ad8ff', '#ff5a8a', '#ffd23d'], 70], [0, 'sfx', 'mend']] },
           { who: 'host', line: 'Oh, and this fell out of his sock. Sorry.', dur: 3.4, cam: { on: ['scrap', 'host'] }, do: [[0, 'show', 'scrap'], [0, 'grow', 'scrap', 1, .5], [0, 'mood', 'host', 'think'], [0, 'mood', 'team', 'idle']] },
@@ -267,11 +267,12 @@ export default {
         { who: 'sidekick', line: 'Then we cheat back. Politely.', dur: 3, do: [[0, 'mood', 'sidekick', 'think'], [0, 'mood', 'host', 'idle'], [1, 'mood', 'team', 'ready']] }
       ],
       payoff: {
-        things: { scrap: { is: 'scrap', at: [-.3, 1.7, -.8], hidden: true, scale: .2 } },
+        actors: { host: [.7, .5], guide: [-.5, -1.2], sidekick: [1.5, -.2], team: [-1.8, -.3] },
+        things: { scrap: { is: 'scrap', at: [1.35, 1.95, .2], hidden: true, scale: .2 } },
         shots: [
           { who: 'host', line: 'Checkmate! His crown popped clean off!', dur: 3.2, cam: 'wide', do: [[0, 'mood', 'host', 'cheer'], [0, 'mood', 'team', 'cheer'], [0, 'burst', 'host', ['#ffd23d', '#ffffff'], 70], [0, 'sfx', 'clang']] },
           { who: 'sidekick', line: 'Third bit! Read it, Peg. Read it!', dur: 3, cam: { on: ['scrap', 'sidekick'] }, do: [[0, 'show', 'scrap'], [0, 'grow', 'scrap', 1, .5], [0, 'mood', 'team', 'idle'], [0, 'mood', 'host', 'idle']] },
-          { who: 'guide', line: '"...AND THEN THE LID IS PUT BACK ON."', dur: 3.8, cam: { on: ['guide', 'scrap'], min: 3.4 }, do: [[0, 'mood', 'guide', 'sad'], [0, 'mood', 'sidekick', 'idle'], [0, 'sfx', 'sad']] }
+          { who: 'guide', line: '"...AND THEN THE LID IS PUT BACK ON."', dur: 3.8, cam: { on: ['guide'], min: 3.4, pitch: .3, yaw: -.2 }, do: [[0, 'mood', 'guide', 'sad'], [0, 'mood', 'sidekick', 'idle'], [0, 'sfx', 'sad']] }
         ]
       },
       after: {
@@ -302,11 +303,12 @@ export default {
         { who: 'sidekick', line: 'Then we tip HER first!', dur: 2.8, do: [[0, 'mood', 'sidekick', 'angry'], [0, 'mood', 'guide', 'idle'], [.8, 'mood', 'team', 'ready']] }
       ] },
       payoff: {
-        things: { big: { is: 'bigdie', at: [3.2, 3], scale: .7 }, scrap: { is: 'scrap', at: [-.3, 1.7, -.8], hidden: true, scale: .2 } },
+        actors: { host: [-.3, .5], guide: [-.5, -1.2], sidekick: [1.5, -.4], team: [-1.8, -.3] },
+        things: { big: { is: 'bigdie', at: [3.2, 3], scale: .7 }, scrap: { is: 'scrap', at: [1.35, 1.95, .2], hidden: true, scale: .2 } },
         shots: [
           { who: 'host', line: 'He\'s landing... he\'s landing... SIX!', dur: 3.6, cam: { on: ['big', 'host'] }, do: [[0, 'spin', 'big', 6], [1.4, 'spin', 'big', 0], [1.5, 'shake', .12, .5], [1.5, 'sfx', 'boom'], [1.5, 'burst', 'big', ['#ffd23d', '#ffffff'], 90], [1.6, 'mood', 'host', 'cheer'], [1.6, 'mood', 'team', 'cheer']] },
           { who: 'sidekick', line: 'He never decides anything. I\'m welling up.', dur: 3.4, do: [[0, 'mood', 'sidekick', 'sad'], [0, 'mood', 'team', 'idle'], [0, 'mood', 'host', 'idle']] },
-          { who: 'guide', line: 'Six. Exactly enough to reach the last square.', dur: 3.6, cam: { on: ['guide', 'scrap'] }, do: [[0, 'show', 'scrap'], [0, 'grow', 'scrap', 1, .5], [0, 'mood', 'guide', 'think']] }
+          { who: 'guide', line: 'Six. Exactly enough to reach the last square.', dur: 3.6, cam: { on: ['guide'], min: 3.4, pitch: .3, yaw: -.2 }, do: [[0, 'show', 'scrap'], [0, 'grow', 'scrap', 1, .5], [0, 'mood', 'guide', 'think']] }
         ]
       },
       after: {

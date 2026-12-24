@@ -1511,7 +1511,7 @@ export function createCrawl(api) {
   const voters = () => api.mates().map(q => q.peer);
   const castStage = anchors => ({ scene, camera: api.camera, anchors, heightAt: api.heightAt, chairs: run.tale ? 0 : partyChairs(), party: api.sceneParty(), hide: [...api.sceneHide(), ...run.mobs.map(m => m.rig.root), ...(run.boss ? [run.boss.rig.root] : [])], host: () => run.host, voters });
   // on a 3D floor the walls a camera must not look through can be further off
-  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {}, { sub: stopOf(run.sk), again: !run.tale && saga.save.q[MAP_IDS.indexOf(run.sk)] > 0 });      // again: that chair is already at the table
+  const floorStage = () => Object.assign(castStage(run.at), run.deep ? { reach: 28 } : {}, run.tale && run.out ? { hide: [...castStage(run.at).hide, run.out.ex.group] } : {}, { sub: stopOf(run.sk), again: !run.tale && saga.save.q[MAP_IDS.indexOf(run.sk)] > 0 });      // again: that chair is already at the table
   const campStage = () => ({ saga, scene: saga.camp.scene, camera: saga.camp.camera, host: () => run.host, voters });
   const arenaStage = () => castStage({ start: at3(me.x, me.z), door: at3(api.toWorld(run.exit[0]), api.toWorld(run.exit[1])) });
   // a guest is told which scene the host is in, and asks where to play it
@@ -2587,7 +2587,7 @@ export function createCrawl(api) {
     const place = run.beat === 'camp' ? (run.tale ? TALES[run.tale].campName ?? 'Camp' : 'Camp') : run.temple ? TEMPLE.name : boss ? BOSSES[boss]?.name ?? 'The act boss' : (run.tale && saga.label(run.sk)) || PEOPLE[run.sk]?.name || '';
     const risk = run.boss || run.temple || run.layout && rooms.busy();
     const stats = (run.tale ? `${n} of ${saga.chapters.length} ${TALES[run.tale].count ?? 'chapters'}` : `${n} ${n === 1 ? 'chair' : 'chairs'}`) + (risk ? '   ' + '♥'.repeat(Math.max(0, run.lives)) : '');
-    const text = [place, stats, goalLine()].join('|');
+    const text = [place, stats, tw(goalLine())].join('|');
     if (text !== run.hudText) { run.hudText = text; const [a, b, c] = text.split('|'); $('crawlFloor').textContent = a; $('crawlStats').textContent = b; $('crawlGoal').textContent = c; }
     $('xpFill').style.width = run.xp / (run.level * 40) * 100 + '%';
   }

@@ -1,6 +1,6 @@
 // A tale's data made visible (the format is at the top of tales.js): its camp and gates, its own film sets,
 // and its cutscenes, which run on the story_scenes.js player (actors, framing, typing, skip votes, co-op).
-const GATES = [[-12.5, -2.5, .6], [-7.6, -10.5, .22], [8.4, -10.5, -.22]], NEXT_GATE = [2.8, -7.2, -.14];      // ahead of you, on screen even held upright
+const GATES = [[-12.5, -2.5, .6], [-7.6, -10.5, .22], [8.4, -10.5, -.22]], NEXT_GATE = [.6, -7.4, -.04];      // straight ahead: the whole sign is on screen even held upright
 const SEATS = [[-3.6, 2.2], [3.6, 2.2], [-6, 3.8], [6, 3.8], [-3, -7], [3, -7]];
 const TINY = [[0, 0, 0, .01, .01, .01, '#000000']];
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -148,14 +148,15 @@ export function createTaleStage({ THREE, kit, tone, say, portals, stories, api, 
       const each = (id, fn) => id === 'team' ? goblins.forEach(fn) : actors.has(id) && fn(actors.get(id), 0);
       const pointsOf = id => {
         const a = actors.get(id);
-        if (a) return T.body(a);
+        // T.body is only wide along x: on a floor the camera often looks down x, so widen along z as well
+        if (a) { const q = a.at(), w = .5 * a.size; return [...T.body(a), { x: q.x, y: q.y + .8, z: q.z - w }, { x: q.x, y: q.y + .8, z: q.z + w }]; }
         const g = things.get(id);
         if (!g) return [];
         g.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(g);
         if (!Number.isFinite(box.max.y)) return [g.position.clone()];
-        const z = (box.min.z + box.max.z) / 2;
-        return [{ x: box.min.x, y: box.min.y, z }, { x: box.max.x, y: box.min.y, z }, { x: box.min.x, y: box.max.y, z }, { x: box.max.x, y: box.max.y, z }];
+        const z = (box.min.z + box.max.z) / 2, x = (box.min.x + box.max.x) / 2;
+        return [{ x: box.min.x, y: box.min.y, z }, { x: box.max.x, y: box.min.y, z }, { x: box.min.x, y: box.max.y, z }, { x: box.max.x, y: box.max.y, z }, { x, y: box.min.y, z: box.min.z }, { x, y: box.max.y, z: box.max.z }];
       };
 
       /* ----- what happens ----- */
@@ -189,7 +190,10 @@ export function createTaleStage({ THREE, kit, tone, say, portals, stories, api, 
         const c = s.cam;
         const cam = c?.pos ? R2 => u => {
           const k = T.ease(u), look = mix(raw(c.look), raw(c.look2 ?? c.look), k), pos = mix(raw(c.pos), raw(c.pos2 ?? c.pos), k);
-          return { pos: tall ? mix(look, pos, 1.45) : pos, look };
+          if (tall) return { pos: mix(look, pos, 1.45), look };
+          // on its side a title card is deep: stand back a little and ride higher, so feet stay above it
+          const far = mix(look, pos, 1.12), dip = s.card ? .8 : 0;
+          return { pos: { ...far, y: far.y - dip }, look: { ...look, y: look.y - dip } };
         } : R2 => {
           const buddy = ['team', 'host', 'guide', 'sidekick'].find(id => id !== s.who && actors.has(id));
           const names = c === 'wide' ? [...actors.keys(), ...things.keys()].filter(id => things.get(id)?.visible !== false) : c?.on ?? (speaker ? [s.who, buddy].filter(Boolean) : [...actors.keys()]);
@@ -205,13 +209,30 @@ export function createTaleStage({ THREE, kit, tone, say, portals, stories, api, 
               if (dx * R.fx + dz * R.fz < -.3 && Math.hypot(dx, dz) < 3) side += Math.sign(dx * R.rx + dz * R.rz);
             }
           }
-          const shot = T.frame(R2, { points, faces, yaw: c?.yaw ?? (side ? -Math.sign(side) * .32 : i % 2 ? .22 : -.22), pitch: c?.pitch ?? .18, min: c?.min ?? 4.4 });
-          const [z0, z1] = c?.zoom ?? [1.08, .95];
+          // never a shot with somebody's shoulder over the speaker's face: try other sides until it is clear
+          const yaw = c?.yaw ?? (side ? -Math.sign(side) * .32 : i % 2 ? .22 : -.22);
+          let shot = null, hits = Infinity;
+          const walled = R2.bad ?? 0;
+          for (const turn of [0, -2 * yaw, .45, -.45, .8, -.8, 1.1, -1.1]) {
+            const tried = T.frame(R2, { points, faces, yaw: yaw + turn, pitch: c?.pitch ?? .18, min: c?.min ?? 4.4 });
+            const n = speaker && names.includes(s.who) ? covered(T.poseOf(R2, tried, 1).pos, speaker, actors, goblins) + (tried.bad ? 9 : 0) : 0;
+            if (n < hits) { shot = tried; hits = n; }
+            if (!n) break;
+          }
+          R2.bad = Math.max(walled, shot.bad);                // only the chosen side decides what has to melt
+          const [z0, z1] = c?.zoom ?? [1.08, tall ? 1 : .95];      // upright there is no width to push into
           return u => T.poseOf(R2, shot, lerp(z0, z1, T.ease(u)));
         };
         const cues = [...(s.do ?? [])].sort((a, b) => a[0] - b[0]).map(([t, verb, ...args]) => [t, q => verbs[verb]?.(q, ...args)]);
         // whoever talks gets looked at
         if (speaker) cues.unshift([0, () => { for (const [, a] of actors) if (a !== speaker) a.eyesOn = speaker; for (const g of goblins) if (g !== speaker) g.eyesOn = speaker; }]);
+        // and nobody says a line with their back to us (unless the shot itself turns them to something)
+        if (speaker && s.who !== 'team' && !(s.do ?? []).some(q => (q[1] === 'face' || q[1] === 'walk') && q[2] === s.who)) cues.push([0, () => {
+          const to = speaker.face?.at?.() ?? speaker.face, from = speaker.at();
+          if (!to) return;
+          const turned = Math.abs(Math.atan2(Math.sin(Math.atan2(to.x - from.x, to.z - from.z) - Math.atan2(viewer.x - from.x, viewer.z - from.z)), Math.cos(Math.atan2(to.x - from.x, to.z - from.z) - Math.atan2(viewer.x - from.x, viewer.z - from.z))));
+          if (turned > 1.3) speaker.face = viewer;
+        }]);
         return { who: who?.name ?? '', line: s.line ?? '', dur: s.dur ?? 3.5, speaker, vo: who?.vo, ink: who?.ink, card: s.card, sfx: s.sfx, cam, cues };
       });
 
@@ -229,6 +250,24 @@ export function createTaleStage({ THREE, kit, tone, say, portals, stories, api, 
       };
     };
   };
+
+  // how much of the speaker's face other people stand in front of, seen from `eye`
+  function covered(eye, speaker, actors, goblins) {
+    const s = speaker.at(), others = [...actors.values(), ...goblins.slice(1)].filter(a => a !== speaker && a.visible);
+    let n = 0;
+    for (const [side, up] of [[0, 1.15], [-.22, 1.15], [.22, 1.15], [0, .95], [0, 1.35]]) {
+      const dx = s.x - eye.x, dz = s.z - eye.z, len = Math.hypot(dx, dz) || 1;
+      const t = { x: s.x - dz / len * side * speaker.size, y: s.y + up * speaker.size, z: s.z + dx / len * side * speaker.size };
+      const vx = t.x - eye.x, vz = t.z - eye.z, l2 = vx * vx + vz * vz || 1;
+      if (others.some(a => {
+        const p = a.at(), k = ((p.x - eye.x) * vx + (p.z - eye.z) * vz) / l2;
+        if (k <= 0 || k >= .93) return false;
+        const y = eye.y + (t.y - eye.y) * k;
+        return Math.hypot(eye.x + vx * k - p.x, eye.z + vz * k - p.z) < .52 * a.size && y > p.y && y < p.y + 1.75 * a.size;
+      })) n++;
+    }
+    return n;
+  }
 
   /* ---------- camp ---------- */
   const CP = { on: false, gates: [], sig: '', offer: null, set: null, setSig: '', folk: [], t: 0, me: null, camera: null };

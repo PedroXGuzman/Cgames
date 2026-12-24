@@ -164,6 +164,7 @@ export function createTale(def, ctx) {
     if (typeof s !== 'string') return s;
     for (const table of [here?.say, !here ? def.finale.say : null, def.say]) for (const [a, b] of Object.entries(table ?? {})) s = s.split(a).join(b);
     const guide = nameOf(def.guide), side = nameOf(def.sidekick);
+    s = s.split('Have some stew and try again').join('Catch your breath and try again');     // the chairs story's supper, not this one's
     if (guide) s = s.replace(/\bGran\b/g, guide);
     if (side) s = s.replace(/\bNib\b/g, side);
     return s;
