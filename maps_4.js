@@ -1107,6 +1107,8 @@ const hoard = (() => {
     RM(39, 10, -6, 7, 7, { h: 4, roof: 'flat', floor: false, skin: 'tunnel', doors: [{ side: 'w', at: 0, w: 3, id: 'strong', when: { flag: 'strong' } }] }),
     // treasure that stands about, clear of the calm middles
     HB(20.5, 0, 28, 2, 3.6, 2), HB(-3.5, 0, 18, 1.6, 1.6, 1.4), HB(2.2, 0, 18.4, 3, 3, 1.8), HB(-39.4, 0, 14, .8, 4, 3), HB(-11, 18, -24, 6, 3.4, 3), HB(-15.4, 18, -7, 1.6, 1.4, 1.4),
+    // the palisade beside the last gate runs out to the edge: no hopping round the end of the doors
+    { k: 'wall', a: [-3.4, 17.6, -26.9], b: [-8.8, 17.6, -28.1], h: 4, t: .7, skin: 'planks' },
     // great stalagmites of gold-veined rock
     ...[[-33, -4], [36, 17], [10, -4], [-12, 26], [26, 18], [-38, 0], [34, -34], [4, -24]].map(([x, z]) => BK(x, 0, 14, z, 2.6, 2.6, { skin: 'cavern' }))
   ];
