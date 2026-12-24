@@ -497,6 +497,8 @@ const sky_pastures = (() => {
     puffy(26.6, 0, -9, 1.8), puffy(26.2, 0, -5.9, 1.8), puffy(26.6, 0, -2.8, 1.8),
     puffy(5.4, 8, 28.2, 1.7), puffy(2.4, 8, 30.6, 1.7),
     deck(-1.8, 8, 32.2, 4.6, 4.6, { skin: 'straw', look: 'cloud', hold: 'none', open: true }),
+    // the west cloud bank runs on out into the sky: the land stops at the box, and a roll swung round its end
+    { k: 'wall', a: [-43.6, -6, -9], b: [-47.5, -6, -9], h: 14, t: 2, skin: 'cloudcliff' },
     // the lambs' den, held shut until someone stands on the bell
     { k: 'room', x: -28, y: 10, z: -28.5, w: 5.4, d: 5.4, h: 3.6, roof: 'dome', skin: 'rain', doors: [{ side: 's', w: 2.4, h: 2.8, when: { flag: 'baa' } }] },
 
@@ -925,6 +927,9 @@ const game_orrery = (() => {
     stairs([[26, 10, 7.8], [28, 13, -6], [21, 16, -15], [5.6, 18, -15]]),             // B-C
     stairs([[7.6, 18, -23.4], [15.4, 22, -19], [13, 26, -6.4], [4.2, 26, -7.4]]),                          // C-T
     lift(7.6, 8, 4, 4, 4, [0, 18, -7], { skin: 'arm' }),                          // O-T
+    // the lift sets down in a pen of its own behind g3: from the stair head beside it a goblin walked round that gate, and
+    // down the stairs to the far side of g2
+    { k: 'wall', a: [4.9, 24, -5.4], b: [15.4, 24, -5.4], h: 5, t: .6, skin: 'brass' },
     bridge([-8.6, 18, -30], [-27, 14, -28], { sag: .2, skin: 'arm' }),            // C-X
     zip([-33.5, 14, -23.4], [-29.5, 4, 11], { shortcut: true }),                 // X-A, a wire down
     stairs([[31, 10, 9], [37, 3, -8], [33, -4, -23.5]]),                        // B-H
@@ -1136,10 +1141,11 @@ const titanwalk = (() => {
     // behind the crown
     // the pocket in his beard, over a swinging rope
     bridge([-33.4, 6, 8], [-40, 6, 8], { sag: .3, skin: 'rope', sway: { amp: .6, period: 7 } }), deck(-42, 6, 8, 5, 6, { skin: 'saddle' }),
-    // the goatherd's store, open to whoever has a friend on the bell
-    { k: 'room', x: 37.6, y: 18, z: -2.2, w: 6.6, d: 5.4, h: 3.6, roof: 'gable', skin: 'hut', doors: [{ side: 'w', w: 2.4, h: 2.8, when: { flag: 'goat' } }] },
+    // the goatherd's store, open to whoever has a friend on the bell. Both huts stand a pace in from the cliff: flush with
+    // the lip, a roll could wedge a goblin between the back wall and the drop
+    { k: 'room', x: 36.5, y: 18, z: -2.2, w: 4.4, d: 5.4, h: 3.6, roof: 'gable', skin: 'hut', doors: [{ side: 'w', w: 2.4, h: 2.8, when: { flag: 'goat' } }] },
     // a stilt hut you can walk into, on the village's back porch
-    room(25.4, 14, 10.8, 5, 5.6, 'w', { skin: 'hut', roof: 'gable', h: 3.6 }),
+    room(24.9, 14, 10.8, 4, 5.6, 'w', { skin: 'hut', roof: 'gable', h: 3.6 }),
 
     hid(22, 14, 20, 1.4, 2.6, 1.4), hid(7, 14, 19, 1.6, 2.6, 1.6), hid(-30.8, 6, 12.8, 1.8, 3, 1.8), hid(-5, 22, -25, 1.6, 3.4, 1.6),
     hid(28.6, 32, -36.6, 1.4, 4, 1.4), hid(-17.5, 0, 21, 6, 3.4, 3), hid(-2.5, 0, -.2, 11, 3.4, 3.6)       // and fallen chips of him
