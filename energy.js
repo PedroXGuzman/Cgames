@@ -1,7 +1,15 @@
 // Pep meter (dungeon weapons never break, they just tire you out), team quest items and campaign progress.
 // No THREE here: two small DOM HUDs plus plain state. Works headless (no document) for tests.
 
-export const PEP = { max: 100, regen: 18, slow: 8, slowTime: 0.6, spoon: 8, dodge: 20, soup: 40, dance: 3 };
+export const PEP = { max: 100, regen: 24, slow: 8, slowTime: 0.6, spoon: 8, dodge: 20, soup: 40, dance: 3, hit: 2, hitEvery: 0.8 };
+// Pep per second of flat-out use, by rarity C U R E L M SOVEREIGN. A press costs this times the time it ties the goblin up.
+// Up to Rare it is only a ceiling on the weapon's own price; from Epic up it is the price, so the strong ones all tire you.
+const RATE = [8, 10, 14, 16, 17, 17.5, 20];
+export function price(rarity, own, cool) {
+  if (!(own > 0)) return 0;
+  const rank = rarity ?? 0, n = Math.round((RATE[rank] ?? 8) * Math.max(0.05, Math.min(2.5, cool || 0.5)) * 10) / 10;
+  return rank >= 3 ? n : Math.min(own, n);
+}
 const FIXED = { 10: 25, 11: 22, 13: 45, 30: 14, 31: 70 };          // by weapon index: shrink, bubble, hole, daggers, mask
 const FREE = [0, 38, 39];                                          // spoon and the two beast weapons
 
@@ -40,7 +48,7 @@ const uScale = () => parseFloat(getComputedStyle(doc().documentElement).getPrope
 
 /* ---------- shared look (falls back when the page's variables are missing) ---------- */
 const CSS = `
-.lg-pep{position:fixed;z-index:3;pointer-events:none;width:0;height:0}
+.lg-pep{position:fixed;z-index:2;pointer-events:none;width:0;height:0}
 .lg-pep canvas{position:absolute;transform:translate(-50%,-50%)}
 .lg-pep.winded canvas{animation:lgshake .3s linear}
 .lg-pop{position:absolute;left:0;top:0;transform:translate(-50%,-92px);font:400 calc(15px*var(--u,1)) var(--display,system-ui);white-space:nowrap;text-shadow:0 2px 0 #0a0712,0 0 4px #0a0712,0 0 2px #0a0712;animation:lgpop .9s ease-out forwards}
@@ -81,13 +89,14 @@ export function itemIcon(id) {
 /* ====================================================== Pep ====================================================== */
 export function createEnergy({ parent = doc()?.body, tone } = {}) {
   let value = PEP.max, extra = 0, slow = 0, dance = false, shown = false;
-  let ghost = value, ghostWait = 0, winded = 0, hushed = 0, dodged = 0, lastCost = 0, spin = 0, measure = 0, drawn = '';
+  let ghost = value, ghostWait = 0, winded = 0, hushed = 0, dodged = 0, fed = 0, lastCost = 0, spin = 0, measure = 0, drawn = '';
   let box = null, canvas = null, g = null, size = 1;
   const max = () => PEP.max + extra;
   const beep = (...a) => tone?.(...a);
 
   function cost(wid, w) {
     if (FREE.includes(wid)) return 0;
+    if (w?.pep !== undefined) return w.pep;                            // catalog weapons price themselves
     if (FIXED[wid] !== undefined) return FIXED[wid];
     if (!w) return 0;
     const f = w.zone || w.spread || w.wave ? 1.5 : !w.shot && w.arc >= 2 ? 1.3 : 1;
@@ -105,7 +114,8 @@ export function createEnergy({ parent = doc()?.body, tone } = {}) {
       }
       return false;
     }
-    value = Math.max(0, value - n); slow = PEP.slowTime; lastCost = n; ghostWait = 0.25;
+    value = Math.max(0, value - n); lastCost = n; ghostWait = 0.25;
+    slow = Math.max(PEP.slowTime, Math.min(2.5, (w?.cool ?? 0) + 0.15));      // still busy: no quick breath between slow swings
     return true;
   }
   function gain(n, label, color) {
@@ -115,6 +125,7 @@ export function createEnergy({ parent = doc()?.body, tone } = {}) {
     return value - before;
   }
   const spoonHit = () => { gain(PEP.spoon, `+${PEP.spoon}`, '#7ff0ff'); };
+  const landed = () => { if (fed <= 0) { fed = PEP.hitEvery; gain(PEP.hit); } };      // a weapon that connects gives a little back
   const refill = n => { if (Number.isFinite(n) && gain(n, `+${Math.round(n)} PEP`, '#8dffbb') > 0) beep(520, 1040, 0.14, 'triangle', 0.08); };
   function perfectDodge() {                        // one reward per roll, however many things it dodged
     if (dodged > 0) return;
@@ -136,7 +147,7 @@ export function createEnergy({ parent = doc()?.body, tone } = {}) {
     value = Math.min(max(), value + (a * PEP.slow + (dt - a) * PEP.regen) * (dance ? PEP.dance : 1));
     if (wasLow) spin = 1;
     if (spin && value >= max()) { spin = 0; beep(880, 1320, 0.09, 'triangle', 0.05); }
-    winded = Math.max(0, winded - dt); hushed -= dt; dodged -= dt;
+    winded = Math.max(0, winded - dt); hushed -= dt; dodged -= dt; fed -= dt;
     if ((ghostWait -= dt) <= 0) ghost = Math.max(value, ghost - 70 * dt);
     ghost = Math.max(ghost, value);
     if (!shown || !box) return;
@@ -211,7 +222,7 @@ export function createEnergy({ parent = doc()?.body, tone } = {}) {
 
   return {
     get value() { return value; }, get max() { return max(); },
-    cost, spend, spoonHit, refill, perfectDodge, dancing, bonus, update,
+    cost, spend, gain, spoonHit, landed, refill, perfectDodge, dancing, bonus, update,
     show(on) { shown = !!on; build(); if (!box) return; box.hidden = !shown; if (shown) { drawn = ''; place(); draw(); } },
     reset() { extra = 0; value = ghost = PEP.max; slow = winded = hushed = dodged = lastCost = spin = 0; dance = false; drawn = ''; if (shown && box) draw(); },
     dispose() { shown = false; globalThis.removeEventListener?.('resize', resized); box?.remove(); box = canvas = g = null; }

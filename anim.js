@@ -39,6 +39,7 @@ export function createAnim(THREE, scene) {
     return o;
   };
   const styleOf = (id, w, combo, seed) => {
+    if (w.style) return w.style;                    // catalog weapons say how they are swung
     if (w.shot) return RANGED[id] ?? 'shot';
     if (w.zone) return RANGED[id] ?? (id === 16 ? 'shot' : 'cast');
     if (id === 0) return combo === 3 ? 'slam' : combo === 2 ? 'back' : 'slash';
@@ -47,10 +48,10 @@ export function createAnim(THREE, scene) {
     if (s === 'combo') return ['slash', 'back', 'slam'][seed % 3];
     return s;
   };
-  const carry = id => CARRY[HOLD[id] ?? 'plain'];
+  const carry = (id, w) => CARRY[w?.hold ?? HOLD[id] ?? 'plain'];
   // u = winding up, s = striking, r = recovering (each 0..1)
-  function pose(style, id, u, s, r) {
-    const S = STYLES[style], idle = carry(id);
+  function pose(style, id, u, s, r, w) {
+    const S = STYLES[style], idle = carry(id, w);
     let p = lerp(idle, S.wind, out(u));
     if (s > 0) p = lerp(S.wind, S.hit, S.spin ? ease(s) : over(s));
     if (r > 0) {
