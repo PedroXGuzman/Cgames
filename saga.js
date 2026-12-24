@@ -136,7 +136,13 @@ const count = (s, list) => list.filter(id => helped(s, id)).length;
 const chairsOf = s => s.q.filter(v => v).length;
 const roadsDone = s => Object.keys(ROADS).filter(r => count(s, ROADS[r].maps) === 6);
 
-export function progress(save) {
+// which places are actually in the game. Unshipped ones are never offered, and Act II (the climb maps) passes by
+// itself until two of its roads are complete sets.
+let SHIPPED = () => true, TITLES = {};
+export function setShipped(has, titles = {}) { SHIPPED = has; TITLES = titles; }
+const roadsReady = has => Object.values(ROADS).filter(r => r.maps.every(has)).length >= 2;
+
+export function progress(save, has = SHIPPED) {
   const chairs = chairsOf(save), others1 = count(save, ACT1.slice(1));
   const a1 = (helped(save, 'birthday') ? 1 : 0) + Math.min(2, others1);
   const roads = roadsDone(save).length;
@@ -144,7 +150,7 @@ export function progress(save) {
   const stairs = helped(save, 'stairs'), n4 = count(save, ACT4.filter(m => m !== 'stairs' && m !== 'volcano')), a4 = (stairs ? 1 : 0) + Math.min(2, n4);
   const spilled = save.seen.includes('spill') || chairs > 0;
   const p1 = a1 === 3 && beaten(save, 'slimeking');
-  const p2 = p1 && roads >= 2;
+  const p2 = p1 && (roads >= 2 || !roadsReady(has));
   const p3 = p2 && a3 === 5 && beaten(save, 'wyrm') && beaten(save, 'colossus');
   const p4 = p3 && helped(save, 'volcano') && beaten(save, 'voidking');
   const act = !spilled ? 0 : !p1 ? 1 : !p2 ? 2 : !p3 ? 3 : !p4 ? 4 : 5;
@@ -154,6 +160,7 @@ export function progress(save) {
   if (act >= 4) open.push(...ACT4.filter(m => m !== 'volcano' || (a4 === 3 && beaten(save, 'titan'))));
   // anywhere already helped can always be revisited
   MAP_IDS.forEach((id, i) => { if (save.q[i] && !open.includes(id)) open.push(id); });
+  for (let i = open.length - 1; i >= 0; i--) if (!has(open[i])) open.splice(i, 1);
   const need = act <= 0 ? { have: 0, of: 1 } : act === 1 ? { have: a1, of: 3 } : act === 2 ? { have: Math.min(2, roads), of: 2 } : act === 3 ? { have: a3, of: 5 } : act === 4 ? { have: a4 + (helped(save, 'volcano') ? 1 : 0), of: 4 } : { have: beaten(save, 'finale') ? 1 : 0, of: 1 };
   const gate = act === 1 && a1 === 3 ? 'slimeking'
     : act === 3 && n3 >= 3 && !beaten(save, 'wyrm') ? 'wyrm' : act === 3 && n3 >= 5 && !beaten(save, 'colossus') ? 'colossus'
@@ -199,7 +206,9 @@ export function complete(save, mapId, qIndex = 0) {
     add('act', ['0', 'I', 'II', 'III', 'IV', 'V'][after.act]);
     if (before.act === 3) add('cine', 'a3_end');
     if (before.act === 4) add('cine', 'a4_end');
-    if (after.act === 3) add('cine', 'a3_in');
+    // the roads of Act II are not in the game yet: the confession is heard on the way past them
+    if (after.act === 3 && before.act < 2) { add('cine', 'confession'); add('cine', 'a3_in_alt'); }
+    else if (after.act === 3) add('cine', 'a3_in');
     if (after.act === 4) add('cine', 'a4_in');
     if (after.act === 5) add('cine', 'last_supper');
   }
@@ -337,10 +346,10 @@ for (const [r, [line, who]] of Object.entries(OUT)) {
 // each memory: what the eye sees in three slow looks, then the journal line
 const LOOKS = [[[-4.5, 3.4, 6], [-2.5, 2.8, 5], [0, 1, 0]], [[3.4, 2, 3.6], [2.2, 1.7, 2.8], [0, .9, 0]], [[0, 3, 6.5], [0, 4.6, 9], [0, 1, 0]]];
 const WHOSE = { m1: 'birthday', m2: 'kitchen', m3: 'ledger', m4: 'egg', m5: 'jar', m6: 'board', m7: 'door', m8: 'winter', m9: 'step', m10: 'table' };
-for (const m of MEMORIES) CINE[m.id] = LOOKS.map(([a, b, look], i) => S('memory', a, b, look, i === 2 ? 6 : 3.6, i === 2 ? 'Journal' : '', i === 2 ? m.line : '', m.id + ':' + i, i === 0 ? 'music' : ''));
+for (const m of MEMORIES) CINE[m.id] = LOOKS.map(([a, b, look], i) => S('memory', a, b, look, i === 2 ? 6 : 3.6, i === 2 ? 'A memory' : '', i === 2 ? m.line : '', m.id + ':' + i, i === 0 ? 'music' : ''));
 export const CINES = Object.fromEntries(Object.entries(CINE).map(([id, shots]) => [id, { id, shots }]));
 const CINE_IDS = ['spill', 'a1_end', 'road_sky_in', 'road_sky_out', 'road_river_in', 'road_river_out', 'road_shadow_in', 'road_shadow_out', 'road_parlour_in', 'road_parlour_out',
-  'confession', 'a3_in', 'a3_brisket', 'a3_end', 'a4_in', 'a4_end', 'last_supper', 'epilogue', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10'];
+  'confession', 'a3_in', 'a3_brisket', 'a3_end', 'a4_in', 'a4_end', 'last_supper', 'epilogue', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'a3_in_alt', 'camp_plan'];
 export const shotSeconds = shot => Math.max(shot.dur, shot.line.length / 26 + 2.2);
 
 /* ================= little builders for the sets ================= */
@@ -1157,7 +1166,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
     const shot = cine.def.shots[cine.i];
     cine.t = 0; cine.typed = -1;
     cine.stop?.();
-    const v = shot.who === 'Gran' ? [240, 8, 'triangle'] : shot.who === 'Nib' ? [900, 11, 'square'] : shot.who === 'Brisket' ? [620, 13, 'sawtooth'] : shot.who === 'Mordax' ? [90, 5, 'sawtooth'] : shot.who === 'Journal' ? null : [330, 8, 'square'];
+    const v = shot.who === 'Gran' ? [240, 8, 'triangle'] : shot.who === 'Nib' ? [900, 11, 'square'] : shot.who === 'Brisket' ? [620, 13, 'sawtooth'] : shot.who === 'Mordax' ? [90, 5, 'sawtooth'] : shot.who === 'A memory' ? null : [330, 8, 'square'];
     cine.stop = shot.line && v ? babble(tone, v, shot.line) : null;
     sound_(shot.sfx);
     if (shot.set === 'memory' && THREE && kit) { const id = shot.do.split(':')[0]; if (mem?.id !== id) { mem?.dispose(); mem = buildMemory(THREE, kit, id); } }
@@ -1305,10 +1314,10 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
     const spec = pack?.portal ?? { colors: [info.color, '#ffd23d', '#3a2a6a'] };
     ui.card.classList.toggle('seen', !!(open && lastRenderer && portals?.snapshot?.(id, spec, ui.view)));
     ui.quests.replaceChildren();
-    if (open) for (let k = 0; k < 2; k++) { const done = save.q[M.cursor] >> k & 1; const li = el('li', done ? 'done' : '', ui.quests, `${done ? '●' : '○'} ${pack?.quests?.[k]?.title ?? info.quests[k]}`); li.setAttribute('aria-label', done ? 'done' : 'not done'); }
+    if (open) { const done = !!save.q[M.cursor]; const li = el('li', done ? 'done' : '', ui.quests, `${done ? '●' : '○'} ${TITLES[id] ?? info.name}`); li.setAttribute('aria-label', done ? 'done' : 'not done'); }
     ui.go.hidden = !open;
     ui.go.disabled = !M.isHost;
-    ui.go.textContent = !M.isHost ? 'The host picks' : save.q[M.cursor] === 3 ? 'VISIT AGAIN' : save.q[M.cursor] ? 'PLAY THE OTHER QUEST' : 'PLAY';
+    ui.go.textContent = !M.isHost ? 'The host picks' : save.q[M.cursor] ? 'VISIT AGAIN' : 'PLAY';
   }
   function mapAmbient(m, dt, t, states, road) {
     m.candles.forEach((c, i) => { const f = 1 + Math.sin(t * 11 + i * 3) * .12 + Math.sin(t * 27 + i) * .07; c.flame.scale.set(1, f, 1); c.glow.intensity = 14 * f; });
@@ -1402,21 +1411,28 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
 
   /* ---------- the camp ---------- */
   const GATES = [[-12.5, -2.5, .6], [-7.6, -10.5, .22], [8.4, -10.5, -.22], [13, -2.5, -.6]];
-  const CP = { on: false, me: null, gates: [], sig: '', first: null, onEnter: null, t: 0 };
+  const CP = { on: false, me: null, gates: [], sig: '', first: null, onEnter: null, t: 0, offer: null, shut: false };
   function layGates() {
     if (!portals) return;
     const p = progress(save);
     let ids = p.open.filter(id => !save.q[MAP_IDS.indexOf(id)]);
+    if (!ids.length) ids = [...p.open];
     const road = id => Object.values(ROADS).findIndex(r => r.maps.includes(id));
     ids.sort((a, b) => (p.act >= 3 ? MAP_IDS.indexOf(b) - MAP_IDS.indexOf(a) : 0) || (p.act === 2 ? road(b) - road(a) : 0));
     if (CP.first && p.open.includes(CP.first)) ids = [CP.first, ...ids.filter(id => id !== CP.first)];
     ids = ids.slice(0, 4);
+    if (p.gate) ids = ['boss_' + p.gate];
+    if (CP.offer) ids = CP.offer.slice(0, 4);
     if (ids.join() === CP.sig) return;
     CP.sig = ids.join();
     for (const g of CP.gates) g.gate.dispose();
     const c = camp();
     CP.gates = ids.map((id, i) => {
-      const [x, z, yaw] = GATES[i], spec = packs?.[id]?.portal ?? { name: PEOPLE[id].name, line: PEOPLE[id].line.slice(0, 60), colors: [PEOPLE[id].color, '#ffd23d', '#3a2a6a'] };
+      // a lone boss gate stands in the middle of the path
+      const boss = id.startsWith('boss_') && BOSS_GATES[id.slice(5)];
+      const [x, z, yaw] = boss ? [7.6, -3.4, -.45] : GATES[i];
+      const spec = boss ? { name: boss.name, line: boss.line.slice(0, 60), colors: ['#ff3b4f', '#ffd23d', '#2a0a14'] }
+        : packs?.[id]?.portal ?? { name: PEOPLE[id].name, line: (TITLES[id] ?? PEOPLE[id].line).slice(0, 60), colors: [PEOPLE[id].color, '#ffd23d', '#3a2a6a'] };
       const gate = portals.build(id, spec, { x, y: 0, z, yaw });
       c.scene.add(gate.group); gate.open(1);
       return { id, gate };
@@ -1430,6 +1446,9 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       sync();
     },
     hide() { CP.on = false; for (const g of CP.gates) g.gate.dispose(); CP.gates = []; CP.sig = ''; },
+    // a guest shows the host's gates, not its own save's
+    offer(ids) { CP.offer = ids && ids.length ? [...ids] : null; },
+    ids: () => CP.gates.map(g => g.id),
     get visible() { return CP.on; },
     get scene() { return camp().scene; },
     get camera() { return camp().camera; },
@@ -1455,7 +1474,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       resetStage(c, save);
       const act_ = progress(save).act;
       if (act_ >= 2) dawnLight(c, .18, DUSK);
-      put(c, 'gran', -6.2, -1, .5, 'talk'); put(c, 'nib', me ? me.x + 1.4 : 2.6, me ? me.z + .6 : .6, -.3, 'idle');
+      put(c, 'gran', -6.2, -1, .5, 'talk'); put(c, 'nib', me ? me.x + 1.4 : 2.6, me ? me.z + .1 : -.6, -.3, 'idle');
       if (save.brisket) put(c, 'brisket', -2.8, .8, .2);
       if (save.seen.includes('epilogue')) { put(c, 'pudding', 4.6, 1.2, -.3, 'sleep', .1); c.tub.visible = true; c.tub.position.set(-9, 0, 2); put(c, 'mordax', -9, 1, 0, 'talk'); }
       for (const [name, a] of Object.entries(c.actors)) if (a.root.visible) a.pose(t + hash(name) % 7, c.moods[name]);
@@ -1480,7 +1499,7 @@ export function createSaga({ THREE, kit, parent, storage, tone, say, portals, pa
       if (!CP.on || !THREE || cine) return;
       const c = camp(), box = frame(c.camera, renderer), aspect = box.x / box.h, me = CP.me;
       let look, pos;
-      if (me) { look = [me.x, (me.y ?? 0) + 1, me.z - 1.2]; pos = [me.x, (me.y ?? 0) + 6.4, me.z + 8]; }
+      if (me) { look = [me.x, (me.y ?? 0) + 2.3, me.z - 3.4]; pos = [me.x, (me.y ?? 0) + 9.2, me.z + 12.4]; }      // far enough back to read the signs over the doors
       else {
         const sway = Math.sin(CP.t * .12) * 2.4, k = aspect < 1 ? 1.42 : 1;
         // a tall screen is too narrow for all four gates at once, so it drifts along them

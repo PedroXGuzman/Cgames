@@ -82,6 +82,7 @@ export const SET_PIECES = {
   /* Act III */
   leviathan: R('pelican_gulp', 'MAKE HER SNEEZE', 'Ride her breaths up. BONK the dangly bit', 'Captain Gulp', '#ff9a8a', 'Ride her breaths up and tickle the dangly bit!', {
     mute: 1, who: { 'Skipper Barnacle': 'Captain Gulp' }, demo: { act: 'roll', label: 'HOP THE RAFTS', off: [-1.5, 0], to: [-1.5, -3] },
+    hud: [[/^Tickles (\d+\/\d+)/, 'Climb up, BONK the dangly bit $1']],
     swap: { Gulped: 'Swallowed', 'the uvula': 'the dangly bit', pelican: 'leviathan' },
     props(b, l) { b.box(-6, .6, -4, 3, .3, 3, '#c8c8d8', 'metal'); b.box(-6, .9, -4, .7, .5, .7, '#54586a', 'metal'); l.box(-6, 1.25, -4, .3, .2, .3, '#ffd66a'); },
     prop(t, g) { g.position.y = Math.sin(t * 1.7) * .4 - .3; }
@@ -268,6 +269,8 @@ export function createEventHost(ctx, factories) {
         if (on && !C.demoSaid && C.t > .5) { C.demoSaid = true; ctx.floatText(...C.label, C.row.demo.label, '#8affd0'); }
       }
       C.row.prop?.(C.t, C.props, st, C.mission, C.parts);
+      const told = st[0] === 0 ? '' : String(C.mission.hud());                    // when the goal line last moved on
+      if (told !== C.told) { C.told = told; C.movedAt = C.t; }
     },
     state: () => cur ? [cur.forced, ...cur.mission.state()] : [],
     apply(a) { if (!cur || !Array.isArray(a) || !a.length) return; cur.forced = a[0] ? 1 : 0; cur.mission.apply(a.slice(1)); },
@@ -282,14 +285,14 @@ export function createEventHost(ctx, factories) {
     },
     target: () => cur?.mission.target() ?? null,
     camera: () => cur?.mission.camera?.() ?? null,
-    // failed tries so far: after four the engine may offer "Gran helps" so the story never blocks
+    // failed tries so far: "Gran helps" is offered after three, or when nothing has moved for a while, so the story never blocks
     get fails() {
       if (!cur) return 0;
       const st = cur.mission.state(), id = cur.row.id, fam = makers.indexOf(found.get(id)), name = found.get(id).name;
       const at = /createEventsA|createSetpieces/.test(name) ? FAIL_AT.a : FAIL_AT.b;
       return fam < 0 ? 0 : st[at] | 0;
     },
-    get stuck() { return !!cur && (H.fails >= 4 || cur.t > 240); },
+    get stuck() { return !!cur && (H.fails >= 3 || cur.t > 210 || cur.t > 90 && cur.t - (cur.movedAt ?? 0) > 70); },
     finishNow() { if (cur && ctx.isHost()) cur.forced = 1; },
     dispose() {
       if (!cur) return;

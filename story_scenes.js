@@ -232,7 +232,7 @@ const CAMP = {
     CS('camp', [-2.5, 3.6, 6.5], [-6.5, 3, 4.5], [-11.6, 2.8, -2.6], 5, 'Gran', 'Every friend who says yes brings a chair. First: a birthday.', 'setOff:shadow', 'fanfare')
   ],
   a3_in_alt: [
-    CS('camp', [-4, 3, 2], [-2, 2.6, 0], [-1, 1.2, -5], 5, 'Gran', 'Nine chairs, and still he grows. Those are bite marks.', 'granPoints', 'sad'),
+    CS('camp', [-4, 3, 2], [-2, 2.6, 0], [-1, 1.2, -5], 5, 'Gran', 'All those chairs, and still he grows. Those are bite marks.', 'granPoints', 'sad'),
     CS('camp', [0, 5, 4], [0, 9, 12], [6, 6, -34], 4.6, '', '', 'bitesAll', 'bite'),
     CS('camp', [3, 2.6, .5], [2.4, 2.2, -.4], [.6, 1.1, -4.6], 4.4, 'Nib', 'Then we ask further. Even inside things.', 'ask', 'chime')
   ],
@@ -249,6 +249,8 @@ export const SCENES = {
   boss_slimeking: { boss: 'slimeking' }, boss_wyrm: { boss: 'wyrm' }, boss_colossus: { boss: 'colossus' }, boss_titan: { boss: 'titan' }, boss_voidking: { boss: 'voidking' }, boss_finale: { boss: 'finale' }
 };
 const SCENE_IDS = Object.keys(SCENES);
+// the saga's own player runs these after a boss, so it has to know them before any scene has been asked for
+for (const id of ['camp_plan', 'a3_in_alt']) CINES[id] = { id, shots: CAMP[id] };
 
 /* ================= the page over the picture ================= */
 const CSS = `
@@ -1125,22 +1127,24 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   S.lesson = (dt, { me, swung = false, rolled = false, stage } = {}) => {
     if (!school) {
       if (taught() || !stage?.scene) return { step: 'done', prompt: '', at: null };
-      const A = stage.anchors ?? {}, gran = A.gran ?? { x: -6.2, y: 0, z: -1 }, pot = A.pot ?? { x: -3.2, y: 0, z: .3 }, puddle = A.puddle ?? { x: -10.1, y: 0, z: -.7 };
+      const A = stage.anchors ?? {}, gran = A.gran ?? { x: -6.2, y: 0, z: -1 }, pot = A.pot ?? { x: -3.2, y: 0, z: -1.4 }, puddle = A.puddle ?? { x: -10.1, y: 0, z: -.7 };
       const scene = stage.scene;
       const potG = model(scene, (v, g) => { v(0, .3, 0, .66, .54, .66, '#3a3644', 'metal'); v(0, .3, 0, .74, .3, .74, '#4a4658', 'metal'); v(0, .6, 0, .82, .08, .82, '#a8a4b8', 'metal'); g(0, .66, 0, .52, .04, .52, '#8aff5a'); });
       potG.position.set(pot.x, pot.y + .28, pot.z); potG.rotation.z = 1.57;
       const pool = model(scene, (v, g) => { for (let i = -3; i <= 3; i++) { g(Math.sin(i * 2.1) * .2, .05 + (i & 1) * .006, i * .55, 1.9 - Math.abs(i) * .16, .06, .62, i & 1 ? '#8aff5a' : '#6ae84a'); } for (const [x, z] of [[.3, -.8], [-.4, .5], [.2, 1.4]]) g(x, .12, z, .2, .12, .2, '#d8ffb0'); });
       pool.position.set(puddle.x, puddle.y, puddle.z); pool.rotation.y = Math.atan2(-(gran.z - puddle.z), gran.x - puddle.x);
       const mark = model(scene, (v, g) => { g(0, .34, 0, .26, .5, .16, '#ffd23d'); for (const s of [-1, 1]) g(s * .17, .08, 0, .17, .46, .16, '#ffd23d', 'plain', 0, 0, -s * .75); });
+      mark.scale.setScalar(1.9);                                                      // and a ring on the ground under it
+      const hoop = model(scene, (v, g) => { for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283; g(Math.sin(a) * 1.05, .06, Math.cos(a) * 1.05, .34, .05, .13, '#ffd23d', 'plain', 0, a); } });
       const u = dom();
-      school = { step: 'move', t: 0, gran, pot, puddle, potG, pool, mark, fails: 0, up: -1, inside: false, fx: makeSparks(scene, 80), u };
+      school = { step: 'move', t: 0, gran, pot, puddle, potG, pool, mark, hoop, fails: 0, up: -1, inside: false, fx: makeSparks(scene, 80), u };
     }
     const L = school;
     L.t += dt;
     let push = null, say = null;
     const near = (p, r) => me && Math.hypot(me.x - p.x, me.z - p.z) < r;
-    if (L.step === 'move' && near(L.gran, 2)) { L.step = 'swing'; sfx('chime'); L.fx.add(L.gran.x, L.gran.y + 1.6, L.gran.z, ['#ffd23d', '#ffffff'], { n: 24, jit: 2.4, g: 4, size: .1 }); }
-    else if (L.step === 'swing' && swung && near(L.pot, 2.2)) { L.step = 'roll'; L.up = 0; sfx('clang'); L.fx.add(L.pot.x, L.pot.y + .8, L.pot.z, ['#8aff5a', '#ffd23d', '#ffffff'], { n: 30, v: [0, 2, 0], jit: 2.6, g: 6, size: .12 }); }
+    if (L.step === 'move' && near(L.gran, 2)) { L.step = 'swing'; sfx('chime'); say = ['Gran', 'Nib dropped his pot. Give it a bonk, it stands right up.']; L.fx.add(L.gran.x, L.gran.y + 1.6, L.gran.z, ['#ffd23d', '#ffffff'], { n: 24, jit: 2.4, g: 4, size: .1 }); }
+    else if (L.step === 'swing' && swung && near(L.pot, 2.2)) { L.step = 'roll'; L.up = 0; say = ['Gran', 'Stew on the path! Press ROLL to tumble over it.']; sfx('clang'); L.fx.add(L.pot.x, L.pot.y + .8, L.pot.z, ['#8aff5a', '#ffd23d', '#ffffff'], { n: 30, v: [0, 2, 0], jit: 2.6, g: 6, size: .12 }); }
     else if (L.step === 'roll' && me) {
       const inside = near(L.puddle, 1.15) || (Math.abs(me.x - L.puddle.x) < 1 && Math.abs(me.z - L.puddle.z) < 1.9);
       if (inside && rolled) L.over = true;
@@ -1154,6 +1158,8 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
     const target = L.step === 'move' ? L.gran : L.step === 'swing' ? L.pot : L.step === 'roll' ? L.puddle : null;
     L.mark.visible = !!target;
     if (target) { L.mark.position.set(target.x, (target.y ?? 0) + (L.step === 'move' ? 2.35 : 1.2) + Math.abs(Math.sin(L.t * 4)) * .35, target.z); L.mark.rotation.y = L.t * 2.4; }
+    L.hoop.visible = !!target;
+    if (target) { L.hoop.position.set(target.x, target.y ?? 0, target.z); L.hoop.scale.setScalar(1 + Math.sin(L.t * 5) * .12); }
     L.fx.step(dt);
     const prompt = { move: 'Walk to Gran', swing: 'Bonk the pot', roll: 'Roll the puddle', done: '' }[L.step];
     if (L.u) { L.u.prompt.hidden = !prompt || !!run; if (L.u.prompt.textContent !== prompt) L.u.prompt.textContent = prompt; }
@@ -1163,7 +1169,7 @@ export function createStoryScenes({ THREE, kit, tone, parent, folk = folkDefault
   };
   S.lessonEnd = () => {
     if (!school) return;
-    for (const g of [school.potG, school.pool, school.mark]) scrap(g);
+    for (const g of [school.potG, school.pool, school.mark, school.hoop]) scrap(g);
     school.fx.dispose();
     if (school.u) school.u.prompt.hidden = true;
     school = null;
