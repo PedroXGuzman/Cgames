@@ -3525,8 +3525,8 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
       }
     }
     if (m.zipCool && Math.hypot(body.x - m.zipCool.a[0], body.z - m.zipCool.a[2]) > 1.6) m.zipCool = null;
-    for (const { p } of cur.W.zips) {
-      if (m.zipCool === p || !allowed(p.when) || Math.hypot(body.x - p.a[0], body.z - p.a[2]) > 1.1 || Math.abs(body.y - p.a[1]) > .7) continue;
+    for (const { g, p } of cur.W.zips) {
+      if (g.asleep || m.zipCool === p || !allowed(p.when) || Math.hypot(body.x - p.a[0], body.z - p.a[2]) > 1.1 || Math.abs(body.y - p.a[1]) > .7) continue;
       const party = cur.party?.length ? cur.party : [body];
       if ((p.need ?? 1) > 1 && party.filter(q => Math.hypot(q.x - p.a[0], q.z - p.a[2]) < 1.9 && Math.abs(q.y - p.a[1]) < 1).length < Math.min(p.need, party.length)) continue;
       m.zip = { p, u: 0 }; m.zipCool = p; m.on = null; m.anchor = null; sing(200, 500, .4, 'sawtooth', .08);
@@ -3651,7 +3651,7 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
           } else {
             let onPad = false;
             for (const pad of cur.W.pads) {
-              if (!pad.g.on) continue;
+              if (!pad.g.on || pad.g.asleep) continue;
               const d = Math.hypot(body.x - pad.g.x, body.z - pad.g.z), level_ = Math.abs(body.y - pad.g.y) <= .6, r = pad.p.r ?? 1.1;
               if (m.cool === pad && level_ && d <= r + .3) onPad = true;
               else if (level_ && d <= r && m.cool !== pad && (!pad.p.every || beatAt(pad.p, time).fire)) { launch(body, m, pad); res.pad = pad.p; return done(); }
@@ -3893,6 +3893,13 @@ export function createLayers(THREE, scene, kit, { emit, tone, castles, castlePie
     if (!cur) return [];
     cur.done.add(id); cur.M.calm.add(id);
     return (L.map.gates ?? []).filter(d => needsMet(d, cur.done) && L.openGate(d.id, instant)).map(d => d.id);
+  };
+  // pads and zip lines that start inside an arena sleep until it is won, or they would fling you out of the fight
+  L.doze = (id, on) => {
+    const t = cur?.W.map.sites?.[id]; if (!t) return;
+    const inside = (x, y, z) => Math.abs(x - t.x) <= t.w / 2 + .5 && Math.abs(z - t.z) <= t.d / 2 + .5 && Math.abs(y - t.y) < 2.5;
+    for (const { g, p } of cur.W.pads) if (inside(p.x, p.y, p.z)) g.asleep = on;
+    for (const { g, p } of cur.W.zips) if (inside(...p.a)) g.asleep = on;
   };
   L.calm = (id, on = true) => { if (!cur) return; if (on) cur.M.calm.add(id); else if (!cur.done.has(id)) cur.M.calm.delete(id); };
   L.flag = name => !!cur && cur.M.flag(name);

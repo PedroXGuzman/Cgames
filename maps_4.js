@@ -861,6 +861,8 @@ const leviathan = (() => {
   };
   const soft = { amp: .4, period: 5 };
   const pieces = [
+    // a rib wall beside the upper sphincter: the doors are the way through, not the floor next to them
+    { k: 'wall', a: [26.2, 17.6, -25.7], b: [20.4, 17.6, -29.4], h: 4, t: .8, skin: 'gristle' },
     // the gristle strand (s0, s1): the narrow way, over the acid
     BR([30, 8, 28.4], [30, 4, 12], 2.8, { skin: 'gristle', sag: .4 }),
     // her tongue's two swings

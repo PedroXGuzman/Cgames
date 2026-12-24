@@ -1576,6 +1576,7 @@ export function createCrawl(api) {
     const rooms3 = cleared ? [] : plan3d(map, ROOM_PLAN[id] ?? [{ area: 1 }]);
     const D = run.deep = { map, id, rooms: rooms3, cleared: new Set(), signs: [], told: 0, gating: new Set(rooms3.filter(r => (map.gates ?? []).some(g => g.needs?.includes(r.site))).map(r => r.site)) };
     run.layout = { deep: true, map, rooms: rooms3, nooks: [] };
+    for (const r of rooms3) L.doze(r.site, true);
     for (const g of map.gates ?? []) if (gateOpen(g, rooms3, D.cleared)) L.openGate(g.id, true); else D.signs.push(gateSign(g));
 
     // one chest, in one of the map's own nooks: on the very first floor the one nearest the start
@@ -1610,6 +1611,7 @@ export function createCrawl(api) {
     const D = run.deep; if (!D) return;
     D.cleared.add(site);
     api.layers.done(site, instant);
+    api.layers.doze(site, false);
     for (const g of D.map.gates ?? []) if (gateOpen(g, D.rooms, D.cleared)) api.layers.openGate(g.id, instant);
     if ([...D.gating].every(id => D.cleared.has(id)) && !run.out?.open) { openExit(); if (!instant) api.callout('THE WAY OUT IS OPEN'); }
   }
