@@ -8,7 +8,7 @@ import { pieceKit } from './setpieces_a.js';
 
 export function createSetpiecesC(ctx) {
   const K = pieceKit(ctx);
-  const { TAU, clamp, lerp, noise, tone, chime, thud, puff, party, alive, head, mine, hopping, model, group, ring, scroller, piece, stageMap, camera } = K;
+  const { TAU, clamp, lerp, noise, tone, chime, thud, puff, party, alive, head, mine, hopping, model, group, ring, scroller, piece, stageMap, camera, looks } = K;
   const DEFS = {};
 
   /* ============ kite_surf: fly your own kite, untie the wind ============ */
@@ -27,7 +27,7 @@ export function createSetpiecesC(ctx) {
       const SPAWN = -27, END = 7;
       let kites = [], knot, rope, clouds = [], sea, flags, puffT = 0;
       const rn = S => Math.floor(S[3] / ROPES);                                   // which rope (0..2)
-      const speed = S => (6.2 + rn(S) * 1.1) * (S[1] >= 2 ? .75 : 1);
+      const speed = S => (8.6 + rn(S) * 1.3) * (S[1] >= 2 ? .72 : 1) * ((S[3] % ROPES) === ROPES - 1 ? .62 : 1);      // the big knot is slower: it takes two swings
       const knotAt = S => {
         const u = S[2] - S[4], weave = rn(S) >= 2 ? Math.sin(u * 2.2) * 2.6 : 0;
         return { x: clamp(S[5] + weave, -6, 6), y: 0, z: SPAWN + u * speed(S) };
@@ -35,10 +35,19 @@ export function createSetpiecesC(ctx) {
       const big = S => (S[3] % ROPES) === ROPES - 1;
       const nextKnot = (S, wait = .5) => { S[6]++; S[4] = S[2] + wait; S[5] = (S[6] % 2 ? 1 : -1) * (1.5 + noise(S[6], 3) * 4); S[7] = 0; S[8] = 0; };
       // storm clouds are a pure function of the clock, so every device agrees without sending them
-      const cloudAt = (T, i) => { const period = 9.3, u = (T + i * 3.1) % period, n = Math.floor((T + i * 3.1) / period); return { x: (noise(n, i + 1) - .5) * 11, z: SPAWN + u * 7.4, n }; };
+      const cloudAt = (T, i) => { const period = 4.4, u = (T + i * 1.47) % period, n = Math.floor((T + i * 1.47) / period); return { x: (noise(n, i + 1) - .5) * 11.5, z: SPAWN + u * 11.2, n }; };
+      const storms = S => Math.min(3, rn(S) + (S[3] >= 2 ? 1 : 0));      // calm for two knots, then more each rope
       const m = piece({
         n: 12, title: 'CALL THE WIND', how: 'FLY to the black knot and BONK it!', color: '#8ad8ff', who: 'Brother Noodle', failWord: 'IT SLIPPED BY!', easier: 'The breeze is kinder. Slower knots.', winWord: 'THE WIND IS BACK!', winSub: 'Every prayer flag streaming',
-        demo: { from: [-2.5, 0, 2], to: [0, 0, -2], act: 'bonk', label: 'FLY IN AND BONK' },
+        demo: { from: [-2.5, 0, 2], to: [0, 0, -2], act: 'bonk', label: 'FLY IN AND BONK' }, cp: () => [0, 0, 1], fallDmg: 12, hearts: 4,
+        rollback: S => { S[3] = Math.min(ROPES * 3 - ROPES, Math.floor(S[3] / ROPES) * ROPES); S[10] = 0; nextKnot(S, 1.5); },
+        foes: [
+          { kind: 'lob', n: 2, every: 2.6, first: 7, dmg: 10, push: 9, color: '#c86aff', word: 'KNOTTED!', ring: '#c86aff', flight: 1.2, arc: 2,
+            count: (S, h) => S[3] < 3 ? 0 : h > 2 ? 2 : 1, from: S => ({ x: knotAt(S).x, y: 1, z: Math.min(-6, knotAt(S).z) }), look: looks.ball('#2a1a3a', '#c86aff') },
+          { n: 3, every: 4.5, speed: 3.6, dmg: 8, push: 8, name: 'WIND IMPS!', word: 'PECK!', color: '#8ad8ff', scale: 1.6,
+            count: (S, h) => rn(S) < 1 ? 0 : rn(S) - 1 + Math.ceil(h / 2),
+            from: (S, i) => ({ x: i % 2 ? 9 : -9, y: 0, z: -6 - i * 3 }), look: looks.critter('#4a4668', '#8ad8ff') }
+        ],
         build(root) {
           for (let i = 0; i < 4; i++) {
             const g = group(root), c = ['#e8483a', '#3a78d8', '#ffc820', '#8a4ac8'][i];
@@ -58,7 +67,7 @@ export function createSetpiecesC(ctx) {
           model(rope, b => { for (let k = 1; k < 12; k++) { b.box(0, .9 - k * 1.3, -k * .35, .26, 1.45, .26, k % 2 ? '#6a3a8a' : '#4a2a6a', 'cloth', .26, 0, 0); } });
           knot.userData.big = model(knot, (b, l) => { for (let i = 0; i < 14; i++) { const an = i / 14 * TAU; l.box(Math.cos(an) * 1.6, .9 + Math.sin(an) * 1.6, 0, .28, .28, .12, '#ffd66a'); } });
           knot.userData.mark = ring(root, '#c86aff', 1.6);
-          for (let i = 0; i < 2; i++) {
+          for (let i = 0; i < 3; i++) {
             const g = group(root);
             model(g, (b, l) => {
               b.box(0, .7, 0, 2, 1, 1.3, '#4a4668', 'fur'); b.box(.7, 1.1, .2, 1.1, .8, .9, '#5a5678', 'fur'); b.box(-.8, .95, -.1, 1, .7, .9, '#3a3658', 'fur');
@@ -81,10 +90,9 @@ export function createSetpiecesC(ctx) {
         },
         local(dt, me, api) {
           const S = api.S;
-          if (rn(S) < 1) return;                                                   // the first rope is calm
-          for (let i = 0; i < 2; i++) {
+          for (let i = 0; i < storms(S); i++) {
             const c = cloudAt(S[2], i);
-            if (Math.hypot(me.x - c.x, me.z - c.z) < 1.15 && !hopping(mine())) api.knock((me.x > c.x ? 4 : -4), 5, .3, 3);
+            if (S[2] > 3 && Math.hypot(me.x - c.x, me.z - c.z) < 1.2 && !hopping(mine())) api.fall('KNOCKED OFF YOUR KITE!', 12);
           }
         },
         react(P, api) {
@@ -101,7 +109,7 @@ export function createSetpiecesC(ctx) {
           sea(run); flags(run * 1.3);
           const P = party();
           kites.forEach((g, i) => {
-            const q = P[i]; g.visible = !!q && q.alive !== false;
+            const q = P[i]; g.visible = !!q && q.alive !== false && q.y > -50;
             if (!g.visible) return;
             g.position.set(q.x, q.y + Math.sin(t * 3 + i * 2) * .1, q.z);
             g.rotation.set(Math.sin(t * 2.2 + i) * .06, q.dodge ? t * 16 : 0, Math.sin(t * 1.7 + i) * .1);
@@ -109,7 +117,7 @@ export function createSetpiecesC(ctx) {
           const live = S[0] === 1 && !won && S[2] >= S[4] && S[6] > 0, p = knotAt(S);
           knot.visible = live; knot.userData.mark.visible = live;
           if (live) { knot.position.set(p.x, Math.sin(t * 4) * .15, p.z); knot.userData.big.visible = big(S) && S[8] < 1; knot.userData.big.rotation.z = t * 2; knot.userData.mark.position.set(p.x, .02, p.z); }
-          clouds.forEach((g, i) => { const c = cloudAt(S[2], i); g.visible = S[0] === 1 && !won && rn(S) >= 1; g.position.set(c.x, 0, c.z); });
+          clouds.forEach((g, i) => { const c = cloudAt(S[2], i); g.visible = S[0] === 1 && !won && i < storms(S); g.position.set(c.x, 0, c.z); });
           if (live && (puffT -= dt) < 0) { puffT = .07; puff((noise(t) - .5) * 14, 1 + noise(t, 2) * 2, -12, ['#ffffff'], 1, 1, 0, .08, .6, 0); }
         },
         hud: S => `${S[3] >= ROPES && S[3] % ROPES === 0 ? 'ROLL through storms. ' : ''}BONK the black knot! ${S[3]} of ${ROPES * 3}`,
@@ -133,7 +141,7 @@ export function createSetpiecesC(ctx) {
     name: 'The Trunk Sling', hint: 'Aim with your feet, bonk to fly', items: [], seconds: 70,
     stage: () => stageMap({
       name: 'The Frozen Table', sky: ['#4a8ad8', '#e8f4ff'], fog: [40, 110], sun: '#fff6e0', light: [.96, .98, 1], floorY: -12, abyss: 'cloud', colors: ['#c8e0f4', '#e8f4ff', '#ffffff'],
-      start: [0, 0, 2], pieces: [{ k: 'deck', x: 0, y: 0, z: 1, w: 10, d: 7 }],
+      start: [0, 0, 2], pieces: [{ k: 'deck', x: 0, y: 0, z: 1, w: 10, d: 7, open: true }],
       palette: { top: '#d8483a', side: '#8a5a30', under: '#54361c', trim: '#ffd66a', pattern: 'cloth' },
       art(a) {
         a.far(0, -9.5, -17, 26, 3, 24, '#e8f4ff', 'snow');                                      // the glacier shelf the table froze on
@@ -145,7 +153,7 @@ export function createSetpiecesC(ctx) {
     }),
     make() {
       let table, blocks = [], big, aimRing, shots = [], fly = null, restT = 0;
-      const blockPos = (S, w, i) => { const [x, z] = WAVES[w][i], sway = w === 1 ? Math.sin(S[2] * 1.1 + (z < -18 ? 2 : 0)) * 2.4 : w === 2 ? Math.sin(S[2] * .9) * 6 : 0; return { x: x + sway, y: -8, z }; };
+      const blockPos = (S, w, i) => { const [x, z] = WAVES[w][i], sway = w === 1 ? Math.sin(S[2] * 1.6 + (z < -18 ? 2 : 0)) * 2.8 : w === 2 ? Math.sin(S[2] * 1.3) * 6 : Math.sin(S[2] * .8 + z) * 1.2; return { x: x + sway, y: -8, z }; };
       const hpMax = w => w === 2 ? (head() > 1 ? 8 : 5) : 1;
       const hpOf = (S, i) => S[3] === 2 ? S[5] : (S[5] >> i & 1);
       const fill = S => { S[5] = S[3] === 2 ? hpMax(2) : (1 << WAVES[S[3]].length) - 1; S[6] = 0; };
@@ -160,7 +168,11 @@ export function createSetpiecesC(ctx) {
       const radius = S => S[3] === 2 ? 4 : 2.7;
       const m = piece({
         n: 12, title: 'THE TRUNK SLING', how: 'The ring shows where you land. BONK to fly!', color: '#8ad8ff', who: 'Frosty Bertha', failWord: 'SPLAT!', easier: 'Muffin takes pity and helps you aim.', winWord: 'THE TABLE IS FREE!', winSub: 'Muffin drags it home', go: 'FIRE!',
-        demo: { from: [-3, 0, 1], to: [-3, 0, 3.6], act: 'bonk', label: 'STEP TO AIM, BONK TO FLY' },
+        demo: { from: [-3, 0, 1], to: [-3, 0, 3.6], act: 'bonk', label: 'STEP TO AIM, BONK TO FLY' }, airborne: () => !!fly, cp: () => [0, 0, 2],
+        rollback: S => { fill(S); shots = []; },
+        foes: [{ kind: 'lob', n: 5, every: 2.2, first: 4, dmg: 10, push: 11, color: '#c8ecff', word: 'SPLAT!', ring: '#2a6aff', flight: 1.25, arc: 6, scale: 1.7,
+          count: (S, h) => 1 + S[3] + Math.floor(h / 2), from: (S, i) => ({ x: (i % 2 ? 1 : -1) * (4 + i), y: -5, z: -20 }),
+          look: (b, l) => { b.box(0, 0, 0, .9, .9, .9, '#ffffff', 'snow'); b.box(0, 0, 0, .7, 1.05, .7, '#e8f4ff', 'snow', .6, .5, .4); l.box(0, .2, 0, .2, .2, 1, '#8ac8f4'); } }],
         build(root) {
           table = group(root, 0, -8, -16);
           model(table, b => { b.box(0, .7, 0, 13, .5, 4, '#a8743c', 'wood'); b.box(0, 1, 0, 11, .1, 1.2, '#d84a5a', 'cloth'); for (const x of [-5.5, -2, 2, 5.5]) for (const z of [-1.4, 1.4]) b.box(x, -.1, z, .5, 1.4, .5, '#6a4228', 'wood'); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) { const x = -5 + i * 2; b.box(x, .7, s * 2.9, 1, .2, 1, '#c8502a', 'wood'); b.box(x, 1.5, s * 3.3, 1, 1.4, .2, '#c8502a', 'wood'); } });
@@ -228,7 +240,7 @@ export function createSetpiecesC(ctx) {
     name: 'The Old God Wakes', hint: 'Bonk left or right, Roll to chomp', items: [], seconds: 60,
     stage: () => stageMap({
       name: 'The Waking God', sky: ['#2a1440', '#d87a5a'], fog: [44, 120], sun: '#ffc890', light: [.95, .78, .7], floorY: -30, abyss: 'dark', colors: ['#3a2230', '#5a3440', '#e8c8a0'],
-      start: [0, 0, 1], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 9, d: 6 }],
+      start: [0, 0, 1], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 9, d: 6, open: true }],
       palette: { top: '#e8d8b8', side: '#b8a488', under: '#786a58', trim: '#fff2d8', pattern: 'bone' },
       art(a) {
         for (const s of [-1, 1]) {                                                                 // horns, ears, shoulders
@@ -245,16 +257,24 @@ export function createSetpiecesC(ctx) {
     make() {
       const GY = -7.3, START = -46, HIT0 = -24, HIT1 = -8, END = -5;
       let carts = [], arms = [], foot, pads = [], swing = [9, 9, 9], cool = new Map();
-      const travel = S => (S[1] >= 2 ? 4.6 : S[3] >= 8 ? 2.7 : S[3] >= 4 ? 3.2 : 3.8);
+      const travel = S => (S[6] <= 1 ? 4 : S[1] >= 2 ? 3.4 : S[3] >= 8 ? 1.75 : S[3] >= 4 ? 2.1 : 2.55);
       const zAt = S => START + (S[2] - S[5]) / travel(S) * (END - START);
       const open = S => S[2] >= S[5] && zAt(S) > HIT0 && zAt(S) < HIT1;
       const nextCart = (S, wait = .55) => { S[6]++; S[5] = S[2] + wait; const n = S[6], pick = S[3] < 3 ? (n % 2 ? -1 : 1) : [-1, 0, 1][(noise(n, 5) * 3) | 0]; S[4] = pick; };
       // left side of the head swings the left fist, right side the right; a Roll chomps the middle
       const laneOfHit = h => h.x < -.8 ? -1 : h.x > .8 ? 1 : null;
-      const was = new Map();
+      const was = new Map(), rammed = { n: 0, hits: 0, lane: 0 };
       const m = piece({
         n: 12, title: 'THE OLD GOD WAKES', how: 'BONK left or right to punch. ROLL to chomp!', color: '#ffd9a0', who: 'Digger Mags', failWord: 'ONE GOT THROUGH!', easier: 'The old boy is waking properly. Slower carts.', winWord: 'BONES SAVED!', winSub: 'He lies back down, very pleased', go: 'WAKE UP!',
-        demo: { from: [-1, 0, 1], to: [-3, 0, 0], act: 'bonk', label: 'LEFT SIDE: LEFT FIST' },
+        demo: { from: [-1, 0, 1], to: [-3, 0, 0], act: 'bonk', label: 'LEFT SIDE: LEFT FIST' }, cp: () => [0, 0, 1], kill: () => -4, hearts: 4,
+        rollback: S => { S[3] = Math.max(0, S[3] - 3); nextCart(S, 1.4); },
+        foes: [
+          { kind: 'lob', n: 3, every: 3, first: 7, dmg: 10, push: 9, color: '#d8c8ff', word: 'BONK!', ring: '#b06bff', flight: 1.3, arc: 9, scale: 2.2,
+            count: (S, h) => S[3] < 2 ? 0 : 1 + Math.floor(h / 3) + (S[3] >= 7 ? 1 : 0), from: S => ({ x: LANE[S[4] + 1], y: -3, z: Math.min(-8, zAt(S)) }),
+            look: (b, l) => { b.box(0, 0, 0, .8, .7, .8, '#fff2d8', 'bone'); b.box(0, -.45, .1, .5, .28, .5, '#e8d8b8', 'bone'); for (const s of [-1, 1]) l.box(s * .2, .05, .42, .2, .2, .06, '#b06bff'); } },
+          { n: 2, every: 5, speed: 3.2, dmg: 9, push: 9, name: 'GRAVE BATS!', word: 'BITE!', color: '#b06bff', scale: 2.2,
+            count: (S, h) => S[3] < 5 ? 0 : h > 2 || S[3] >= 9 ? 2 : 1, from: (S, i) => ({ x: i ? 9 : -9, y: 1, z: -5 }), look: looks.critter('#3a2a4a', '#1a1028') }
+        ],
         build(root) {
           LANE.forEach(x => {
             const c = group(root, x, GY, START);
@@ -295,9 +315,16 @@ export function createSetpiecesC(ctx) {
           if (S[2] < S[5]) return;
           const hit = open(S) && (S[4] === 0 ? used === 0 : hits.some(h => laneOfHit(h) === S[4]));
           if (hit) { S[3]++; S[9]++; S[10] = S[4]; if (S[3] >= NEED) m.win(); else nextCart(S); }
-          else if (zAt(S) >= END) { if (++S[1] === 2) ctx.toast('The old god is waking properly. Slower carts.'); nextCart(S, 1); }
+          else if (zAt(S) >= END) { api.slip(); nextCart(S, 1); }
         },
-        local() {},
+        local(dt, me, api) {
+          const S = api.S;
+          if (S[6] !== rammed.n) {                                      // a new cart and no hit: the last one rammed him
+            if (rammed.n > 0 && S[9] === rammed.hits) { const l = rammed.lane; api.knock(-l * 12, l ? 3 : 12, .42, 10); ctx.callout('HE SHUDDERS!'); ctx.shake(1); thud(); }
+            rammed.n = S[6];
+          }
+          rammed.hits = S[9]; rammed.lane = S[4];
+        },
         react(P, api) {
           const S = api.S;
           if (S[7] > P[7]) { swing[S[8] + 1] = 0; tone(160, 70, .25, 'sawtooth', .1); }
@@ -332,7 +359,7 @@ export function createSetpiecesC(ctx) {
     name: 'The Giant Ladle', hint: 'Bonk the glow, then pour', items: [], seconds: 70,
     stage: () => stageMap({
       name: 'The World Forge', sky: ['#1a0804', '#8a2a10'], fog: [30, 90], sun: '#ff9a4a', light: [1, .74, .58], floorY: -10, abyss: 'lava', colors: ['#8a1a04', '#ff5a10', '#ffd23a'],
-      start: [-3, 0, 8], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 10, d: 20 }],
+      start: [-4.1, 0, 7.5], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 10, d: 20, open: true }],
       palette: { top: '#6a6a7c', side: '#3e3e4c', under: '#20202a', trim: '#e89a40', pattern: 'metal' },
       art(a) {
         for (const z of [-11.4]) { for (const s of [-1, 1]) a.box(s * 7, 2, z, 2.4, 16, 2, '#5a3a34', 'brick'); a.box(0, 10.5, z, 16, 2, 2, '#5a3a34', 'brick'); }
@@ -342,21 +369,29 @@ export function createSetpiecesC(ctx) {
     }),
     make() {
       let shapes = [], hammers = [], slats, lever, arm, vat, soup, chains, stem, mark, pourT = 9, was = new Map(), seen = [];
-      const beat = S => (S[1] >= 2 ? 3.4 : S[3] >= 4 ? 2.3 : 2.8);
+      const beat = S => (S[1] >= 2 ? 2.8 : S[3] >= 4 ? 1.75 : 2.05);
       const phase = S => S[3] < 4 ? 0 : S[3] < 8 ? 1 : 2;
-      const speed = S => phase(S) === 1 ? -2 : 1.2;
+      const speed = S => phase(S) === 1 ? -3.2 : 2.1;
       const lz = S => Math.sign(speed(S)) * (8 - (S[2] * Math.abs(speed(S))) % 16);       // where the piece is on the belt
       const cycle = S => Math.floor(S[2] / beat(S));
-      const glowing = S => (S[2] % beat(S)) > .1 && (S[2] % beat(S)) < 1.45;
+      const glowing = S => (S[2] % beat(S)) > .1 && (S[2] % beat(S)) < beat(S) * .58;
       // on the handle shapes the glow jumps between the two ends
       const hot = S => { const z = lz(S); return phase(S) === 1 ? { x: 0, y: 0, z: z + (cycle(S) % 2 ? -3 : 1) } : { x: 0, y: 0, z }; };
       const slam = (S, i) => (S[2] + i * beat(S) / 2) % beat(S);
       const under = (q, i) => Math.abs(q.x) < 3.4 && Math.abs(q.z - HAM[i]) < 1.2;
-      const swingX = S => Math.sin(S[2] * (S[1] >= 2 ? 1.7 : 2.2)) * 5.5;
+      const swingX = S => Math.sin(S[2] * (S[1] >= 2 ? 2.3 : 3.4)) * 5.5;
       const LEVER = { x: 0, y: 0, z: 5 };
       const m = piece({
         n: 12, title: 'THE GIANT LADLE', how: 'BONK it while it GLOWS. Dodge the hammers', color: '#ffb347', who: 'Smitty Soot', failWord: 'FLATTENED!', easier: 'The hammers take a longer breath.', winWord: 'FORGED!', winSub: 'A proper helping at last',
-        demo: { from: [-3, 0, 8], to: [-1.6, 0, 7], act: 'bonk', label: 'HIT THE GLOW' }, kill: () => -6, cp: () => [-3.5, 0, 8],
+        demo: { from: [-3, 0, 8], to: [-1.6, 0, 7], act: 'bonk', label: 'HIT THE GLOW' }, kill: () => -4, cp: () => [-4.2, 0, 7.5], hearts: 4,
+        rollback: S => { S[3] = S[3] >= 8 ? 8 : S[3] >= 4 ? 4 : 0; S[8] = 0; },
+        foes: [
+          { n: 4, every: 3.6, speed: 3.3, dmg: 9, push: 9, name: 'FORGE IMPS!', word: 'SCORCH!', color: '#ff8a2a', ring: '#ff8a2a', scale: 1.6,
+            count: (S, h) => S[2] < 5 ? 0 : 1 + Math.floor(h / 2) + (S[3] >= 4 ? 1 : 0),
+            from: (S, i) => ({ x: i % 2 ? 8 : -8, y: 0, z: [-7, 6, 1, -2][i] }), look: looks.critter('#ff5a10', '#4a1a10') },
+          { kind: 'lob', n: 2, every: 3, dmg: 11, push: 8, color: '#ffd23a', word: 'HOT!', ring: '#ff5a10', flight: 1.2, arc: 6,
+            count: (S, h) => S[3] < 4 ? 0 : S[3] >= 8 && h > 1 ? 2 : 1, from: () => ({ x: 0, y: 1, z: -11 }), look: looks.ball('#8a2a10', '#ffd23a') }
+        ],
         build(root) {
           slats = scroller(root, 1.5, 13, -10, b => b.box(0, .03, 0, 6.6, .05, .7, '#6a6a7a', 'metal'));
           const made = (fn) => { const g = group(root), cold = model(g, b => fn(b, '#8a8a9a', b), true), lit = model(g, (b, l) => fn(l, '#ffb347', l), true); return { g, cold, lit }; };
@@ -393,7 +428,7 @@ export function createSetpiecesC(ctx) {
           } else if (S[2] - S[7] > 1) {
             if (hits.some(h => Math.hypot(h.x - LEVER.x, h.z - LEVER.z) < 2.2) && S[2] - S[9] > .8) {
               S[9] = S[2];
-              if (Math.abs(swingX(S)) < (S[1] >= 2 ? 2.8 : 2)) { if (++S[3] >= 11) m.win(); } else S[8]++;
+              if (Math.abs(swingX(S)) < (S[1] >= 2 ? 2.6 : 1.8)) { if (++S[3] >= 11) m.win(); } else if (++S[8] % 2 === 0) api.slip();
             }
           }
         },
@@ -403,7 +438,7 @@ export function createSetpiecesC(ctx) {
           if (Math.abs(me.x) < 3.3 && me.y < .2) ctx.push(0, speed(S) * .8);
           HAM.forEach((z, i) => {
             const v = slam(S, i), o = seen[i];
-            if (o !== undefined && o > v && under(me, i) && !mine().dodge) { ctx.hold(.6); api.knock(me.x >= 0 ? 7 : -7, 0, .3, 8); ctx.callout('FLATTENED!'); }
+            if (o !== undefined && o > v && under(me, i) && !mine().dodge) { ctx.hold(.35); api.knock(me.x >= 0 ? 12 : -12, 0, .42, 14); ctx.callout('FLATTENED!'); }
             seen[i] = v;
           });
         },
@@ -431,7 +466,7 @@ export function createSetpiecesC(ctx) {
           mark.visible = f < 2 && S[0] === 1 && !won && glowing(S); mark.position.set(0, 1.5, spot.z); mark.rotation.y = t * 3;
           hammers.forEach((h, i) => {
             const v = slam(S, i), y = v < .35 ? 0 : v < 1 ? (v - .35) / .65 * 3 : v < b - .25 ? 3 : 3 * (b - v) / .25;
-            h.g.visible = f < 2; h.h.position.y = S[0] === 1 && !won ? y : 4.4; h.mark.visible = S[0] === 1 && v > b - 1 && !won;
+            h.g.visible = f < 2; h.h.position.y = S[0] === 1 && !won ? y : 4.4; h.mark.visible = S[0] === 1 && v > b - .9 && !won;
           });
           vat.visible = lever.visible = chains.visible = f === 2;
           soup.position.y = .25 + Math.min(3, Math.max(0, S[3] - 8)) * .36;

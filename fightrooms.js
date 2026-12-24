@@ -453,7 +453,7 @@ export function createFightRooms(ctx) {
     const eyes = new THREE.Points(eyeGeo, new THREE.PointsMaterial({ color: '#ff3a4a', size: .26, transparent: true, depthTest: false, blending: THREE.AdditiveBlending }));
     eyes.frustumCulled = false; eyes.renderOrder = 2; g.add(eyes);
     const lampAt = [[-.55, .35], [.55, -.35]].map(([a, b]) => [r.cx + a * r.R, r.cz + b * r.R]);
-    let ids = [0, 0], flare = -99, made = false, flashed = -99;
+    let ids = [0, 0], flare = -99, made = false, flashed = -99, lunge = 0;
     const lampColor = look === 'lighthouse' ? '#fff2a8' : '#ffb02e';
     const lamps = () => ids.map(byId);
     const level = t => { if (t < 0) return 0; const u = t % 12; const on = smooth((u - 1.2) / .7) * (1 - smooth((u - 10.6) / .9)); return on * (t - flare < 4.5 ? 1 - smooth((t - flare) / .3) * (1 - smooth((t - flare - 3.5) / 1)) : 1); };
@@ -462,6 +462,11 @@ export function createFightRooms(ctx) {
       host(dt, t) {
         if (t < 0) return;
         if (!made) { made = true; ids = lampAt.map(([x, z]) => prop('fr_lamp', x, z)?.id ?? 0); }
+        if (level(t) > .6 && t - flare > 4.5 && (lunge -= dt) <= 0) {          // something out of the dark goes for one of you: move
+          const crew = party().filter(near3);
+          if (crew.length) { const q = crew[Math.floor(hash(Math.floor(t * 3), 41) * crew.length) % crew.length]; ctx.warn({ x: q.x, z: q.z, y: r.y, r: 1.5, time: 1.05, dmg: 11, knock: 9, color: '#ff3a4a', fx: 'ring' }); }
+          lunge = 2.6 / (1 + extra() * .25);
+        }
         for (const m of lamps()) {
           if (!m) continue;
           if (m.hp < m.max && t - flare > 6) {
@@ -935,7 +940,7 @@ export function createFightRooms(ctx) {
           if (t < 0 || rise < .8) continue;
           const touch = (p, size, then) => { const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d < .85 + size) then(dx / (d || 1), dz / (d || 1)); };
           const zing = () => { q.hit = clock; ctx.tone(700, 1400, .1, 'square', .08); ctx.ring(q.x, r.y, q.z, '#3affea', 2, .25); };
-          touch(me, .35, (dx, dz) => { if (me.dead > 0 || !near3(me) || !ready(mine, 'bump', .25)) return; me.kx = dx * 20; me.kz = dz * 20; zing(); });
+          touch(me, .35, (dx, dz) => { if (me.dead > 0 || !near3(me) || !ready(mine, 'bump', .25)) return; me.kx = dx * 20; me.kz = dz * 20; meHit('zap', 1.1, 6, dx, dz, 0); zing(); });
           if (ctx.isHost()) for (const m of enemies()) touch(m, m.target?.r ?? .4, (dx, dz) => { if (mobHit(m, 'bump', .7, .22, dx, dz, 19, .9)) zing(); });
         }
       },
@@ -947,9 +952,15 @@ export function createFightRooms(ctx) {
   TWISTS.float = r => {
     const g = group(stage), hp = new Map(), air = new Map(), landed = new Map();
     const marks = mesh(g, new THREE.RingGeometry(r.R - 1.2, r.R - .9, 64), flat('#b8c8ff', .5, true), r.cx, r.y + .12, r.cz, true);
-    let hop = -1;
+    let hop = -1, rock = 3;
     const launch = (m, high) => { if (!air.has(m.id)) air.set(m.id, { t: 0, len: .9 + high * .18, high }); };
     return {
+      host(dt, t) {                                          // moon rocks drift down on whoever stands still
+        if (t < 1 || (rock -= dt) > 0) return;
+        rock = 2.8 / (1 + extra() * .25);
+        const crew = party().filter(near3);
+        if (crew.length) { const q = crew[Math.floor(hash(Math.floor(t * 3), 43) * crew.length) % crew.length]; ctx.warn({ x: q.x, z: q.z, y: r.y, r: 1.6, time: 1.35, dmg: 10, knock: 10, color: '#b8c8ff', fx: 'boom' }); }
+      },
       tick(dt, t) {
         marks.visible = t >= 0; marks.position.y = r.y + .12 + (t >= 0 ? (clock % 2) * .9 : 0); marks.material.opacity = .5 * (1 - (clock % 2) / 2);
         if (t < 0) return;
@@ -971,6 +982,8 @@ export function createFightRooms(ctx) {
           const k = a.t / a.len;
           if (k >= 1) {
             air.delete(m.id); landed.set(m.id, clock); lift(m, 0);
+            const off = Math.hypot(me.x - m.x, me.z - m.z);
+            if (off < 1.4) meHit('slam' + m.id, 1, 9, (me.x - m.x) / (off || 1), (me.z - m.z) / (off || 1), 11);
             ctx.ring(m.x, m.y, m.z, '#b8c8ff', 2.4, .3); ctx.emit(m.x, m.y + .2, m.z, ['#c8c6d8', '#fff'], { n: 14, speed: 4, up: 2 }); ctx.tone(110, 60, .15, 'sine', .08);
             if (ctx.isHost()) for (const q of enemies()) if (q !== m && !air.has(q.id) && Math.hypot(q.x - m.x, q.z - m.z) < 2.3) mobHit(q, 'slam', .8, .22, (q.x - m.x) / 2, (q.z - m.z) / 2, 9, .6);
             continue;

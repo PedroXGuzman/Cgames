@@ -2,9 +2,12 @@
 // the folding valley, the reflection race, the sliding table and the skipping roots. Shell: setpieces_a.js.
 import { pieceKit } from './setpieces_a.js';
 
+// two red eyes on the front of a creature
+const eyes2 = l => { for (const s of [-1, 1]) l.box(s * .17, .7, .98, .13, .12, .05, '#ff2a4a'); };
+
 export function createSetpiecesB(ctx) {
   const K = pieceKit(ctx);
-  const { THREE, TAU, clamp, lerp, wrap, noise, tone, chime, thud, puff, party, alive, head, near, hopping, model, group, ring, scroller, piece, stageMap, camera } = K;
+  const { THREE, TAU, clamp, lerp, wrap, noise, tone, chime, thud, puff, party, alive, head, near, hopping, model, group, ring, scroller, piece, stageMap, camera, looks } = K;
   const DEFS = {};
 
   /* ============ that_night: the stairs that turn, and what happened ============ */
@@ -27,7 +30,7 @@ export function createSetpiecesB(ctx) {
     stage: () => stageMap({
       name: 'Stairs To Nowhere', sky: ['#06040e', '#2a2048'], fog: [20, 64], sun: '#b8a8ff', light: [.58, .52, .82], floorY: -14, abyss: 'stars', colors: ['#06040e', '#1a1434', '#c8b8ff'],
       start: [-7, 0, 7], palette: { top: '#8a7aa8', side: '#54487a', under: '#2a2444', trim: '#d8c8ff', pattern: 'stone' },
-      pieces: [...COR.map((c, i) => ({ k: 'disc', x: c[0], y: c[1], z: c[2], r: 2.7 })), ...PARTS.map(p => ({ k: 'ramp', id: p.id, a: p.a, b: p.b, w: 3.2, flatA: p.flatA ?? 0, flatB: p.flatB ?? 0, open: p.open }))],
+      pieces: [...COR.map((c, i) => ({ k: 'disc', x: c[0], y: c[1], z: c[2], r: 2.7 })), ...PARTS.map(p => ({ k: 'ramp', id: p.id, a: p.a, b: p.b, w: 3.2, flatA: p.flatA ?? 0, flatB: p.flatB ?? 0, open: true }))],
       art(a) {
         for (let i = 0; i < 16; i++) a.box(0, -14 + i * 2, 0, 2.6, 2, 2.6, i % 2 ? '#3a3258' : '#44395f', 'brick');
         for (let i = 0; i < 46; i++) { const an = a.rr(0, TAU), r = a.rr(15, 30), x = Math.sin(an) * r, z = Math.cos(an) * r, y = a.rr(-10, 24); a.box(x, y, z, a.rr(1.5, 4), .4, 1.4, '#4a3e6a', 'stone', 0, an, a.rr(-.3, .3)); if (i % 3 === 0) a.glow(x, y + .8, z, .2, .9, .2, '#ffd66a'); }
@@ -37,13 +40,18 @@ export function createSetpiecesB(ctx) {
     }),
     make() {
       let pics = [], door, bell, spin = 0, turns = 0;
-      const PER = S => S[1] >= 2 ? 11.5 : 9;
+      const PER = S => S[1] >= 2 ? 8.4 : 6.4;
       const open = S => (S[2] % PER(S)) < PER(S) - 2.5;
       const levelOf = q => COR.reduce((b, c, i) => Math.hypot(q.x - c[0], q.z - c[2]) < 2.9 && Math.abs(q.y - c[1]) < .6 ? i : b, -1);
       const m = piece({
         n: 8, title: 'THE TURNING STAIR', how: 'Climb. Get to a landing before the bell', color: '#c8b8ff', who: 'Yesterday Yorick', failWord: 'BACK YOU GO', easier: 'The bell slows. More time on each flight.', winWord: 'THE DOOR OPENS', winSub: 'He waited really well',
         demo: { from: [-5, 0, 7], to: [1, 1, 7], act: 'walk', label: 'CLIMB' },
         cp: S => [COR[S[3]][0], COR[S[3]][1], COR[S[3]][2]], kill: S => COR[S[3]][1] - 3,
+        rollback: S => { S[3] = Math.max(0, S[3] - 1); },
+        foes: [{ n: 4, every: 3.8, speed: 3.2, dmg: 9, push: 9, name: 'OLD SHADOWS!', word: 'BOO!', color: '#c8b8ff', ring: '#c8b8ff',
+          count: (S, h) => S[2] < 4 ? 0 : 1 + Math.floor(h / 2) + (S[3] >= 2 ? 1 : 0),
+          from: (S, i) => { const c = COR[Math.min(4, S[3] + 1)]; return { x: c[0] * (i % 2 ? 1.8 : .2), y: c[1] + 1, z: c[2] * (i % 2 ? .2 : 1.8) }; },
+          look: looks.wisp('#7a5ac8') }],
         build(root) {
           const paint = [
             b => { b.box(0, -.3, 0, .9, .6, .2, '#3a3a44', 'metal'); for (let i = 0; i < 9; i++) b.box(-1.4 + i * .35, -.8 + (i % 2) * .2, .05, .22, .4, .1, '#8ac878'); },
@@ -66,13 +74,12 @@ export function createSetpiecesB(ctx) {
         host(dt, hits, api) {
           const S = api.S, A = alive(), lv = A.map(levelOf), reached = Math.max(S[3], ...lv);
           if (reached > S[3]) { S[3] = reached; S[4] = S[2]; }
-          if (A.some(q => q.y < COR[S[3]][1] - 2.5) && S[2] - S[6] > 1) { S[5]++; S[6] = S[2]; if (S[5] >= 3 && S[1] < 2) { S[1] = 2; } }
           if (S[3] === 4 && near(door.position.x, door.position.z - 1, 2, COR[4][1]).length && S[2] - S[4] > 1.5) m.win();
         },
         local(dt, me, api) {
           if (levelOf(me) < 0 && !open(api.S) && me.y > -2) {       // caught on a flight when it turns
             const on = ctx.layers.ground(me.x, me.z, me.y);
-            if (!on) api.back(this.cp(api.S));
+            if (!on) api.fall('THE STAIR TURNED!');
           }
         },
         react(P, api) {
@@ -113,15 +120,23 @@ export function createSetpiecesB(ctx) {
     make() {
       let rocks, foe, pump, pumpT = 9, lastPump = -9, stacks = [], home = [], homeT = 9, homeFrom = null, sunk = 0;
       const CZ = i => i ? -10.5 : 0;
-      const PUMP = 3.1;
+      const PUMP = 2.1;
       const foePos = S => ({ x: (S[7] || 1) * 6.3, y: 0, z: CZ(S[3]) + S[4] });
       const chairAt = S => { const p = foePos(S); return { x: p.x - Math.sign(p.x) * 1.4, y: 0, z: p.z }; };
-      const reach = S => Math.abs(S[4]) < (S[1] >= 2 ? 3.6 : 2.6);
+      const reach = S => Math.abs(S[4]) < (S[1] >= 2 ? 4 : 3.1);
       const chair = (b, x, y, z, r) => { b.box(x, y + .3, z, .7, .12, .7, '#c8502a', 'wood', 0, r, 0); b.box(x, y + .72, z - .3, .7, .8, .12, '#c8502a', 'wood', 0, r, 0); b.box(x - .25, y + .1, z, .1, .4, .1, '#7a2a14'); b.box(x + .25, y + .1, z, .1, .4, .1, '#7a2a14'); };
       const m = piece({
         n: 12, title: 'CHAIRS ON THE RUN', how: 'BONK the bellows to catch up. Then their chairs!', color: '#ffb347', who: 'Ash Gertie', failWord: 'DUNKED!', easier: 'The waiters tire. Wider reach.', winWord: 'CHAIRS HOME!', winSub: 'The throne stands bare',
         demo: { from: [-1.4, 0, 1], to: [0, 0, 2], act: 'bonk', label: 'BONK THE BELLOWS' }, kill: () => -2,
-        cp: S => [0, 0, CZ(S[3]) + 1],
+        cp: S => [0, 0, CZ(S[3]) + 1], back: S => [0, 0, CZ(S[10] ? 1 - S[3] : S[3]) + 1],
+        rollback: S => { S[5] = Math.max(0, S[5] - 2); S[4] = -10; S[9] = 0; S[10] = 0; },
+        foes: [
+          { kind: 'lob', n: 3, every: 3.2, first: 5, dmg: 10, push: 6, color: '#f4f6ff', word: 'CRASH!', ring: '#ff8a2a', flight: 1.15,
+            count: (S, h) => 1 + Math.floor(h / 2) + (S[5] >= 4 ? 1 : 0), from: S => { const p = foePos(S); return { x: p.x, y: 2, z: p.z }; },
+            look: (b, l) => { b.box(0, 0, 0, 1, .12, 1, '#f4f6ff', 'plain'); b.box(0, 0, 0, 1, .11, 1, '#d8dcf0', 'plain', 0, .785, 0); l.box(0, .1, 0, .5, .06, .5, '#ffd66a'); b.box(0, .4, 0, .14, .7, .14, '#c8c8d8', 'metal', .3); } },
+          { n: 2, every: 6, first: 6, speed: 3, dmg: 9, push: 6.5, name: 'LAVA IMPS!', word: 'SIZZLE!', color: '#ff5a10', ring: '#ff5a10', scale: 1.6,
+            count: (S, h) => S[5] < 2 ? 0 : h > 2 || S[5] >= 5 ? 2 : 1, from: (S, i) => ({ x: i ? 8 : -8, y: -2, z: CZ(S[3]) - 2 }), look: looks.critter('#ff5a10', '#8a1c04') }
+        ],
         build(root) {
           rocks = scroller(root, 9, 7, -48, (b, l, i) => { for (let j = 0; j < 4; j++) { const x = (j % 2 ? 1 : -1) * (11 + noise(i, j) * 8); b.box(x, -5.4, j * 2 - 4, 1 + noise(j, i) * 3, 1 + noise(i, j + 5) * 2, 1 + noise(i, j + 9) * 2, '#3a1c18', 'crack', noise(i), noise(j), 0); } for (let j = 0; j < 8; j++) l.box((noise(i, j + 20) - .5) * 30, -5.8, (noise(i, j + 30) - .5) * 8, .3, .15, 2, '#ffd23a'); });
           pump = group(root);
@@ -145,16 +160,16 @@ export function createSetpiecesB(ctx) {
           if (!S[7]) { S[7] = 1; S[4] = -10; }
           // every hit on the bellows surges the tray; left alone, the waiter pulls ahead
           if (!S[10] && S[2] - lastPump > .3 && hits.some(h => Math.hypot(h.x, h.z - (cz + PUMP)) < 1.9)) { lastPump = S[2]; S[4] += 2.8; }
-          S[4] = clamp(S[4] - (api.easy ? .6 : 1.2) * dt, -16, 6);
+          S[4] = clamp(S[4] - (api.easy ? 1.3 : 2.1) * dt, -16, 6);
           if (reach(S) && S[2] - S[8] > .5) { const p = chairAt(S); if (hits.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 3)) { S[8] = S[2]; if (++S[5] >= 8) m.win(); else { S[7] = -S[7]; S[4] = -9; } } }
           // this tray heats up and sinks; a fresh one comes alongside
           S[9] += dt;
-          if (!S[10] && S[9] > (api.easy ? 26 : 18)) { S[10] = 1; S[9] = 0; }
-          if (S[10] && S[9] > 6) { if (A.some(q => Math.abs(q.z - cz) < 4.4 && q.y < -.3)) S[6]++; S[3] = 1 - S[3]; S[10] = 0; S[9] = 0; if (S[6] >= 2 && S[1] < 2) S[1] = 2; }
+          if (!S[10] && S[9] > (api.easy ? 18 : 12)) { S[10] = 1; S[9] = 0; }
+          if (S[10] && S[9] > 4.5) { if (A.some(q => Math.abs(q.z - cz) < 4.4 && q.y < -.3)) S[6]++; S[3] = 1 - S[3]; S[10] = 0; S[9] = 0; if (S[6] >= 2 && S[1] < 2) S[1] = 2; }
         },
         local(dt, me, api) {
           const S = api.S;
-          if (S[10] && S[9] > 5.2 && Math.abs(me.z - CZ(S[3])) < 4.4) { api.back([0, 0, CZ(1 - S[3]) + 1]); ctx.callout('DUNKED!'); }
+          if (S[10] && S[9] > 3.8 && Math.abs(me.z - CZ(S[3])) < 4.4) api.fall('DUNKED!');
         },
         react(P, api) {
           const S = api.S;
@@ -164,7 +179,7 @@ export function createSetpiecesB(ctx) {
           if (reach(S) && !reach(P) && S[0] === 1) tone(700, 1100, .14, 'triangle', .1);
         },
         view(dt, t, api) {
-          const S = api.S, cur = S[3], next = 1 - cur, sink = S[10] ? clamp((S[9] - 2.5) / 3.5, 0, 1) : 0;
+          const S = api.S, cur = S[3], next = 1 - cur, sink = S[10] ? clamp((S[9] - 1.6) / 2.8, 0, 1) : 0;
           rocks(S[2] * 7);
           homeT += dt; pumpT += dt;
           pump.position.set(0, cur === 1 ? -sunk * 0 : 0, CZ(cur) + PUMP); pump.position.y = S[10] ? -sink * 2.4 : 0; pump.scale.y = pumpT < .25 ? .6 : 1;
@@ -212,7 +227,7 @@ export function createSetpiecesB(ctx) {
     stage: () => stageMap({
       name: 'Graveyard Of Giant Blades', sky: ['#2a2440', '#d88a5a'], fog: [34, 100], sun: '#ffd0a0', light: [.95, .8, .72], floorY: -10, abyss: 'dark', colors: ['#1a1420', '#3a2a34', '#c87a5a'],
       start: [0, 0, 31], palette: { top: '#c8d0e0', side: '#8a92a8', under: '#4a5064', trim: '#fff2c0', pattern: 'metal' },
-      pieces: [...SW.map((p, i) => ({ k: 'disc', id: 'n' + i, x: p[0], y: 0, z: p[2], r: i === 0 ? 3.4 : 2.6 })), ...BLADE.map(p => ({ k: 'ramp', id: p.id, a: p.a, b: p.b, w: 3.4, open: p.open })), { k: 'ramp', a: SW[6], b: [0, -2.6, -44], w: 3.4, flatA: 2.8 }, { k: 'deck', x: 0, y: -2.6, z: -44.2, w: 7, d: 1.6 }],
+      pieces: [...SW.map((p, i) => ({ k: 'disc', id: 'n' + i, x: p[0], y: 0, z: p[2], r: i === 0 ? 3.4 : 2.6, open: true })), ...BLADE.map(p => ({ k: 'ramp', id: p.id, a: p.a, b: p.b, w: 3.4, open: true })), { k: 'ramp', a: SW[6], b: [0, -2.6, -44], w: 3.4, flatA: 2.8 }, { k: 'deck', x: 0, y: -2.6, z: -44.2, w: 7, d: 1.6 }],
       art(a) {
         for (let i = 0; i < 26; i++) { const s = i % 2 ? 1 : -1, x = s * a.rr(13, 28), z = a.rr(-42, 34), h = a.rr(6, 16), tilt = a.rr(-.35, .35); a.box(x, -10 + h / 2, z, a.rr(.9, 1.8), h, .4, '#9aa2b8', 'metal', 0, a.rr(0, 3), tilt); a.box(x - Math.sin(tilt) * h / 2, -10 + h, z, 3.4, .6, .8, '#c8a050', 'metal', 0, 0, tilt); a.box(x - Math.sin(tilt) * (h / 2 + 1.2), -8.8 + h, z, .6, 2, .6, '#6a3a2a', 'cloth', 0, 0, tilt); }
         a.box(0, -.2, -44.6, .3, 4.8, .3, '#8a6a4a', 'wood').box(1.3, 1.6, -44.6, 2.4, 1.4, .1, '#d8483a', 'cloth').glow(0, 2.4, -44.6, .5, .5, .5, '#ffd66a', 0, 0, .785);
@@ -220,14 +235,20 @@ export function createSetpiecesB(ctx) {
     }),
     make() {
       let swords = [], shadows = [], strikeHit = -1;
-      const fallDur = S => S[1] >= 2 ? 2.4 : 1.7;
+      const fallDur = S => S[1] >= 2 ? 1.6 : 1.05;
       const fallU = S => S[3] >= 6 ? 0 : clamp((S[2] - S[4]) / fallDur(S), 0, 1);
-      const falling = S => S[4] > 0 && S[3] < 6 && S[2] >= S[4];
+      const falling = S => S[4] > .01 && S[3] < 6 && S[2] >= S[4];      // .001 means: waiting for a goblin to get there
       const spot = k => bladeAt(k, .72);
       const m = piece({
         n: 12, title: 'THE FALLING SWORDS', how: 'Run the fallen blades. ROLL the notches', color: '#ffd66a', who: 'Squire Nettle', failWord: 'CLATTER!', easier: 'The old swords fall slower and hold longer.', winWord: 'THROUGH!', winSub: 'Right to the hero\'s banner',
         demo: { from: [-1.4, 0, 31], to: [3, 0, 24], act: 'roll', label: 'ROLL THE NOTCHES' }, kill: () => -5,
         cp: S => [SW[S[6]][0], 0, SW[S[6]][2]],
+        back: S => { const p = SW[Math.min(S[3], Math.max(S[6], Math.ceil(S[7])))]; return [p[0], 0, p[2]]; },
+        rollback: S => { S[7] = Math.max(0, S[6] - .9); S[5] = S[2]; },
+        foes: [{ n: 4, every: 3.6, speed: 3.7, dmg: 8, push: 8, name: 'BLADE CROWS!', word: 'PECK!', color: '#ff6a5a',
+          count: (S, h) => S[3] < 1 ? 0 : 1 + Math.floor(h / 2) + (S[3] >= 3 ? 1 : 0),
+          from: (S, i) => { const p = SW[Math.min(6, S[3] + 1)]; return { x: p[0] + (i % 2 ? 9 : -9), y: 3, z: p[2] }; },
+          look: looks.critter('#2a2438', '#4a3a5a') }],
         build(root) {
           for (let k = 0; k < 6; k++) {
             const a = SW[k], b = SW[k + 1], len = Math.hypot(b[0] - a[0], b[2] - a[2]), g = group(root, b[0], -.7, b[2]);
@@ -245,9 +266,8 @@ export function createSetpiecesB(ctx) {
           if (falling(S) && fallU(S) >= 1) { S[3]++; S[5] = S[2]; S[4] = 0.001; }
           if (S[4] === .001 && S[3] < 6 && far > S[3] - 1 + (S[3] > 1 ? .3 : .15)) S[4] = S[2] + .2;
           const node = Math.min(S[3], Math.floor(low + .12));
-          if (node > S[6]) { S[6] = node; }
-          if (S[5] && S[2] - S[5] > (api.easy ? 8 : 5)) S[7] = Math.min(Math.max(0, S[3] - 1), S[7] + dt * (api.easy ? .16 : .25));
-          if (A.some(q => q.y < -2.5) && S[2] - S[9] > 2) { S[1]++; S[9] = S[2]; S[7] = Math.max(0, S[6] - .9); S[5] = S[2]; }
+          if (A.length && node > S[6]) { S[6] = node; }
+          if (S[5] && S[2] - S[5] > (api.easy ? 4.5 : 2.4)) S[7] = Math.min(Math.max(0, S[3] - 1), S[7] + dt * (api.easy ? .18 : .29));      // the old blades crumble after you
           if (near(0, -43.5, 3.4).some(q => q.y < -1.6)) m.win();
         },
         local(dt, me, api) {
@@ -255,8 +275,13 @@ export function createSetpiecesB(ctx) {
           if (falling(S) && S[3] > 0 && fallU(S) > .93 && strikeHit !== S[3]) {        // the next tip lands on the blade behind it
             const q = spot(S[3] - 1);
             strikeHit = S[3];
-            if (Math.hypot(me.x - q[0], me.z - q[2]) < 1.7) { const a = SW[S[3] - 1]; api.knock((a[0] - me.x) * 1.4, (a[2] - me.z) * 1.4, .3, 8); }
+            if (Math.hypot(me.x - q[0], me.z - q[2]) < 2 && !hopping(K.mine())) {          // thrown off the side of the blade
+              const a = SW[S[3] - 1], b = SW[S[3]], len = Math.hypot(b[0] - a[0], b[2] - a[2]), nx = -(b[2] - a[2]) / len, nz = (b[0] - a[0]) / len;
+              const side = (me.x - q[0]) * nx + (me.z - q[2]) * nz >= 0 ? 10 : -10;
+              api.knock(nx * side, nz * side, .36, 12);
+            }
           }
+          if (progress(me) < Math.floor(S[7]) - .05) api.fall('CUT OFF!');
         },
         react(P, api) {
           const S = api.S;
@@ -288,7 +313,7 @@ export function createSetpiecesB(ctx) {
     name: 'The Mine Run', hint: 'Bonk the points, Roll the beams', items: [], seconds: 75,
     stage: () => stageMap({
       name: 'Under The Hoard', sky: ['#0a0604', '#3a2414'], fog: [20, 62], sun: '#ffc870', light: [.8, .64, .5], floorY: -10, abyss: 'dark', colors: ['#080402', '#1a0e08', '#ffb347'],
-      start: [0, 0, 0], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 6, d: 10 }],
+      start: [0, 0, 0], pieces: [{ k: 'deck', x: 0, y: 0, z: 0, w: 6, d: 10, open: true }],
       palette: { top: '#8a5a30', side: '#5a3a20', under: '#2e1c10', trim: '#c8c8d8', pattern: 'wood' },
       art(a) {
         for (let i = 0; i < 12; i++) a.sparkle(a.rr(-9, 9), a.rr(-4, 4), a.rr(-20, 12), 3, ['#ffd66a', '#fff2a8'], 1.2, .1);
@@ -297,13 +322,21 @@ export function createSetpiecesB(ctx) {
     }),
     make() {
       let tunnel, dragon, head_, jaws = [], lever, arm, sign, beam, coins = [], cool = new Map(), coinT = [], flung = 0;
-      const LEV = S => S[1] >= 2 ? 4 : 5;
+      const LEV = S => S[1] >= 2 ? 5.5 : 7.5;
       const leverZ = S => -20 + (S[2] - S[4]) * LEV(S);
-      const beamZ = S => -26 + ((S[2] % 9) * 10);
+      const beamZ = S => -26 + ((S[2] % 6) * 16);
       const levPos = S => ({ x: (S[5] || 1) * 3.9, y: 0, z: leverZ(S) });
       const m = piece({
         n: 12, title: 'THE MINE RUN', how: 'BONK the lever to open the track', color: '#ffd66a', who: 'Nervous Nigel', failWord: 'SHE GOT US!', easier: 'She stops to count more often. Slower cart.', winWord: 'WHEEE!', winSub: 'Over the chasm. She follows you to supper',
         demo: { from: [1.4, 0, 0], to: [2.6, 0, -.5], act: 'bonk', label: 'BONK THE LEVERS' }, cp: () => [0, 0, 0], kill: () => -4,
+        rollback: S => { S[3] = 9; },
+        foes: [
+          { kind: 'lob', n: 3, every: 3.4, first: 7, dmg: 11, push: 6, color: '#ff8a2a', word: 'ROASTED!', ring: '#ff8a2a', flight: 1.2, arc: 5,
+            count: (S, h) => 1 + Math.floor(h / 3) + (S[7] >= 2 ? 1 : 0), from: () => ({ x: 0, y: 2.6, z: 8 }),
+            look: (b, l) => { l.box(0, 0, 0, .7, .7, .7, '#ff8a2a', 'plain', .5, .5, 0); l.box(0, 0, 0, .9, .4, .4, '#ffd23a', 'plain', 0, .7, .7); l.box(0, 0, 0, .4, .9, .4, '#ff3b1a'); } },
+          { n: 2, every: 5, first: 8, speed: 4, dmg: 8, push: 8, name: 'CAVE BATS!', word: 'BITE!', color: '#b06bff',
+            count: (S, h) => S[7] < 1 ? 0 : h > 2 || S[7] >= 3 ? 2 : 1, from: (S, i) => ({ x: i ? 5 : -5, y: 3, z: -16 }), look: looks.critter('#3a2a4a', '#1a1028') }
+        ],
         build(root) {
           tunnel = scroller(root, 8, 9, -56, (b, l, i) => {
             for (const s of [-1, 1]) { b.box(s * 1.8, -1.8, 0, .2, .18, 8.02, '#b8bcc8', 'metal'); b.box(s * 7.6, 1, 0, 1.6, 9, 8.1, i % 2 ? '#4a3224' : '#553a28', 'stone'); b.box(s * 6.4, 1, -3, .6, 7, .6, '#8a5a30', 'wood'); l.box(s * 6.3, 2.6, -2.4, .3, .5, .3, '#ffb347'); for (let j = 0; j < 5; j++) l.box(s * (5 + noise(i, j)), -2.2, -3 + j * 1.5, .5, .2, .5, '#ffd66a', 'plain', 0, noise(j, i), 0); }
@@ -332,7 +365,7 @@ export function createSetpiecesB(ctx) {
         host(dt, hits, api) {
           const S = api.S;
           if (!S[5]) { S[5] = 1; S[4] = 2; S[3] = 9; S[6] = -1; }
-          S[3] -= dt * (api.easy ? .14 : .24);
+          S[3] -= dt * (api.easy ? .18 : .3);
           const p = levPos(S);
           for (const h of hits) {
             if (Math.hypot(h.x - p.x, h.z - p.z) < 2.4) { if (S[6] !== S[5] && S[2] - S[8] > .4) { S[6] = S[5]; S[8] = S[2]; } }
@@ -348,14 +381,14 @@ export function createSetpiecesB(ctx) {
         },
         local(dt, me, api) {
           const S = api.S;
-          if (Math.abs(me.z - beamZ(S)) < .5 && !hopping(K.mine()) && S[2] > 5) api.knock(0, 6, .25, 6);
+          if (Math.abs(me.z - beamZ(S)) < .6 && !hopping(K.mine()) && S[2] > 5) api.knock(0, 7.5, .36, 10);
         },
         react(P, api) {
           const S = api.S;
           if (S[8] !== P[8]) { tone(300, 700, .15, 'square', .14); const p = levPos(S); puff(p.x, 1.4, p.z, ['#8aff9a', '#ffffff'], 24, 5, 3); ctx.floatText(p.x, 2.4, p.z, 'OPEN!', '#8aff9a'); }
           if (S[10] > P[10]) { flung = 1; coinT.push(0); tone(1400, 1900, .1, 'square', .08); ctx.floatText(0, 3, 6, 'ONE... TWO...', '#ffd66a'); }
           if (S[7] > P[7]) { ctx.callout(S[7] + ' OF 5 JUNCTIONS'); chime(440, .08); }
-          if (beamZ(P) < (ctx.me?.z ?? 0) - 12 && beamZ(S) >= (ctx.me?.z ?? 0) - 12 && S[2] > 4) { ctx.floatText(0, 2.6, (ctx.me?.z ?? 0) - 3, 'DUCK!', '#ff4d5e'); tone(800, 500, .15, 'square', .08); }
+          if (beamZ(P) < (ctx.me?.z ?? 0) - 17 && beamZ(S) >= (ctx.me?.z ?? 0) - 17 && S[2] > 4) { ctx.floatText(0, 2.6, (ctx.me?.z ?? 0) - 3, 'DUCK!', '#ff4d5e'); tone(800, 500, .15, 'square', .08); }
         },
         view(dt, t, api) {
           const S = api.S, p = levPos(S);
@@ -385,8 +418,8 @@ export function createSetpiecesB(ctx) {
       name: 'The Paper Valley', sky: ['#8ac8ff', '#ffe8d0'], fog: [44, 130], sun: '#fff2d8', light: [1, .94, .88], floorY: -10, abyss: 'cloud', colors: ['#e8d8c8', '#f8ecdc', '#ffffff'],
       start: [0, 0, 29], palette: { top: '#f4ead8', side: '#d8c8b0', under: '#b8a890', trim: '#e8584a', pattern: 'cloth' },
       pieces: [
-        ...[0, 1, 2, 3, 4].map(k => ({ k: 'deck', id: 'pg' + k, x: 0, y: 0, z: PZ(k), w: 9, d: 10, open: k === 4 })),
-        ...[0, 1, 2, 3].map(k => ({ k: 'deck', id: 'br' + k, x: 0, y: 0, z: PZ(k) - 7, w: 3.4, d: 4.4 })),
+        ...[0, 1, 2, 3, 4].map(k => ({ k: 'deck', id: 'pg' + k, x: 0, y: 0, z: PZ(k), w: 9, d: 10, open: true })),
+        ...[0, 1, 2, 3].map(k => ({ k: 'deck', id: 'br' + k, x: 0, y: 0, z: PZ(k) - 7, w: 3.4, d: 4.4, open: true })),
         ...[1, 2, 3, 4].map(k => ({ k: 'block', id: 'rg' + k, x: 0, z: PZ(k) + .5, w: 9, d: .5, y0: 0, y1: .8 })),
         { k: 'deck', id: 'crane', x: 0, y: 0, z: -37.4, w: 7, d: 6, open: true }
       ],
@@ -399,13 +432,19 @@ export function createSetpiecesB(ctx) {
       let creases = [], flaps = [], crane, wings = [], stub = [];
       const creasePos = i => ({ x: i % 2 ? 3.6 : -3.6, y: 0, z: PZ(i >> 1) - (i % 2 ? 3.8 : 1.8) });   // two per page
       const unfolded = (S, k) => (S[3] >> (k * 2) & 3) === 3;
-      const per = S => S[1] >= 2 ? 10 : 7;
+      const per = S => S[1] >= 2 ? 6.8 : 4.7;
       const pageOf = q => clamp(Math.round((28 - q.z) / 14), 0, 4);
       const onCrane = q => q.z < -34.6 && q.y > -.5;
       const m = piece({
         n: 12, title: 'THE FOLDING VALLEY', how: 'BONK the crease. ROLL the folds. Run!', color: '#e8584a', who: 'Auntie Crease', failWord: 'FOLDED!', easier: 'The valley folds more gently.', winWord: 'ALL ABOARD!', winSub: 'The great crane takes off',
         demo: { from: [1, 0, 27], to: [2.8, 0, 24.6], act: 'bonk', label: 'BONK THE CREASE' }, kill: () => -4,
         cp: S => [0, 0, PZ(S[5]) + 3],
+        back: S => [0, 0, PZ(Math.min(4, Math.max(S[5], Math.floor(S[4]) + 1))) + 3],
+        rollback: S => { S[3] &= (1 << (S[5] * 2)) - 1; S[4] = Math.max(0, S[5] - .9); },
+        foes: [{ n: 4, every: 3.8, speed: 3.6, dmg: 9, push: 9, name: 'SNIPPING CRANES!', word: 'SNIP!', color: '#e8584a', ring: '#e8584a',
+          count: (S, h) => S[2] < 6 ? 0 : 1 + Math.floor(h / 2) + (S[5] >= 2 ? 1 : 0),
+          from: (S, i) => ({ x: i % 2 ? 8 : -8, y: 3, z: PZ(Math.min(4, S[5] + 1)) }),
+          look: (b, l) => { b.box(0, .7, 0, .5, .4, 1, '#f4ead8', 'cloth'); b.box(0, 1.1, .55, .16, .7, .16, '#f4ead8', 'cloth', .5); b.box(0, 1.45, .8, .2, .2, .46, '#e8584a', 'cloth'); for (const s of [-1, 1]) { b.box(s * .8, .9, 0, 1.2, .08, .7, '#ffffff', 'cloth', 0, 0, s * .45); l.box(s * .1, 1.5, .96, .07, .07, .07, '#ff2a4a'); } b.box(0, .8, -.75, .2, .1, .7, '#e8584a', 'cloth', -.6); } }],
         build(root) {
           for (let k = 0; k < 8; k++) {
             const p = creasePos(k), g = group(root, p.x, 0, p.z);
@@ -426,9 +465,9 @@ export function createSetpiecesB(ctx) {
           for (let k = 0; k < 8; k++) { const p = creasePos(k); if (!(S[3] >> k & 1) && hits.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 2.2)) S[3] |= 1 << k; }
           const low = A.length ? Math.min(...A.map(pageOf)) : 0;
           if (low > S[5]) S[5] = low;
-          if (S[2] > (api.easy ? 10 : 7)) S[4] += dt / per(S);
+          if (S[2] > (api.easy ? 8.5 : 6)) S[4] += dt / per(S);
           const fold = Math.floor(S[4]);
-          if (A.some(q => q.y < -2.5 || (pageOf(q) < fold && !onCrane(q))) && S[2] - S[6] > 2) { S[1]++; S[6] = S[2]; S[4] = Math.max(0, S[5] - .9); }
+          if (A.length && A.every(q => pageOf(q) < fold && !onCrane(q)) && S[2] - S[6] > 2) { S[1]++; S[6] = S[2]; }        // the pages shut on the whole party
           if (A.length && A.every(onCrane)) m.win();
         },
         react(P, api) {
@@ -465,7 +504,7 @@ export function createSetpiecesB(ctx) {
     stage: () => stageMap({
       name: 'The Mirror Lake', sky: ['#18204a', '#c8a0e8'], fog: [40, 110], sun: '#e8e0ff', light: [.84, .82, 1], floorY: -5, abyss: 'water', colors: ['#283470', '#5a62a8', '#e8e0ff'],
       start: [-5, 0, START], palette: { top: '#d8e8f8', side: '#98aac8', under: '#586888', trim: '#ffffff', pattern: 'snow' },
-      pieces: [{ k: 'deck', x: -5, y: 0, z: -2.5, w: 7.6, d: 53 }, { k: 'deck', x: 5, y: 0, z: -2.5, w: 7.6, d: 53, hide: true }],
+      pieces: [{ k: 'deck', x: -5, y: 0, z: -2.5, w: 7.6, d: 53, open: true }, { k: 'deck', x: 5, y: 0, z: -2.5, w: 7.6, d: 53, hide: true }],
       art(a) {
         a.box(5, -.3, -2.5, 7.6, .6, 53, '#4a3c7c', 'snow').glow(0, -.2, -2.5, .2, .4, 53, '#e8e0ff');
         a.glow(-5, .03, END, 7.4, .04, .5, '#8aff9a').glow(5, .03, END, 7.4, .04, .5, '#ff6ad8');
@@ -484,6 +523,11 @@ export function createSetpiecesB(ctx) {
       const m = piece({
         n: 12, title: 'RACE YOURSELF', how: 'It copies you! Run over the PINK RINGS', color: '#ff9ae8', who: 'Glimmer', failWord: 'IT WON!', easier: 'It is getting clumsy. Only two heats.', winWord: 'YOU WIN!', winSub: 'It grins, and follows you to supper',
         demo: { from: [-5, 0, 21], to: [-3, 0, 14], act: 'walk', label: 'IT COPIES YOU' }, cp: () => [-5, 0, START], kill: () => -3,
+        back: (S, d) => [-5, 0, clamp(d.z + 5, END + 2, START)],
+        rollback: S => { S[4] = START; S[6] = 0; S[7] = 0; S[9] = 2.4; lastZ = START; },
+        foes: [{ kind: 'lob', n: 3, every: 2.8, first: 6, dmg: 9, push: 10, color: '#ff6ad8', word: 'INKED!', ring: '#ff6ad8', flight: 1.2,
+          count: (S, h) => S[9] > 0 ? 0 : 1 + Math.floor(h / 3) + (S[3] >= 1 ? 1 : 0), from: S => ({ x: 5 + (S[5] || 0), y: 1.4, z: S[10] ? S[4] : START }),
+          look: looks.ball('#1a0a34', '#ff6ad8') }],
         build(root) {
           ghost = group(root); gbody = group(ghost);
           model(gbody, (b, l) => { b.box(0, .5, 0, .5, .46, .35, '#2a1a48', 'cloth'); b.box(-.14, .14, 0, .18, .28, .24, '#1a1030'); b.box(.14, .14, 0, .18, .28, .24, '#1a1030'); b.box(0, 1.05, 0, .74, .6, .62, '#3a2a6a'); b.box(-.48, 1.14, 0, .3, .12, .1, '#3a2a6a'); b.box(.48, 1.14, 0, .3, .12, .1, '#3a2a6a'); for (const s of [-1, 1]) l.box(s * .17, 1.1, -.32, .15, .12, .03, '#ff6ad8'); l.box(0, .9, -.32, .3, .07, .03, '#ff6ad8'); l.box(0, 1.38, 0, .78, .1, .66, '#ff6ad8'); l.box(0, .76, 0, .56, .08, .4, '#ff6ad8'); l.box(0, 2.3, 0, .5, .5, .5, '#ff6ad8', 'plain', .7, 0, .7); for (let i = 0; i < 12; i++) l.box(Math.sin(i * .524) * .9, .06, Math.cos(i * .524) * .9, .36, .06, .14, '#ff6ad8', 'plain', 0, i * .524, 0); });
@@ -500,7 +544,7 @@ export function createSetpiecesB(ctx) {
         },
         host(dt, hits, api) {
           const S = api.S, A = alive(), heat = S[3] + S[1] * 7;
-          if (!A.length) return;
+          if (!A.length) { if (S[10] && !(S[9] > 0)) S[4] = Math.max(END + 1, S[4] - 4 * dt); return; }      // it does not wait for you
           const lead = A.reduce((a, q) => q.z < a.z ? q : a);
           if (!S[10]) { S[10] = 1; S[4] = START; lastZ = START; }
           if (S[9] > 0) { S[9] -= dt; lastZ = lead.z; if (S[9] <= 0) S[10] = 1; return; }
@@ -508,7 +552,7 @@ export function createSetpiecesB(ctx) {
           S[5] = -lane(lead);                                    // its place across its lane mirrors yours
           if (S[6] > 0) S[6] -= dt;
           else {
-            S[4] -= moved * Math.max(.9, 1.16 - S[1] * .09) + dt * (api.easy ? .35 : .7);
+            S[4] -= moved * Math.max(1.05, 1.45 - S[1] * .15) + dt * (api.easy ? .7 : 1.3);
             const i = ITS(heat).findIndex((p, i) => !(S[7] >> i & 1) && Math.abs(S[4] - p.z) < 1.2 && Math.abs(S[5] - p.x) < 1.7);
             if (i >= 0) { S[7] |= 1 << i; S[6] = api.easy ? 3 : 2.2; S[11] = S[11] || 0; }
           }
@@ -552,7 +596,7 @@ export function createSetpiecesB(ctx) {
     name: 'Skipping Roots', hint: 'Roll when the root comes round', items: [], seconds: 65,
     stage: () => stageMap({
       name: 'The Seed Hollow', sky: ['#20401c', '#ffe8a0'], fog: [30, 92], sun: '#fff2b0', light: [.94, 1, .76], floorY: -8, abyss: 'cloud', colors: ['#3a6a30', '#6a9a48', '#d8f8a0'],
-      start: [0, 0, 5], pieces: [{ k: 'disc', x: 0, y: 0, z: 0, r: 8 }, { k: 'column', x: 0, z: 0, r: .9, y0: 0, y1: .5 }],
+      start: [0, 0, 5], pieces: [{ k: 'disc', x: 0, y: 0, z: 0, r: 8, open: true }, { k: 'column', x: 0, z: 0, r: .9, y0: 0, y1: .5 }],
       palette: { top: '#6aa844', side: '#8a6438', under: '#4a3420', trim: '#b8e870', pattern: 'leaf' },
       art(a) {
         for (let i = 0; i < 22; i++) { const an = i / 22 * TAU, r = 12 + (i % 3) * 2, x = Math.sin(an) * r, z = Math.cos(an) * r, h = an > 1.9 && an < 4.4 ? a.rr(5, 10) : 2.5; a.box(x, -6 + h / 2, z, 1, h + 4, 1, '#6a4a2a', 'bark', a.rr(-.2, .2), 0, a.rr(-.2, .2)); a.box(x, -2 + h, z, 3, 1.8, 3, a.pick(['#4a8a3a', '#5aa844', '#78b848']), 'leaf', 0, an, 0); }
@@ -562,7 +606,7 @@ export function createSetpiecesB(ctx) {
     }),
     make() {
       let arm, arm2, seed, leaves = [], tree, was = new Map(), lastMine = 0;
-      const base = [1.45, 1.85, 2.2];
+      const base = [2.25, 2.8, 3.3];
       const omega = S => base[S[3]] * (S[3] === 2 ? -1 : 1) * Math.max(.6, 1 - S[1] * .12);
       const angle = S => S[6] + omega(S) * Math.max(0, S[2] - S[5]);
       const rel = (S, q) => wrap(Math.atan2(q.x, q.z) - angle(S)) * Math.sign(omega(S) || 1);   // positive: still coming
@@ -575,7 +619,16 @@ export function createSetpiecesB(ctx) {
       };
       const m = piece({
         n: 12, title: 'SKIPPING ROOTS', how: 'ROLL when the root reaches you!', color: '#b8e870', who: 'Little Sprout', failWord: 'TRIPPED!', easier: 'Slower, so everyone can play.', winWord: 'A TREE!', winSub: 'Not scared any more',
-        demo: { from: [-3.5, 0, 3.5], to: [-4.5, 0, 1.5], act: 'roll', label: 'ROLL TO SKIP' },
+        demo: { from: [-3.5, 0, 3.5], to: [-4.5, 0, 1.5], act: 'roll', label: 'ROLL TO SKIP' }, kill: () => -4, cp: () => [0, 0, 5], back: () => [0, 0, 3.6],
+        rollback: S => { S[4] = 0; restart(S); was.clear(); },
+        foes: [
+          { n: 3, every: 4, speed: 2.7, dmg: 8, push: 8, name: 'ROOT BEETLES!', word: 'NIP!', color: '#b8e870', ring: '#b8e870',
+            count: (S, h) => S[3] === 0 && S[4] < 2 ? 0 : (S[3] > 0 ? 1 : 0) + Math.ceil(h / 2),
+            from: (S, i) => ({ x: Math.sin(i * 2.4 + S[2]) * 9.5, y: 0, z: Math.cos(i * 2.4 + S[2]) * 9.5 }),
+            look: (b, l) => { b.box(0, .5, 0, .9, .6, 1.1, '#3a6a2a', 'scale'); b.box(0, .6, .72, .6, .46, .46, '#24441a', 'scale'); eyes2(l); for (const s of [-1, 1]) { b.box(s * .18, .5, 1.06, .1, .1, .36, '#e8d8a8', 'bone', 0, -s * .4, 0); for (const z of [-.3, .1, .45]) b.box(s * .56, .2, z, .4, .1, .1, '#1a2a12'); } } },
+          { kind: 'lob', n: 2, every: 3, first: 2, dmg: 10, push: 9, color: '#b8783c', word: 'BONK!', ring: '#ffb347', flight: 1.3, arc: 6,
+            count: (S, h) => S[3] < 2 ? 0 : h > 2 ? 2 : 1, from: () => ({ x: 0, y: 3, z: 0 }), look: looks.ball('#8a5a30', '#d8ff70') }
+        ],
         build(root) {
           const rootArm = c => { const g = group(root); model(g, (b, l) => { for (let i = 0; i < 9; i++) { b.box(Math.sin(i * 1.7) * .14, .4, 1.3 + i * .75, .62, .56, .82, i % 2 ? '#b8783c' : '#9a5e2c', 'bark', 0, Math.sin(i * 2.3) * .2, 0); l.box(0, .72, 1.3 + i * .75, .26, .1, .66, c); } l.box(0, .5, 8, .8, .8, .8, c, 'plain', .7, .7, 0); }); return g; };
           arm = rootArm('#d8ff70'); arm2 = rootArm('#ffb0d0');
@@ -604,7 +657,7 @@ export function createSetpiecesB(ctx) {
           const S = api.S;
           if (!live(S)) { lastMine = 9; return; }
           const r = rel(S, me);
-          if (lastMine > 0 && r <= 0 && lastMine - r < 1.2 && Math.hypot(me.x, me.z) > 1 && !hopping(K.mine())) { api.knock(me.x * .5, me.z * .5, .2, 5); ctx.hold(.5); }
+          if (lastMine > 0 && r <= 0 && lastMine - r < 1.2 && Math.hypot(me.x, me.z) > 1 && !hopping(K.mine())) { const d = Math.hypot(me.x, me.z); api.knock(me.x / d * 10, me.z / d * 10, .36, 9); ctx.hold(.3); }
           const soon = Math.abs(omega(S)) * .32;
           if (lastMine > soon && r <= soon && r > 0) { ctx.floatText(me.x, me.y + 2.2, me.z, 'ROLL!', '#f8ffb0'); tone(880, 880, .08, 'triangle', .1); }
           lastMine = r;
