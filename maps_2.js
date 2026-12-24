@@ -1,6 +1,7 @@
 // Story maps, packet 2: the Giant's Kitchen, the Cloud Pastures, the Lamplit Roofs, the Brass Orrery,
-// the Walking Mountain and the Paper Valley. Pure data and functions for layers.js: no imports.
+// the Walking Mountain and the Paper Valley. Pure data and functions for layers.js (terrain.js only, for blocker tops).
 // Collision is all in `pieces`; art() only draws. Anything solid that art shows on a floor has a hidden block.
+import { landOf } from './terrain.js';
 const PI = Math.PI, TAU = PI * 2;
 
 /* ================= pieces ================= */
@@ -432,8 +433,8 @@ const sky_pastures = (() => {
     ops: [
       // the cloud banks that keep the parched meadow to itself: west of her head, and down her flank
       raise(-44, -10, -29, -8, 8), raise(-23, -10, -13, -8, 8),
-      raise(-9, -8, -7, 13, 8), raise(-9, 19, -7, 44, 8),
-      paintOp(-44, -10, -29, -8, { walk: false }), paintOp(-23, -10, -13, -8, { walk: false }), paintOp(-9, -8, -7, 13, { walk: false }), paintOp(-9, 19, -7, 44, { walk: false }),
+      raise(-9, -8, -7, 13, 8),
+      paintOp(-44, -10, -29, -8, { walk: false }), paintOp(-23, -10, -13, -8, { walk: false }), paintOp(-9, -8, -7, 13, { walk: false }),
       // her head, resting on the meadow's edge
       { op: 'raise', shape: { at: [-11.5, -12], r: 4.6 }, y: 7.5 }, { op: 'paint', shape: { at: [-11.5, -12], r: 4.6 }, walk: false },
       // THE COW: rump, shoulders and the long walk up her back
@@ -471,7 +472,10 @@ const sky_pastures = (() => {
       // the meadows roll
       ...[[-22, -37, 4.5, 2], [-20, 37, 5.5, 2.4], [-37, -36, 5, 2.4], [34, -16, 6, 2.6], [-27, -36, 6.5, 2.6], [8, -31, 7, 3]].map(([x, z, r, y]) => ({ op: 'hill', at: [x, z], r, y, r1: .5 })),
       spot(2, -18, 3.6, 'patch', 16), spot(13, -10, 3, 'patch', 16), spot(12, 22, 3.8, 'patch', 8),
-      { op: 'void', shape: SKY[0] }
+      { op: 'void', shape: SKY[0] },
+      // the flank bank south of the gate, laid after the void so it runs out past the shore and nobody strolls round its end
+      { op: 'raise', shape: { poly: [[-9, 19], [-7, 19], [-7, 44], [-10, 44], [-10, 37], [-9, 37]] }, y: 8 },
+      { op: 'paint', shape: { poly: [[-9, 19], [-7, 19], [-7, 44], [-10, 44], [-10, 37], [-9, 37]] }, walk: false }
     ]
   };
   // the height of her back, for the black patches on her flanks
@@ -497,7 +501,7 @@ const sky_pastures = (() => {
     { k: 'room', x: -28, y: 10, z: -28.5, w: 5.4, d: 5.4, h: 3.6, roof: 'dome', skin: 'rain', doors: [{ side: 's', w: 2.4, h: 2.8, when: { flag: 'baa' } }] },
 
     hid(7, 10, 1.5, 4.4, 4.4, 2.8),                                            // the old ewe asleep on her back
-    hid(-3.2, 0, -18, 2.4, 8, 2.4), hid(-3.2, 0, 23, 2.4, 8, 2.4), hid(17.2, 0, -3, 2.4, 8, 2.4), hid(3, 0, 28.2, 2.4, 7, 2.4), hid(11, 0, 28.2, 2.4, 7, 2.4),   // her legs
+    hid(-3.2, 0, -18, 2.4, 8, 2.4), hid(-3.2, 0, 23, 2.4, 8, 2.4), hid(17.2, 0, -3, 2.4, 8, 2.4), { ...hid(3, 0, 28.2, 2.4, 7, 2.4), top: false }, { ...hid(11, 0, 28.2, 2.4, 7, 2.4), top: false },   // her legs
     hid(-38.4, 6, 26, 1.2, 1.4, 1.2), hid(-31, 0, -.2, 1.6, 2, 1.6), hid(-31, 0, 12.2, 1.6, 2, 1.6), hid(-29.8, 10, -21.4, 1.8, 2.2, 1.8), hid(34.6, 24, -31.6, 1.4, 3, 1.4), hid(-31.2, 0, 6, 1.2, 4, 1.2)
   ];
 
@@ -679,7 +683,7 @@ const sky_pastures = (() => {
       lm: site(13, 16, -9.5, 3, 3), hide: site(28, -4, 16, 9, 9), npc: site(-31.4, 6, 27.6), s0: site(-17.4, 10, -24.2), s1: site(-2, 16, -18.8)
     },
     graph: 'a > b+c > top',
-    gates: [gate('g1', -8, 0, 16, PI / 2, ['a'], { w: 6 }), gate('g1b', -26, 0, -9, 0, ['a'], { w: 6 }), gate('g2', 25.4, 21.2, -13.4, 2.36, ['b', 'c'], { w: 4.6 })],
+    gates: [gate('g1', -8, 0, 16, PI / 2, ['a'], { w: 6 }), gate('g1b', -26, 0, -9, 0, ['a'], { w: 6 }), gate('g2', 28.2, 22.6, -16.2, 2.36, ['b', 'c'], { w: 5 })],
     zones: [],
     checkpoints: [[-35, 6, 30], [-18, 0, 6], [8, 8, 18], [6, 16, -14], [-24, 10, -24], [31, 24, -28], [22, 16, 9], [28, -4, 16], [-4.5, 0, 10]],
     secrets: [[21, 0, -33], [-2, 8, 32.2], [-28, 10, -28.5]],
@@ -1133,7 +1137,7 @@ const titanwalk = (() => {
     // the pocket in his beard, over a swinging rope
     bridge([-33.4, 6, 8], [-40, 6, 8], { sag: .3, skin: 'rope', sway: { amp: .6, period: 7 } }), deck(-42, 6, 8, 5, 6, { skin: 'saddle' }),
     // the goatherd's store, open to whoever has a friend on the bell
-    { k: 'room', x: 37, y: 18, z: -2.2, w: 5.4, d: 5.4, h: 3.6, roof: 'gable', skin: 'hut', doors: [{ side: 'w', w: 2.4, h: 2.8, when: { flag: 'goat' } }] },
+    { k: 'room', x: 37.6, y: 18, z: -2.2, w: 6.6, d: 5.4, h: 3.6, roof: 'gable', skin: 'hut', doors: [{ side: 'w', w: 2.4, h: 2.8, when: { flag: 'goat' } }] },
     // a stilt hut you can walk into, on the village's back porch
     room(25.4, 14, 10.8, 5, 5.6, 'w', { skin: 'hut', roof: 'gable', h: 3.6 }),
 
@@ -1347,7 +1351,8 @@ const origami = (() => {
       paintOp(-1, 12, 17, 28, { skin: 'village', y: 0 }),
       paintOp(-35, 4, -18, 22, { skin: 'blue', y: 8 }), paintOp(2, -30, 22, -6, { skin: 'gold', y: 14 }), paintOp(-25, -36, -13, -22, { skin: 'red', y: 24 }),
       paintOp(28, -13, 41, 2, { skin: 'red', y: 8 }), paintOp(28, -37, 41, -25, { skin: 'blue', y: 16 }),
-      paintOp(16, 33, 27, 39, { skin: 'village' }), paintOp(-28, 31, -19, 37.5, { skin: 'blue' }), paintOp(26, 7, 41, 13.5, { skin: 'red' })
+      paintOp(16, 33, 27, 39, { skin: 'village' }), paintOp(-28, 31, -19, 37.5, { skin: 'blue' }), paintOp(26, 7, 41, 13.5, { skin: 'red' }),
+      { op: 'raise', shape: { rect: [5.5, -5.5, 3, 1] }, y: 11 },       // a slot in the rock a goblin could drop into and never leave: filled
     ]
   };
 
@@ -1368,7 +1373,7 @@ const origami = (() => {
     { k: 'room', x: 37.4, y: 8, z: -8.4, w: 5.4, d: 5.4, h: 3.6, roof: 'gable', skin: 'torn', doors: [{ side: 'w', w: 2.4, h: 2.8, when: { flag: 'seal' } }] },
 
     ...WOODS.map(([x, z]) => hid(x, 0, z, .9, 4, .9)),
-    hid(.4, 0, 30, 1.8, 3, 1.8), hid(.6, 0, 23.8, 2, 3, 6.4), hid(19.4, 0, 20.4, 3, 3.4, 17.6), hid(15.6, 0, 29.4, 1.8, 3, 1.8), hid(-33, 8, 19.4, 1.6, 2.4, 1.6), hid(4.6, 14, -26.6, 1.6, 2, 1.6), hid(39, 16, -26.4, 1.6, 3, 1.6)
+    hid(.4, 0, 30, 1.8, 3, 1.8), hid(.6, 0, 23.8, 2, 3, 6.4), hid(19.4, 0, 20.4, 3, 3.4, 17.6), hid(15.6, 0, 29.4, 1.8, 3, 1.8), hid(-33, 8, 19.4, 1.6, 2.4, 1.6), hid(4.6, 14, -26.6, 1.6, 2, 1.6), { ...hid(39, 16, -26.4, 1.6, 3, 1.6), top: false }
   ];
 
   function art(a) {
@@ -1517,4 +1522,22 @@ const origami = (() => {
   });
 })();
 
-export const MAPS = { kitchen, sky_pastures, shadow_roofs, game_orrery, titanwalk, origami };
+// Nothing a goblin can drop on is hollow from above: a prop blocker with higher ground beside it has a walkable,
+// open top, so a jump from up there ends standing on it, not inside it. `top: false` leaves one as it was.
+function solidTops(maps) {
+  for (const m of Object.values(maps)) {
+    if (!m.land) continue;
+    const land = landOf(m);
+    const overlooked = p => {
+      const hw = (p.w ?? p.r * 2) / 2, hd = (p.d ?? p.r * 2) / 2;
+      for (let x = p.x - hw - 5; x <= p.x + hw + 5; x += .5) for (let z = p.z - hd - 5; z <= p.z + hd + 5; z += .5) {
+        const d = Math.hypot(Math.max(0, Math.abs(x - p.x) - hw), Math.max(0, Math.abs(z - p.z) - hd));
+        if (d > .2 && d <= 4.8 && land.topBelow(x, z, 60) > p.y1 - .9) return true;
+      }
+      return false;
+    };
+    m.pieces = m.pieces.map(p => (p.k === 'block' || p.k === 'column') && p.hide && p.top === undefined && overlooked(p) ? { ...p, top: true, open: true } : p);
+  }
+  return maps;
+}
+export const MAPS = solidTops({ kitchen, sky_pastures, shadow_roofs, game_orrery, titanwalk, origami });

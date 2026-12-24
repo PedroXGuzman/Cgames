@@ -2017,4 +2017,14 @@ const pinball = (() => {
   };
 })();
 
+/* ---------- phones: the dark places get their stone and timber lifted a step (glows are left alone) ---------- */
+function brighten(map, k, tint = [1, 1, 1]) {
+  const up = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+    ? '#' + [1, 3, 5].map((i, n) => Math.round(Math.min(255, 255 * (1 - (1 - parseInt(c.slice(i, i + 2), 16) / 255) ** k) * tint[n])).toString(16).padStart(2, '0')).join('') : c;
+  for (const s of [map.palette, ...Object.values(map.skins ?? {})]) for (const key of ['top', 'side', 'under']) if (s?.[key]) s[key] = up(s[key]);
+  const art = map.art, paintWith = w => (x, y, z, sx, sy, sz, c, ...r) => w(x, y, z, sx, sy, sz, up(c), ...r);
+  map.art = a => art({ ...a, box: paintWith(a.box), far: paintWith(a.far), group: (x, y, z, build) => a.group(x, y, z, (b, l) => build?.({ ...b, box: paintWith(b.box) }, l)) });
+}
 export const MAPS = { toybox, sky_spire, shadow_archive, cathedral, hourglass, pinball };
+brighten(MAPS.shadow_archive, 1.45);
+brighten(MAPS.cathedral, 1.15);

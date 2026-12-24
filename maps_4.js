@@ -633,7 +633,7 @@ const shadow_gala = (() => {
     // the balconies that hang over the floor: the portrait's west, the way out east
     D(-16, 10, -10, 9, 8, { skin: 'porch', hold: 'none', thick: .5 }), D(16, 10, -10, 9, 10, { skin: 'porch', hold: 'none', thick: .5 }),
     // ropes, curtains and a chandelier chain up to the loft
-    LD(-7.1, -32, 4, 16, -PI / 2, { style: 'rope', skin: 'loft' }),
+    LD(-10.9, -32, 4, 10, PI / 2, { style: 'rope', skin: 'loft' }),
     climb([-3.4, -27], [3.4, -27], 10, 16, 0, 'cloth'),
     swing([0, 21, -10], [-12.4, 10, -10], [12.4, 10, -10], { style: 'chain', dur: 2.4 }),
     // the dumb waiter from the pantry up to the eastern gallery
@@ -795,7 +795,9 @@ const shadow_gala = (() => {
       gate('g2', 16.6, .9, 19.2, 4.2, 0, ['a']),
       gate('g3', -10.4, 4, 37.4, 4.2, PI / 2 + .15, ['a']),
       gate('g4', 10.4, 4, 37.6, 4.2, PI / 2 - .15, ['a']),
-      gate('g5', 25.5, 10, 14, 5, 0, ['a'])
+      gate('g5', 25.5, 10, 14, 5, 0, ['a']),
+      // the curtain up to the chandelier loft stays barred until a second area is done
+      gate('g6', 0, 10, -26.3, 7.4, 0, ['b', 'c'], { any: true })
     ],
     marks: { gate_in: [0, 4, 41, PI], gate_out: [18.6, 10, -12, -PI / 4], centre: [0, 0, CZ] },
     pieces,
@@ -1498,4 +1500,14 @@ const wedding = (() => {
   });
 })();
 
+/* ---------- phones: the dark places get their stone and timber lifted a step (glows are left alone) ---------- */
+function brighten(map, k, tint = [1, 1, 1]) {
+  const up = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)
+    ? '#' + [1, 3, 5].map((i, n) => Math.round(Math.min(255, 255 * (1 - (1 - parseInt(c.slice(i, i + 2), 16) / 255) ** k) * tint[n])).toString(16).padStart(2, '0')).join('') : c;
+  for (const s of [map.palette, ...Object.values(map.skins ?? {})]) for (const key of ['top', 'side', 'under']) if (s?.[key]) s[key] = up(s[key]);
+  const art = map.art, paintWith = w => (x, y, z, sx, sy, sz, c, ...r) => w(x, y, z, sx, sy, sz, up(c), ...r);
+  map.art = a => art({ ...a, box: paintWith(a.box), far: paintWith(a.far), group: (x, y, z, build) => a.group(x, y, z, (b, l) => build?.({ ...b, box: paintWith(b.box) }, l)) });
+}
 export const MAPS = { choco, sky_castle, shadow_gala, leviathan, hoard, wedding };
+brighten(MAPS.hoard, 1.35);
+brighten(MAPS.wedding, 1.2);

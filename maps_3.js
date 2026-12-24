@@ -1,6 +1,7 @@
 // Story maps, packet 3: the Sleeping Giant, the Weather Works, the Lantern Locks, the Parlour Table,
 // the Frozen Charge and the Mirror Lake. Five stand on solid land (terrain.js); the Weather Works is a gantry
 // map on purpose. Art is scenery only: helpers below keep it out of the space a goblin walks through.
+import { landOf } from './terrain.js';
 import { surfacesAt } from './layers.js';
 
 const PI = Math.PI, TAU = PI * 2;
@@ -385,7 +386,7 @@ const sleeper = finish({
   flags: ['pocket'],
   pieces: [
     // the sock that snores
-    room(5, 0, 31, 8, 5, { h: 3.6, roof: 'cave', skin: 'quiltG', doors: [{ side: 'w', w: 3 }] }),
+    room(5, 0, 31, 8, 5, { h: 3.6, roof: 'cave', roofWalk: true, open: true, skin: 'quiltG', doors: [{ side: 'w', w: 3 }] }),
     // the thumb bridge from foot to hand
     bridge([3.6, 5, 15.9], [-13.8, 9, 20.1], { w: 2.6, sag: .4 }),
     // ways up: his nightshirt's hem and the quilt's edge to climb, a button that rises as he breathes
@@ -751,15 +752,15 @@ const shadow_locks = finish({
   id: 'shadow_locks', name: 'The Lantern Locks', line: 'The water goes up. Sometimes it takes the floor with it.', arriveName: 'The lock gates',
   theme: { sky: ['#06131c', '#2c5c5a'], fog: [52, 145], sun: '#d8ffe8', light: [.66, .72, .7], air: ['#8affc8', '#ffd27a'], abyss: { type: 'water', colors: ['#04201e', '#0e3e38', '#7ae0b8'] } },
   floorY: -14, cast: 'cathedral', feel: 'enclosed',
-  palette: { top: '#ae6a50', side: '#733c34', under: '#3a2228', trim: '#d8b070', pattern: 'brick' },
+  palette: { top: '#da8464', side: '#904b41', under: '#3a2228', trim: '#d8b070', pattern: 'brick' },
   skins: {
-    town: { top: '#4e6a5a', side: '#66383a', under: '#2a1e24', trim: '#c8b880', pattern: 'stone' },
-    brickwall: { top: '#8a524a', side: '#6c3a3a', under: '#2e1c22', trim: '#c8a878', pattern: 'brick' },
-    quay: { top: '#b4845a', side: '#733c34', under: '#3a2228', trim: '#ffd890', pattern: 'brick' },
-    moss: { top: '#6c8a74', side: '#4a3438', under: '#2a1e24', trim: '#c8b880', pattern: 'stone' },
-    slate: { top: '#687e88', side: '#38464e', under: '#202a30', trim: '#b8c8a8', pattern: 'stone' },
+    town: { top: '#628470', side: '#804648', under: '#2a1e24', trim: '#c8b880', pattern: 'stone' },
+    brickwall: { top: '#ac665c', side: '#874848', under: '#2e1c22', trim: '#c8a878', pattern: 'brick' },
+    quay: { top: '#e1a570', side: '#904b41', under: '#3a2228', trim: '#ffd890', pattern: 'brick' },
+    moss: { top: '#87ac91', side: '#5c4146', under: '#2a1e24', trim: '#c8b880', pattern: 'stone' },
+    slate: { top: '#829eaa', side: '#465862', under: '#202a30', trim: '#b8c8a8', pattern: 'stone' },
     barge: { top: '#8a6444', side: '#553c2a', under: '#2e2016', trim: '#e8c070', pattern: 'wood' },
-    setts: { top: '#9a7c6c', side: '#5a3a38', under: '#2a1c20', trim: '#e8c890', pattern: 'brick' }
+    setts: { top: '#c09b87', side: '#704846', under: '#2a1c20', trim: '#e8c890', pattern: 'brick' }
   },
   land: {
     cell: 1.5, box: [-45, -45, 45, 45], base: -11, y: 25, seed: 23, skin: 'town', rock: 'brickwall',
@@ -781,14 +782,14 @@ const shadow_locks = finish({
       up(R(-16.5, -3, -15, 9), 16),
       // the lift well, and the long descent cut into the east wall
       lv(R(27, 16.5, 33, 22.5), 0),
-      way([[39, 12, 28], [41, 8, 20], [39, 4, 12], [39, 4, 10], [28.5, 0, 12]], 4.5, { skin: 'setts' }),
+      way([[39, 12, 28], [41, 8, 20], [39, 4, 12]], 7, { skin: 'setts' }), way([[39, 4, 12], [39, 4, 10], [28.5, 0, 12]], 4.5, { skin: 'setts' }),
       // the towpath ledge down to the middle basin
       way([[28.5, 12, 34], [19, 9, 37.5], [6, 6, 31]], 4.5, { skin: 'setts' }),
       // the lock-gate tunnel between low and middle, and the long canal tunnel up to the top lock
       tunnel([[18, 0, 16], [12, 2.5, 18.5], [5, 6, 19.4]], 3.4, 4, { skin: 'barge' }),
       tunnel([[-12, 6, 29], [-22.5, 9, 30], [-28.5, 12, 21], [-28.5, 12, 7]], 6, 5, { skin: 'setts' }),
       // the winding cut from the top lock to the lock house, the only way there
-      way([[-27, 12, -8], [-32, 15, -18], [-30, 18, -30], [-20, 21, -34], [-13, 22, -30]], 4.5, { skin: 'setts' }),
+      way([[-27, 12, -8], [-32, 15, -18], [-30, 18, -30], [-20, 21, -34], [-13, 22, -30]], 7, { skin: 'setts' }),
       // boat gallery: up the lock's gap, or round by the ledge
       way([[24, 0, -1], [24, 3, -7.5]], 4.5, { skin: 'barge' }),
       down(R(19.5, -12, 28.5, -7.5), -4),
@@ -850,7 +851,7 @@ const shadow_locks = finish({
   ],
   gates: [
     { id: 'g1', x: -28.5, y: 12, z: 12.75, w: 6.4, yaw: 0, needs: ['a', 'b'], any: true },
-    { id: 'g2', x: -31.6, y: 14.7, z: -17.3, w: 7, yaw: -.46, needs: ['c'] }
+    { id: 'g2', x: -31.6, y: 14.7, z: -17.3, w: 7, yaw: .46, needs: ['c'] }
   ],
   start: [33, 12, 32], exit: [-10, 12, 4.6],
   sites: {
@@ -1003,7 +1004,8 @@ const game_table = finish({
       // under the cloth: a low room, and a long burrow out both sides
       hall(R(-7.5, -3, 4.5, 7.5), 0, 4.6, { skin: 'mahogany' }),
       tunnel([[-31, 0, 2], [-18, 0, 4], [-6, 0, 2]], 4.5, 4.2),
-      tunnel([[3, 0, 3], [10, 0, 5]], 4.5, 4.2)
+      tunnel([[3, 0, 3], [10, 0, 5]], 4.5, 4.2),
+      { op: 'raise', shape: { rect: [23.25, -6, 1.5, 3] }, y: 14 },       // a slot in the rock a goblin could drop into and never leave: filled
     ]
   },
   flags: ['lid'],
@@ -1077,7 +1079,7 @@ const game_table = finish({
 // ice reared into a crag you can stand on, from its haunch to its brow.
 const CHARGE_CLIMBS = [[-9, -5.5, 3.4], [19.5, 9, 4], [0, 21, 4]];
 // boulders and stake lines on the snowfield: [x, z]
-const FIELD = { rocks: [[-17, 29], [-27, 34], [-13, 9], [12, 14], [-16, -3], [15, 24], [-40, 26], [11, -13]], stakes: [[-11, 2], [10, 30]] };
+const FIELD = { rocks: [[-17, 29], [-27, 34], [-13, 9], [12, 14], [-16, -3], [15, 24], [-40, 26]], stakes: [[-11, 2], [10, 30]] };
 const hearth = [[-33, 8, 15], [-23, 8, 5], [33, 10, 14], [23, 10, 4], [4, -4, 13], [-34, 10, -31], [31, 8, -34], [-7, 4, 25], [6.4, 16, -12.6], [-3.6, 4, 35.6]];
 const SOLDIERS = [[-35, 8, 5, 1.2, 0], [-35, 8, 10.6, 1.8, 0], [-34.6, 8, 16.6, 2.4, 0], [-21, 8, 3.2, 1.1, 0], [-23.4, 8, 17.2, 1.9, 0], [35, 10, 3.6, -1.2, 1], [35.6, 10, 9, -1.9, 1], [33, 10, 16.6, -2.3, 1], [21.4, 10, 3.2, -1, 1], [21, 10, 15, -2, 1], [-36, 10, -22.6, .6, 0], [-27, 10, -33.6, 2, 0]];
 function chargeArt(a) {
@@ -1221,7 +1223,9 @@ const frozen_charge = finish({
       up(R(0, -30, 3, -27), 21), up(R(7.5, -30, 10.5, -27), 21),
       // the thaw gate's shelf and the pass to it from the red camp
       lv(cut(27, -39, 42, -25.5, 1.5), 8),
-      way([[33, 10, 2], [39, 9, -8], [38, 8, -20], [34, 8, -28]], 4.8, { skin: 'drift' })
+      way([[33, 10, 2], [39, 9, -8], [38, 8, -20], [34, 8, -28]], 4.8, { skin: 'drift' }),
+      { op: 'raise', shape: { rect: [9.75, -12.75, 1.5, 1.5] }, y: 15 },      // a slot in the rock a goblin could drop into and never leave: filled
+      { op: 'level', shape: { rect: [-4, -37.5, 2.6, 2] }, y: 26 }             // the brow is flat to its corner
     ]
   },
   flags: ['winch', 'dugout'],
@@ -1244,9 +1248,9 @@ const frozen_charge = finish({
     zip([-4, 26, -32], [-3, 4, 31], { speed: 17, shortcut: true }),
     // frozen soldiers, wagons, boulders and stakes are cover
     ...SOLDIERS.map(([x, y, z]) => cover(x, y, z, .9, .9, 2.2)), cover(-20.6, 8, 11, 1.6, 2.4), cover(35, 10, 13, 1.6, 2.4),
-    ...FIELD.rocks.map(([x, z]) => cover(x, 3.6, z, 2.4, 2.2, 2.4)), ...FIELD.stakes.map(([x, z]) => cover(x, 3.6, z, 2.6, .5, 2.2)), cover(-15, 3.6, 36, 8.4, 2.8, 3),
+    ...FIELD.rocks.map(([x, z]) => ({ ...cover(x, 3.6, z, 2.4, 2.2, 2.4), ...(x === -13 ? { top: false } : {}) })),   // (no top over the dugout) ...FIELD.stakes.map(([x, z]) => cover(x, 3.6, z, 2.6, .5, 2.2)), cover(-15, 3.6, 36, 8.4, 2.8, 3),
     // a siege tower down across the east field, and a heap of broken shields on the west
-    cover(12.6, 3.6, 9.6, 3, 8.4, 3), cover(-13, 3.6, 9.8, 3.4, 4.4, 2.4)
+    cover(12.6, 3.6, 9.6, 3, 8.4, 3), { ...cover(-13, 3.6, 9.8, 3.4, 4.4, 2.4), top: false }
   ],
   // cold lies over the open field and the ways between the sites, never over a site
   volumes: [[0, 3, 32, 80, 9, 22], [0, -5, 9, 22, 14, 24], [-31, 9, -28, 18, 9, 18], [28, 7, -17, 22, 9, 16], [-16, 11, -23.6, 14, 9, 8], [3, 18, -37, 12, 12, 14], [3, 9, -5, 24, 8, 8], [-20, 3, -6, 16, 9, 14]]
@@ -1432,7 +1436,7 @@ const mirror = finish({
     // what a lever moves in one world moves in the other
     wall([-4.5, 12, -24.8], [-4.5, 12, -20.2], { h: 4.8, t: .5, skin: 'glass', doors: [{ at: 2.3, w: 3.2, h: 4.5, when: { flag: 'twin' } }] }),
     wall([3, -12, -10], [3, -12, -4], { h: 4.6, t: .5, skin: 'abyssal', doors: [{ at: 3, w: 3.2, h: 4.2, when: { flag: 'twin', not: true } }] }),
-    room(-33, 0, 9, 6, 6, { h: 3.6, roof: 'dome', skin: 'moon', doors: [{ side: 'e', w: 2.8, when: { flag: 'pearl' } }] }),
+    room(-33, 0, 9, 6, 6, { h: 4, roof: 'dome', roofWalk: true, open: true, skin: 'moon', doors: [{ side: 'e', w: 2.8, when: { flag: 'pearl' } }] }),
     // the ways home: a thread of light from the peak, another to the far shore, and the one the far bell raises
     zip([-18, 22, -20.4], [-23, 0, 9], { speed: 13, shortcut: true }),
     zip([-17, 22, -23], [28, 6, -39], { speed: 15 }),
@@ -1476,4 +1480,22 @@ const mirror = finish({
   art: mirrorArt
 }, { at: [0, 4, 39.4], yaw: PI }, { at: [33, 6, -40], yaw: 0 });
 
-export const MAPS = { sleeper, sky_works, shadow_locks, game_table, charge:frozen_charge, mirror };
+// Nothing a goblin can drop on is hollow from above: a prop blocker with higher ground beside it has a walkable,
+// open top, so a jump from up there ends standing on it, not inside it. `top: false` leaves one as it was.
+function solidTops(maps) {
+  for (const m of Object.values(maps)) {
+    if (!m.land) continue;
+    const land = landOf(m);
+    const overlooked = p => {
+      const hw = (p.w ?? p.r * 2) / 2, hd = (p.d ?? p.r * 2) / 2;
+      for (let x = p.x - hw - 5; x <= p.x + hw + 5; x += .5) for (let z = p.z - hd - 5; z <= p.z + hd + 5; z += .5) {
+        const d = Math.hypot(Math.max(0, Math.abs(x - p.x) - hw), Math.max(0, Math.abs(z - p.z) - hd));
+        if (d > .2 && d <= 4.8 && land.topBelow(x, z, 60) > p.y1 - .9) return true;
+      }
+      return false;
+    };
+    m.pieces = m.pieces.map(p => (p.k === 'block' || p.k === 'column') && p.hide && p.top === undefined && overlooked(p) ? { ...p, top: true, open: true } : p);
+  }
+  return maps;
+}
+export const MAPS = solidTops({ sleeper, sky_works, shadow_locks, game_table, charge:frozen_charge, mirror });
